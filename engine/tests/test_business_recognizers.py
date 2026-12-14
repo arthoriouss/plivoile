@@ -58,7 +58,7 @@ class BusinessRecognizerTests(unittest.TestCase):
             [("REF", "CAC-71"), ("REF", "LM-71"), ("REF", "MP-72"), ("REF", "VIR-71")],
         )
         self.assert_candidates(
-            "Lettre de mission renouvelée ; libellé public ; "
+            "Lettre de mission renouvelée ; libellé public ; libellé 450 EUR ; "
             "matricule de la salariée absent ; numéro de compte 401000.",
             [],
         )
