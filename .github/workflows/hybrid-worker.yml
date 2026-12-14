@@ -1,0 +1,55 @@
+name: Persistent hybrid worker experiment
+on:
+  pull_request:
+    paths:
+      - "engine/src/plivoile_engine/hybrid_worker.py"
+      - "engine/hybrid_worker_entry.py"
+      - "engine/tests/test_hybrid_worker.py"
+      - "engine/experiments/hybrid_worker_integration.py"
+      - ".github/workflows/hybrid-worker.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: engine
+    env:
+      PYTHONPATH: src
+      PYTHONUTF8: "1"
+      UV_PYTHON_DOWNLOADS: never
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv==0.10.0
+      - run: uv venv
+      - run: >-
+          uv pip compile --generate-hashes --only-binary :all:
+          --index https://download.pytorch.org/whl/cpu
+          experiments/requirements-onnx.in -o experiments/requirements-hybrid-resolved.txt
+      - run: >-
+          uv pip sync --require-hashes --only-binary :all:
+          --index https://download.pytorch.org/whl/cpu
+          experiments/requirements-hybrid-resolved.txt
+      - run: uv run --no-sync --offline python experiments/prepare_gliner.py --directory "$RUNNER_TEMP/gliner-source"
+      - name: Export and exercise local hybrid
+        env:
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          uv run --no-sync --offline python -m plivoile_engine.onnx_fp32_validation --source "$RUNNER_TEMP/gliner-source" --target "$RUNNER_TEMP/gliner-onnx" --mode export
+          uv run --no-sync --offline python experiments/hybrid_worker_integration.py --model-directory "$RUNNER_TEMP/gliner-onnx"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hybrid-worker-dependencies
+          path: engine/experiments/requirements-hybrid-resolved.txt
