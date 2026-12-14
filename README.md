@@ -6,7 +6,7 @@ Préparez une copie de travail pour un assistant IA, vérifiez les données qui 
 
 **Pilote 0.1.0 pour documents fictifs.** La détection repose sur des règles limitées. Une copie pseudonymisée peut toujours révéler une identité ou contenir des informations confidentielles. Ne pas utiliser sur un dossier client réel.
 
-[Télécharger le pilote Windows](https://github.com/arthoriouss/plivoile/releases/latest) · [Sécurité](SECURITY.md) · [Mises à jour](docs/releases.md) · [Contribution](AGENTS.md)
+[Télécharger le pilote Windows](https://github.com/arthoriouss/plivoile/releases/latest) · [Sécurité](SECURITY.md) · [Mises à jour](docs/releases.md) · [Contribution](AGENTS.md) · [Feuille de route](ROADMAP.md)
 
 ![Aperçu de la copie IA et contrôle des valeurs sur un exemple fictif](docs/revision.png)
 
