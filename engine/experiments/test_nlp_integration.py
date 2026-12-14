@@ -39,3 +39,18 @@ class NlpIntegrationTests(unittest.TestCase):
                 hybrid_report["coverage"]["fully_covered_occurrences"],
                 rules_report["coverage"]["fully_covered_occurrences"],
             )
+
+    def test_custom_registry_and_baseline_are_independent(self):
+        from plivoile_engine.business_recognizers import business_candidates
+
+        with patch("socket.socket.connect", side_effect=AssertionError("Unexpected network.")), patch(
+            "socket.socket.connect_ex", side_effect=AssertionError("Unexpected network.")
+        ):
+            baseline = PresidioFrenchDetector()
+            text = "📄 Matricule RH-42 ; facture INV-834 ; née le 3 mars 1985."
+            before = baseline.detect(text)
+            custom = baseline.business_detector()
+            actual = custom.detect(text)
+            self.assertEqual(actual, business_candidates(text))
+            self.assertEqual({hit.kind for hit in actual}, {"EMP", "REF", "DOB"})
+            self.assertEqual(baseline.detect(text), before)
