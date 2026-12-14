@@ -1,0 +1,38 @@
+name: PDF OCR review pipeline
+on:
+  pull_request:
+    paths:
+      - "engine/src/plivoile_engine/pdf_ocr_pipeline.py"
+      - "engine/tests/test_pdf_ocr_pipeline.py"
+      - "engine/experiments/pdf_ocr_pipeline_integration.py"
+      - ".github/workflows/pdf-ocr-pipeline.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: engine
+    env:
+      PYTHONPATH: src
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-fra
+      - run: python -m pip install uv==0.10.0
+      - run: uv venv
+      - run: >-
+          uv pip compile --generate-hashes --only-binary :all:
+          experiments/requirements-pdf-raster.in -o experiments/requirements-pdf-pipeline-resolved.txt
+      - run: >-
+          uv pip sync --require-hashes --only-binary :all:
+          experiments/requirements-pdf-pipeline-resolved.txt
+      - run: uv run --no-sync --offline python -m unittest discover -s experiments -p pdf_ocr_pipeline_integration.py -v
