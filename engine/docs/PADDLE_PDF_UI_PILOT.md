@@ -1,0 +1,3 @@
+# Aperçu PaddleOCR dans le pilote PDF
+
+La commande debug ne prend aucun document ni chemin de l'interface. Le développeur fournit un interpréteur dédié et les modèles provisionnés via PLIVOILE_DEV_OCR_PYTHON et PLIVOILE_DEV_PADDLE. Le processus génère le PDF fictif existant, vérifie les assets, exécute PaddleOCR Small et renvoie le PNG et des rectangles bornés. Le PNG original est conservé dans l'aperçu; sélectionner une zone ne caviarde pas le fichier. Pas de traitement client, de permission d'export, ni de sandbox réseau système. Le pont natif réel et le WebView2 restent à tester manuellement.
