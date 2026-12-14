@@ -50,6 +50,10 @@ export function PdfReviewPilot({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const count = page
+    ? selectedMasks(page.masks, selected, page.width, page.height).length
+    : 0;
+
   return (
     <div className="overlay">
       <div
@@ -117,11 +121,7 @@ export function PdfReviewPilot({ onClose }: { onClose: () => void }) {
                 </label>
               ))}
             </section>
-            <p role="status">
-              {selectedMasks(page.masks, selected, page.width, page.height)
-                .length}{" "}
-              zone(s) sélectionnée(s).
-            </p>
+            <p role="status">{count} zone(s) sélectionnée(s).</p>
           </>
         )}
         <small>
