@@ -17,6 +17,10 @@ There are 256 derived variants and 320 total v2 inputs. These are **not**
 64-case robustness suite separately. Do not combine them into a single
 leaderboard score or call the derived variants independent samples.
 All variants inherit their source split; do not use holdout variants to tune.
+Some transformations are identity operations (for example uppercase on an
+already uppercase ledger). Keep those paired controls, but report changed
+and unchanged input counts separately. Do not interpret unchanged controls
+as evidence of robustness to a transformation.
 
 ## Annotation policy
 

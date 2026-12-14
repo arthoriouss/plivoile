@@ -38,13 +38,18 @@ class BenchmarkV2Tests(unittest.TestCase):
         for suite, transform in transforms.items():
             variants = corpus(suite)
             self.assertEqual(len(variants), 64)
-            for original, variant in zip(originals, variants):
+            changed = 0
+            for original, variant in zip(originals, variants, strict=True):
                 self.assertEqual(variant.id, f"{original.id}:{suite}")
                 self.assertNotIn(variant.id, all_ids)
                 all_ids.add(variant.id)
                 self.assertEqual((variant.split, variant.domain, variant.difficulty),
                                  (original.split, original.domain, original.difficulty))
-                self.assertNotEqual(original.text, variant.text)
+                changed += int(original.text != variant.text)
+                if suite in ("uppercase", "spacing"):
+                    self.assertEqual(variant.text, transform(original.text))
+                else:
+                    self.assertNotEqual(original.text, variant.text)
                 expected = [(kind, transform(original.text[start:end]))
                             for start, end, kind in original.expected]
                 actual = [(kind, variant.text[start:end])
@@ -52,7 +57,16 @@ class BenchmarkV2Tests(unittest.TestCase):
                 self.assertEqual(actual, expected)
                 if suite == "long-context":
                     self.assertGreater(len(variant.text), 4000)
+            self.assertGreater(changed, 0)
         self.assertEqual(len(all_ids), 320)
+
+    def test_already_uppercase_input_is_a_paired_control(self):
+        original = next(c for c in corpus() if c.id == "v2-h15")
+        variant = next(c for c in corpus("uppercase") if c.id == "v2-h15:uppercase")
+        self.assertEqual(variant.text, original.text)
+        self.assertEqual(variant.expected, original.expected)
+        spaced = next(c for c in corpus("spacing") if c.id == "v2-h15:spacing")
+        self.assertNotEqual(spaced.text, original.text)
 
     def test_select_cases_and_historical_defaults(self):
         version, cases = select_cases("v1", "holdout")

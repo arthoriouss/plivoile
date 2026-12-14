@@ -152,6 +152,13 @@ def main() -> None:
     version, cases = select_cases(args.corpus, args.split, args.suite)
     report = benchmark(FrenchRules(), cases, corpus_version=version)
     report.update({"detector": "fr-rules", "split": args.split, "suite": args.suite})
+    if args.corpus == "v2" and args.suite != "core":
+        _, originals = select_cases("v2", args.split)
+        changed = sum(a.text != b.text for a, b in zip(originals, cases, strict=True))
+        report["robustness_inputs"] = {
+            "changed": changed,
+            "unchanged_controls": len(cases) - changed,
+        }
     print(json.dumps(report, indent=2, sort_keys=True, allow_nan=False))
 
 
