@@ -1,0 +1,57 @@
+"""Stage a Windows CI Python runtime and provisioned models at a fixed path."""
+import argparse
+import json
+from pathlib import Path
+import shutil
+import sys
+import sysconfig
+
+from plivoile_engine.staging_manifest import write_manifest, verify_manifest
+
+
+def stage(destination, source_model, graph):
+    if sys.platform != "win32" or sys.prefix == sys.base_prefix:
+        raise RuntimeError("Run in a trusted Windows virtual environment.")
+    destination = destination.resolve()
+    destination.mkdir(parents=True, exist_ok=False)
+    runtime = destination / "runtime"
+    runtime.mkdir()
+    base = Path(sys.base_prefix)
+    for path in base.iterdir():
+        if path.is_file() and path.suffix.lower() in {".exe", ".dll", ".txt"}:
+            shutil.copy2(path, runtime / path.name)
+    shutil.copytree(base / "DLLs", runtime / "DLLs")
+    shutil.copytree(base / "Lib", runtime / "Lib",
+                    ignore=shutil.ignore_patterns("site-packages", "__pycache__", "test", "tests"))
+    shutil.copytree(Path(sysconfig.get_path("purelib")), runtime / "Lib" / "site-packages",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    engine = Path(__file__).resolve().parents[1]
+    shutil.copytree(engine / "src", destination / "src",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy2(engine / "sidecar_entry.py", destination / "sidecar_entry.py")
+    shutil.copy2(Path(__file__).with_name("staged_engine_smoke.py"), destination / "smoke.py")
+    target = destination / "models" / "gliner"
+    shutil.copytree(graph, target, ignore=shutil.ignore_patterns(".cache", "__pycache__"))
+    shutil.copytree(source_model / "backbone", target / "backbone",
+                    dirs_exist_ok=True, ignore=shutil.ignore_patterns(".cache"))
+    config = target / "gliner_config.json"
+    values = json.loads(config.read_text(encoding="utf-8"))
+    values["model_name"] = str(target / "backbone")
+    config.write_text(json.dumps(values), encoding="utf-8")
+    if not (runtime / "python.exe").is_file() or not (target / "model.onnx").is_file():
+        raise RuntimeError("Incomplete staged engine.")
+    write_manifest(destination)
+    verify_manifest(destination)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--destination", type=Path, required=True)
+    parser.add_argument("--source-model", type=Path, required=True)
+    parser.add_argument("--graph", type=Path, required=True)
+    args = parser.parse_args()
+    stage(args.destination, args.source_model, args.graph)
+
+
+if __name__ == "__main__":
+    main()
