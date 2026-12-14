@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "geist",
+        "createdAt": "2026-12-14T21:56:20.536Z",
+        "reason": "Police d'interface choisie dans le brief (continuité avec Opus), voir .impeccable/surfaces/src-main-tsx.md"
+      }
+    ]
+  }
+}
