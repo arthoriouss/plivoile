@@ -1,15 +1,25 @@
-import { useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import {
   ArrowDownToLine,
+  ArrowLeft,
   FileText,
+  Info,
   Plus,
-  Check,
-  Eye,
   ShieldCheck,
 } from "lucide-react";
 import {
+  kindName,
+  labels,
   locate,
   restore,
+  suggest,
   transform,
   makeEntry,
   type Entry,
@@ -17,6 +27,7 @@ import {
 } from "./engine";
 import { rewrite, word, type Source } from "./documents";
 import { save } from "./storage";
+import { seal } from "./vault";
 
 export type Job = {
   source: Source;
@@ -26,44 +37,92 @@ export type Job = {
 };
 type Props = {
   job: Job;
+  mission: Entry[];
   onExit: () => void;
   onAdd: (entry: Entry) => void;
   onMessage: (m: string) => void;
 };
-function Preview({
+type View = "original" | "split" | "copy";
+type Mark = { start: number; end: number; kind: "prot" | "risk" | "hint" };
+type Hit = Mark & { entry?: Entry };
+
+const count = (n: number, word: string) => n + " " + word + (n > 1 ? "s" : "");
+function find(text: string, value: string) {
+  const hits: number[] = [];
+  for (let i = text.indexOf(value); i !== -1; i = text.indexOf(value, i + 1))
+    hits.push(i);
+  return hits;
+}
+// Combine protected spans with visible values and suggestions, first come wins.
+function marks(
+  text: string,
+  spans: Span[],
+  visible: string[],
+  hints: string[],
+) {
+  const all: Hit[] = spans.map((s) => ({ ...s, kind: "prot" }));
+  for (const [list, kind] of [
+    [visible, "risk"],
+    [hints, "hint"],
+  ] as const)
+    for (const value of list)
+      for (const start of find(text, value))
+        all.push({ start, end: start + value.length, kind });
+  all.sort((a, b) => a.start - b.start);
+  const kept: Hit[] = [];
+  for (const m of all)
+    if (!kept.length || m.start >= kept.at(-1)!.end) kept.push(m);
+  return kept;
+}
+
+function Sheet({
   text,
-  spans,
-  output,
+  hits,
+  render,
 }: {
   text: string;
-  spans: Span[];
-  output: boolean;
+  hits: Hit[];
+  render: (hit: Hit, raw: string) => ReactNode;
 }) {
   let pos = 0;
-  const lines = spans.map((s) => {
-    const before = text.slice(pos, s.start);
-    pos = s.end;
+  const parts = hits.map((h) => {
+    const before = text.slice(pos, h.start);
+    pos = h.end;
     return (
-      <span key={s.start}>
+      <span key={h.start}>
         {before}
-        <mark>{output ? s.entry.token : text.slice(s.start, s.end)}</mark>
+        {render(h, text.slice(h.start, h.end))}
       </span>
     );
   });
   return (
-    <div className="sheet">
-      {lines}
+    <div>
+      {parts}
       {text.slice(pos)}
     </div>
   );
 }
-export function Review({ job, onExit, onAdd, onMessage }: Props) {
+
+export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
   const { source, entries, back } = job;
-  const [output, setOutput] = useState(false);
+  const [view, setView] = useState<View>("split");
   const [ignored, setIgnored] = useState<string[]>([]);
+  const [dismissed, setDismissed] = useState<string[]>([]);
   const [manual, setManual] = useState("");
-  const [accepted, setAccepted] = useState(false);
+  const [picked, setPicked] = useState("");
+  const [secret, setSecret] = useState("");
+  const [busy, setBusy] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const secretField = useRef<HTMLInputElement>(null);
+  useEffect(() => root.current?.focus(), []);
+  const names = useMemo(() => labels(mission), [mission]);
   const active = entries.filter((e) => !ignored.includes(e.token));
+  const visible = entries.filter((e) => ignored.includes(e.token));
+  const hints = back
+    ? []
+    : suggest(source.text, entries).filter((s) => !dismissed.includes(s));
+
   let spans: Span[] = [];
   let problem = "";
   try {
@@ -72,8 +131,18 @@ export function Review({ job, onExit, onAdd, onMessage }: Props) {
   } catch (e) {
     problem = (e as Error).message;
   }
-  function add() {
-    const value = manual.trim();
+  const hits = back
+    ? spans.map((s) => ({ ...s, kind: "prot" as const }))
+    : marks(
+        source.text,
+        spans,
+        [...visible.map((e) => e.value), ...dismissed],
+        hints,
+      );
+  const label = (e: Entry) => names.get(e.token) ?? kindName(e.kind);
+
+  function protect(value: string) {
+    value = value.trim();
     if (!value || !source.text.includes(value) || value.includes("\n"))
       return onMessage(
         "Saisissez une valeur exacte du document, sur une ligne.",
@@ -81,12 +150,34 @@ export function Review({ job, onExit, onAdd, onMessage }: Props) {
     if (entries.some((e) => e.value === value))
       return onMessage("Cette valeur figure déjà dans la liste.");
     onAdd(makeEntry(value));
-    setAccepted(false);
-    setManual("");
-    setOutput(false);
+    setPicked("");
+    window.getSelection()?.removeAllRanges();
+  }
+  function pick() {
+    const text = window.getSelection()?.toString().trim() ?? "";
+    setPicked(text && text.length <= 200 && !text.includes("\n") ? text : "");
+  }
+
+  const reasons = [
+    hints.length === 1 &&
+      "Protégez ou laissez visible la suggestion « " + hints[0] + " ».",
+    hints.length > 1 &&
+      "Protégez ou laissez visibles les " + hints.length + " suggestions.",
+    !back &&
+      secret.length < 12 &&
+      "Saisissez une phrase secrète d’au moins 12 caractères.",
+  ].filter((r): r is string => !!r);
+  const blocked = !!problem || reasons.length > 0;
+
+  function showBlocker() {
+    if (hints.length)
+      list.current?.querySelector<HTMLElement>(".suggestion button")?.focus();
+    else if (!back && secret.length < 12) secretField.current?.focus();
   }
   async function exportCopy() {
-    if (!accepted || problem) return;
+    if (busy) return;
+    if (blocked) return showBlocker();
+    setBusy(true);
     try {
       const text = transform(source.text, spans);
       const stem = back ? "restitution" : "copie";
@@ -101,143 +192,357 @@ export function Review({ job, onExit, onAdd, onMessage }: Props) {
       const blob = parts
         ? word(parts)
         : new Blob([text], { type: "text/plain;charset=utf-8" });
-      if (await save(blob, stem + (parts ? ".docx" : ".txt")))
-        onMessage(
-          back
-            ? "Restitution créée. Conservez-la hors de l’espace IA."
-            : "Copie créée. Sauvegardez le coffre avant de fermer la mission.",
+      if (!(await save(blob, stem + (parts ? ".docx" : ".txt")))) return;
+      if (back)
+        return onMessage(
+          "Restitution enregistrée. Conservez-la hors de l’espace IA.",
         );
+      const vault = await save(await seal(mission, secret), "mission.plivoile");
+      setSecret("");
+      onMessage(
+        vault
+          ? "Copie IA et coffre enregistrés. Gardez le coffre hors de l’espace IA."
+          : "Copie enregistrée, coffre non enregistré. Sauvegardez-le depuis le menu avant de fermer la mission.",
+      );
     } catch (err) {
       onMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
   }
-  return (
-    <>
-      <div className="bar">
-        <button onClick={onExit}>← Retour</button>
-        <FileText />
-        <strong>{job.name}</strong>
+
+  function keys(e: KeyboardEvent<HTMLDivElement>) {
+    const typing = (e.target as HTMLElement).matches(
+      "input:not([type=checkbox]), textarea",
+    );
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void exportCopy();
+    } else if (!typing && (e.key === "j" || e.key === "k")) {
+      const boxes = [
+        ...(list.current?.querySelectorAll<HTMLElement>(
+          ".suggestion .actions button, input[type=checkbox]",
+        ) ?? []),
+      ];
+      if (!boxes.length) return;
+      const i = boxes.indexOf(document.activeElement as HTMLElement);
+      const next = e.key === "j" ? i + 1 : i <= 0 ? boxes.length - 1 : i - 1;
+      boxes[next % boxes.length].focus();
+      e.preventDefault();
+    } else if (!typing && e.key === "p" && picked) {
+      e.preventDefault();
+      protect(picked);
+    }
+  }
+
+  const groups = new Map<string, Entry[]>();
+  for (const e of entries)
+    groups.set(kindName(e.kind), [...(groups.get(kindName(e.kind)) ?? []), e]);
+  const views: [View, string][] = [
+    ["original", back ? "Livrable" : "Original"],
+    ["split", "Côte à côte"],
+    ["copy", back ? "Restitution" : "Copie IA"],
+  ];
+  const left = (
+    <section className="doc" aria-label={views[0][1]}>
+      <header>
+        <strong>{views[0][1]}</strong>
+        <span>
+          {back
+            ? "Réponse de l’IA"
+            : "Lecture seule · sélectionnez pour protéger"}
+        </span>
+      </header>
+      <div className="sheet" onMouseUp={back ? undefined : pick}>
+        <Sheet
+          text={source.text}
+          hits={hits}
+          render={(h, raw) =>
+            back && h.entry ? (
+              <span className="pill" title={raw}>
+                {label(h.entry)}
+              </span>
+            ) : (
+              <mark className={h.kind}>{raw}</mark>
+            )
+          }
+        />
       </div>
-      <div className="review">
-        <section className="canvas">
-          <div className="tabs">
-            <button
-              className={!output ? "selected" : ""}
-              onClick={() => setOutput(false)}
-            >
-              {back ? "Livrable" : "Original"}
-            </button>
-            <button
-              className={output ? "selected" : ""}
-              disabled={!!problem}
-              onClick={() => setOutput(true)}
-            >
-              <Eye />
-              {back ? "Restitution" : "Copie IA"}
-            </button>
-          </div>
-          <Preview
+    </section>
+  );
+  const right = (
+    <section className="doc" aria-label={views[2][1]}>
+      <header>
+        <strong>{views[2][1]}</strong>
+        <span>
+          {back ? "Valeurs d’origine replacées" : "Ce que l’IA recevra"}
+        </span>
+      </header>
+      <div className="sheet">
+        {problem && !back ? (
+          <p className="sub">{problem}</p>
+        ) : (
+          <Sheet
             text={source.text}
-            output={output && !problem}
-            spans={spans}
+            hits={problem ? [] : hits}
+            render={(h, raw) =>
+              h.kind === "prot" && h.entry ? (
+                back ? (
+                  <mark className="prot">{h.entry.value}</mark>
+                ) : (
+                  <span className="pill" title={h.entry.token}>
+                    {label(h.entry)}
+                  </span>
+                )
+              ) : (
+                <mark className={h.kind}>{raw}</mark>
+              )
+            }
           />
-        </section>
-        <aside className="controls">
-          <h2>{back ? "Restitution" : "Vérification"}</h2>
-          <p>
-            {spans.length} occurrence(s) ·{" "}
-            {back
-              ? "Contrôlez chaque identité"
-              : "Décochez pour laisser en clair"}
-          </p>
-          <div className="entries">
-            {back
-              ? spans.map((s) => (
-                  <div key={s.start}>
-                    <code>{source.text.slice(s.start, s.end)}</code>
-                    <br />
-                    {s.entry.value}
-                  </div>
-                ))
-              : entries.map((e) => (
-                  <label key={e.token}>
-                    <input
-                      type="checkbox"
-                      checked={!ignored.includes(e.token)}
-                      onChange={(event) => {
-                        setIgnored(
-                          event.target.checked
-                            ? ignored.filter((t) => t !== e.token)
-                            : [...ignored, e.token],
-                        );
-                        setAccepted(false);
-                        setOutput(false);
-                      }}
-                    />
-                    <span>
-                      {e.value}
-                      <code>{e.token}</code>
-                    </span>
-                  </label>
-                ))}
+        )}
+      </div>
+    </section>
+  );
+
+  return (
+    <div className="review" ref={root} tabIndex={-1} onKeyDown={keys}>
+      <div className="work">
+        <div className="toolbar">
+          <button className="secondary" onClick={onExit}>
+            <ArrowLeft />
+            Retour
+          </button>
+          <span className="name">
+            <FileText />
+            <span>{job.name}</span>
+          </span>
+          <div className="segmented" role="group" aria-label="Affichage">
+            {views.map(([id, name]) => (
+              <button
+                key={id}
+                aria-pressed={view === id}
+                onClick={() => setView(id)}
+              >
+                {name}
+              </button>
+            ))}
           </div>
+        </div>
+        <div className="sheets">
+          {view !== "copy" && left}
+          {view !== "original" && right}
+        </div>
+        {picked ? (
+          <div className="selection">
+            <span>« {picked} »</span>
+            <button className="primary" onClick={() => protect(picked)}>
+              Protéger la sélection <kbd>P</kbd>
+            </button>
+            <button onClick={() => setPicked("")}>Annuler</button>
+          </div>
+        ) : (
+          <div className="keys" aria-label="Raccourcis clavier">
+            {!back && (
+              <>
+                <span>
+                  <kbd>J</kbd>
+                  <kbd>K</kbd> valeur suivante
+                </span>
+                <span>
+                  <kbd>Espace</kbd> protéger ou laisser visible
+                </span>
+                <span>
+                  Sélection puis <kbd>P</kbd> pour protéger
+                </span>
+              </>
+            )}
+            <span>
+              <kbd>Ctrl</kbd>
+              <kbd>Entrée</kbd>{" "}
+              {back ? "enregistrer la restitution" : "exporter"}
+            </span>
+          </div>
+        )}
+      </div>
+
+      <aside className="inspector" aria-label="Vérification">
+        <header>
+          <h2>{back ? "Restitution" : "Vérification"}</h2>
+          <div className="chips">
+            {back ? (
+              <span className="chip prot">
+                {count(spans.length, "marqueur")} replacé
+                {spans.length > 1 ? "s" : ""}
+              </span>
+            ) : (
+              <>
+                <span className="chip prot">
+                  {count(active.length, "protégée")}
+                </span>
+                <span className="chip risk">
+                  {visible.length + dismissed.length} en clair
+                </span>
+                {!!hints.length && (
+                  <span className="chip todo">{hints.length} à confirmer</span>
+                )}
+              </>
+            )}
+          </div>
+        </header>
+        <div className="scroll" ref={list}>
+          {!!hints.length && (
+            <div className="suggestion">
+              <strong>« {hints[0]} » est peut-être sensible</strong>
+              <p>
+                Nom propre que les règles n’ont pas reconnu (
+                {count(find(source.text, hints[0]).length, "occurrence")}).
+                Client, projet ou personne ?
+              </p>
+              <div className="actions">
+                <button
+                  className="primary"
+                  aria-label={"Protéger « " + hints[0] + " »"}
+                  onClick={() => protect(hints[0])}
+                >
+                  Protéger
+                </button>
+                <button
+                  className="secondary"
+                  onClick={() => setDismissed([...dismissed, hints[0]])}
+                >
+                  Laisser visible
+                </button>
+              </div>
+              {hints.length > 1 && (
+                <button
+                  className="more"
+                  onClick={() => setDismissed([...dismissed, ...hints])}
+                >
+                  Laisser les {hints.length} suggestions visibles
+                </button>
+              )}
+            </div>
+          )}
+          {back
+            ? spans.map((s) => (
+                <div className="row restored" key={s.start}>
+                  <span className="value">{s.entry.value}</span>
+                  <span
+                    className="pill"
+                    title={source.text.slice(s.start, s.end)}
+                  >
+                    {label(s.entry)}
+                  </span>
+                </div>
+              ))
+            : [...groups].map(([group, items]) => (
+                <div key={group}>
+                  <div className="group">{group}</div>
+                  {items.map((e) => {
+                    const on = !ignored.includes(e.token);
+                    return (
+                      <label className="row" key={e.token}>
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          onChange={() =>
+                            setIgnored(
+                              on
+                                ? [...ignored, e.token]
+                                : ignored.filter((t) => t !== e.token),
+                            )
+                          }
+                        />
+                        <span className="value">{e.value}</span>
+                        {on ? (
+                          <span className="pill">{label(e)}</span>
+                        ) : (
+                          <span className="clear">En clair</span>
+                        )}
+                        <span className="times">
+                          ×{find(source.text, e.value).length}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              ))}
           {!back && (
             <form
+              className="add"
               onSubmit={(e) => {
                 e.preventDefault();
-                add();
+                protect(manual);
+                setManual("");
               }}
             >
               <input
                 aria-label="Valeur à protéger"
-                placeholder="Valeur exacte à protéger"
+                placeholder="Ajouter une valeur exacte"
                 value={manual}
                 onChange={(e) => setManual(e.target.value)}
               />
-              <button aria-label="Ajouter">
+              <button className="secondary icon-button" aria-label="Ajouter">
                 <Plus />
               </button>
             </form>
           )}
-          <div className="approve">
-            {problem && <div role="alert">{problem}</div>}
-            {source.paragraphs && (
-              <p>
-                Copie Word simplifiée. Gras, italique et soulignement
-                uniquement.
-              </p>
-            )}
-            <label>
-              <input
-                disabled={!!problem || !output}
-                type="checkbox"
-                checked={accepted}
-                onChange={(e) => setAccepted(e.target.checked)}
-              />
-              J’ai vérifié {back ? "la restitution" : "la copie IA"} et les
-              données visibles.
-            </label>
-            <button
-              className="primary full"
-              disabled={!output || !accepted || !!problem}
-              onClick={exportCopy}
-            >
-              <ArrowDownToLine />
-              {back ? "Enregistrer la restitution" : "Enregistrer la copie"}
-            </button>
-            {!output && !problem && (
-              <small>
-                <Check />
-                Ouvrez l’aperçu pour valider.
-              </small>
-            )}
+        </div>
+        <footer>
+          {problem && <div role="alert">{problem}</div>}
+          {source.paragraphs && (
             <small>
-              <ShieldCheck />
-              Source en lecture seule
+              <Info />
+              Copie Word simplifiée : gras, italique et soulignement uniquement.
             </small>
-          </div>
-        </aside>
-      </div>
-    </>
+          )}
+          {!back && (
+            <>
+              <label className="field">
+                Phrase secrète du coffre
+                <input
+                  ref={secretField}
+                  type="password"
+                  autoComplete="off"
+                  placeholder="12 caractères minimum"
+                  value={secret}
+                  onChange={(e) => setSecret(e.target.value)}
+                />
+              </label>
+              <small>
+                <ShieldCheck />
+                Le coffre est enregistré avec la copie. Sans lui et sa phrase
+                secrète, la restitution est impossible.
+              </small>
+            </>
+          )}
+          {!!reasons.length && !problem && (
+            <ul className="blockers" id="export-blockers">
+              {reasons.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+          )}
+          <button
+            className="primary full"
+            aria-disabled={blocked || busy}
+            aria-describedby={reasons.length ? "export-blockers" : undefined}
+            onClick={exportCopy}
+          >
+            <ArrowDownToLine />
+            {back
+              ? "Enregistrer la restitution"
+              : "Exporter la copie et le coffre"}
+          </button>
+          {!back && (
+            <small>
+              <Info />
+              Dans le fichier exporté, chaque libellé devient un marqueur [[…]]
+              que Plivoile sait restituer.
+            </small>
+          )}
+        </footer>
+      </aside>
+    </div>
   );
 }

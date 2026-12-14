@@ -1,0 +1,326 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-14T00:00:00Z",
+  "title": "Design System: Plivoile",
+  "extensions": {
+    "colorMeta": {
+      "accent": {
+        "role": "primary",
+        "displayName": "Indigo d’action",
+        "canonical": "#4f46e5",
+        "dark": "#5850ec",
+        "tonalRamp": [
+          "#1e1b4b",
+          "#312e81",
+          "#3730a3",
+          "#4338ca",
+          "#4f46e5",
+          "#818cf8",
+          "#c7d2fe",
+          "#eef2ff"
+        ]
+      },
+      "accent-hover": {
+        "role": "primary",
+        "displayName": "Indigo profond (survol)",
+        "canonical": "#4338ca",
+        "dark": "#4f46e5"
+      },
+      "prot-ink": {
+        "role": "primary",
+        "displayName": "Encre protégée",
+        "canonical": "#3730a3",
+        "dark": "#c7d2fe"
+      },
+      "prot-tint": {
+        "role": "primary",
+        "displayName": "Teinte protégée",
+        "canonical": "#eef2ff",
+        "dark": "rgb(99 102 241 / 0.18)"
+      },
+      "prot-line": {
+        "role": "primary",
+        "displayName": "Filet protégé",
+        "canonical": "#c7d2fe",
+        "dark": "rgb(129 140 248 / 0.45)"
+      },
+      "risk-ink": {
+        "role": "secondary",
+        "displayName": "Encre en clair",
+        "canonical": "#78350f",
+        "dark": "#fcd34d",
+        "tonalRamp": [
+          "#451a03",
+          "#78350f",
+          "#b45309",
+          "#d97706",
+          "#f59e0b",
+          "#fcd34d",
+          "#fef3c7",
+          "#fffbeb"
+        ]
+      },
+      "risk-tint": {
+        "role": "secondary",
+        "displayName": "Teinte en clair",
+        "canonical": "#fef3c7",
+        "dark": "rgb(217 119 6 / 0.2)"
+      },
+      "risk-line": {
+        "role": "secondary",
+        "displayName": "Filet en clair",
+        "canonical": "#d97706",
+        "dark": "#f59e0b"
+      },
+      "ok": {
+        "role": "tertiary",
+        "displayName": "Vert local",
+        "canonical": "#047857",
+        "dark": "#34d399"
+      },
+      "danger": {
+        "role": "tertiary",
+        "displayName": "Rose d’erreur",
+        "canonical": "#be123c",
+        "dark": "#fb7185"
+      },
+      "bg": {
+        "role": "neutral",
+        "displayName": "Fond",
+        "canonical": "#f9fafb",
+        "dark": "#0b0c0f",
+        "tonalRamp": [
+          "#030712",
+          "#111827",
+          "#374151",
+          "#5b6271",
+          "#9aa0aa",
+          "#e5e7eb",
+          "#f3f4f6",
+          "#f9fafb"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Carte",
+        "canonical": "#ffffff",
+        "dark": "#131415"
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Encre",
+        "canonical": "#111827",
+        "dark": "#efefef"
+      },
+      "sub": {
+        "role": "neutral",
+        "displayName": "Secondaire",
+        "canonical": "#5b6271",
+        "dark": "#9aa0aa"
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Filet",
+        "canonical": "#e5e7eb",
+        "dark": "#26282e"
+      },
+      "soft": {
+        "role": "neutral",
+        "displayName": "Doux",
+        "canonical": "#f3f4f6",
+        "dark": "#1a1d24"
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Survol",
+        "canonical": "#eef0f3",
+        "dark": "#20232b"
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Titre de l’accueil uniquement."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Titres d’inspecteur, de dialogue et du formulaire de coffre."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Toute l’interface ; 500 pour boutons et libellés."
+      },
+      "document": {
+        "displayName": "Document",
+        "purpose": "Texte des feuilles, 68ch max."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "En-têtes de feuille, chips, blocages, raccourcis."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "En-têtes de groupe de l’inspecteur, en capitales."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "kbd, code et marqueurs [[…]]."
+      }
+    },
+    "shadows": [
+      {
+        "name": "floating",
+        "value": "0 1px 2px rgb(17 24 39 / 0.06), 0 8px 24px rgb(17 24 39 / 0.08)",
+        "dark": "0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45)",
+        "purpose": "Menu et dialogue modal uniquement."
+      },
+      {
+        "name": "segment-active",
+        "value": "0 1px 2px rgb(0 0 0 / 0.08)",
+        "purpose": "Bouton pressé d’un segmenté."
+      },
+      {
+        "name": "mark-underline",
+        "value": "inset 0 -2px 0 var(--prot-line) | var(--risk-line)",
+        "purpose": "Soulignement de statut des marques du document."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state",
+        "value": "0.15s (background, border-color, color)",
+        "purpose": "Survol et changement d’état ; coupé sous prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact",
+        "value": "1080px",
+        "purpose": "Inspecteur 320 px, libellé d’étape courante seul."
+      },
+      {
+        "name": "stacked",
+        "value": "820px",
+        "purpose": "Une colonne : feuilles empilées, inspecteur dessous."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Bouton principal",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Action principale ; pleine largeur 38 px en pied de panneau. Bloqué via aria-disabled.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Exporter la copie et le coffre</button> <button class=\"ds-btn ds-btn-primary\" aria-disabled=\"true\">Exporter la copie et le coffre</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid transparent; border-radius: 6px; font: 500 13px/1.5 Geist, 'Segoe UI', system-ui, sans-serif; cursor: pointer; transition: background 0.15s, border-color 0.15s, color 0.15s; } .ds-btn-primary { background: var(--accent, #4f46e5); color: var(--on-accent, #fff); } .ds-btn-primary:hover { background: var(--accent-hover, #4338ca); } .ds-btn:focus-visible { outline: 2px solid var(--accent, #4f46e5); outline-offset: 2px; } .ds-btn-primary[aria-disabled=\"true\"] { background: var(--soft, #f3f4f6); color: var(--sub, #5b6271); cursor: not-allowed; }"
+    },
+    {
+      "name": "Bouton secondaire",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Retour, Coffre, Laisser visible, Ajouter.",
+      "html": "<button class=\"ds-btn-secondary\">Retour</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--line, #e5e7eb); border-radius: 6px; background: var(--card, #fff); color: var(--ink, #111827); font: 500 13px/1.5 Geist, 'Segoe UI', system-ui, sans-serif; cursor: pointer; transition: background 0.15s; } .ds-btn-secondary:hover { background: var(--hover, #eef0f3); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--accent, #4f46e5); outline-offset: 2px; }"
+    },
+    {
+      "name": "Champ",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Saisie 34 px, libellé au-dessus.",
+      "html": "<label class=\"ds-field\">Phrase secrète du coffre<input class=\"ds-input\" type=\"password\" placeholder=\"12 caractères minimum\"></label>",
+      "css": ".ds-field { display: grid; gap: 6px; font: 500 13px/1.5 Geist, 'Segoe UI', system-ui, sans-serif; color: var(--ink, #111827); } .ds-input { height: 34px; padding: 0 10px; border: 1px solid var(--line, #e5e7eb); border-radius: 6px; background: var(--card, #fff); font: 400 13px Geist, sans-serif; color: inherit; } .ds-input::placeholder { color: var(--sub, #5b6271); } .ds-input:focus-visible { outline: 2px solid var(--accent, #4f46e5); outline-offset: 2px; }"
+    },
+    {
+      "name": "Étapes",
+      "kind": "nav",
+      "refersTo": "steps",
+      "description": "Barre d’étapes : faite (vert), courante (cercle plein), à venir (secondaire).",
+      "html": "<ol class=\"ds-steps\"><li class=\"ds-done\"><span class=\"ds-n\"><svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M20 6 9 17l-5-5\"/></svg></span>Importer</li><li class=\"ds-current\"><span class=\"ds-n\">2</span>Vérifier</li><li><span class=\"ds-n\">3</span>Exporter</li></ol>",
+      "css": ".ds-steps { display: flex; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; color: var(--sub, #5b6271); font: 13px/1.5 Geist, sans-serif; } .ds-steps li { display: flex; align-items: center; gap: 6px; padding: 5px 8px; } .ds-steps li + li::before { content: ''; width: 14px; height: 1px; margin-right: 8px; background: var(--line, #e5e7eb); } .ds-n { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid var(--line, #e5e7eb); border-radius: 50%; font-size: 11px; } .ds-done { color: var(--ok, #047857); } .ds-done .ds-n { border-color: currentColor; } .ds-current { color: var(--ink, #111827); font-weight: 500; } .ds-current .ds-n { background: var(--ink, #111827); border-color: var(--ink, #111827); color: var(--card, #fff); }"
+    },
+    {
+      "name": "Chips de vérification",
+      "kind": "chip",
+      "refersTo": "chip-protected",
+      "description": "Compteurs : protégées (indigo), en clair (ambre), à confirmer (tirets ambre).",
+      "html": "<span class=\"ds-chip ds-prot\">3 protégées</span> <span class=\"ds-chip ds-risk\">0 en clair</span> <span class=\"ds-chip ds-todo\">1 à confirmer</span>",
+      "css": ".ds-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; font: 500 12px Geist, sans-serif; font-variant-numeric: tabular-nums; } .ds-prot { background: var(--prot-tint, #eef2ff); color: var(--prot-ink, #3730a3); } .ds-risk { background: var(--risk-tint, #fef3c7); color: var(--risk-ink, #78350f); } .ds-todo { border: 1px dashed var(--risk-line, #d97706); color: var(--risk-ink, #78350f); }"
+    },
+    {
+      "name": "Marques du document",
+      "kind": "custom",
+      "refersTo": "doc-sheet",
+      "description": "Signature : protégé (indigo + soulignement), pastille de libellé, en clair (ambre plein), suggestion (tirets ambre).",
+      "html": "<div class=\"ds-sheet\">La société <mark class=\"ds-m-prot\">Orme SAS</mark> devient <span class=\"ds-pill\">Société 1</span>. Le contrat <mark class=\"ds-m-hint\">Horizon</mark> est à confirmer ; <mark class=\"ds-m-risk\">valeur</mark> reste en clair.</div>",
+      "css": ".ds-sheet { max-width: 68ch; padding: 24px 32px; border: 1px solid var(--line, #e5e7eb); border-radius: 10px; background: var(--card, #fff); color: var(--ink, #111827); font: 16px/1.75 'Source Serif 4', Georgia, serif; } .ds-sheet mark { padding: 0 2px; border-radius: 3px; background: none; color: inherit; } .ds-m-prot { background: var(--prot-tint, #eef2ff) !important; color: var(--prot-ink, #3730a3) !important; box-shadow: inset 0 -2px 0 var(--prot-line, #c7d2fe); } .ds-m-risk { background: var(--risk-tint, #fef3c7) !important; color: var(--risk-ink, #78350f) !important; box-shadow: inset 0 -2px 0 var(--risk-line, #d97706); } .ds-m-hint { text-decoration: underline dashed var(--risk-line, #d97706) 1.5px; text-underline-offset: 4px; } .ds-pill { display: inline-block; padding: 0 6px; border: 1px solid var(--prot-line, #c7d2fe); border-radius: 5px; background: var(--prot-tint, #eef2ff); color: var(--prot-ink, #3730a3); font: 500 13px/1.6 Geist, sans-serif; white-space: nowrap; }"
+    },
+    {
+      "name": "Carte de suggestion",
+      "kind": "card",
+      "refersTo": "suggestion-card",
+      "description": "Nom propre non reconnu à trancher avant export.",
+      "html": "<div class=\"ds-suggest\"><strong>« Horizon » est peut-être sensible</strong><p>Nom propre que les règles n’ont pas reconnu (1 occurrence). Client, projet ou personne ?</p><div class=\"ds-actions\"><button class=\"ds-decide\">Protéger</button><button class=\"ds-leave\">Laisser visible</button></div></div>",
+      "css": ".ds-suggest { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--risk-line, #d97706); border-radius: 10px; background: var(--risk-tint, #fef3c7); color: var(--risk-ink, #78350f); font: 13px/1.45 Geist, sans-serif; } .ds-suggest p { margin: 0; } .ds-actions { display: flex; gap: 6px; } .ds-actions button { height: 32px; padding: 0 10px; border-radius: 6px; font: 500 13px Geist, sans-serif; cursor: pointer; } .ds-decide { flex: 1; border: 1px solid transparent; background: var(--ink, #111827); color: var(--card, #fff); } .ds-leave { border: 1px solid var(--line, #e5e7eb); background: var(--card, #fff); color: var(--ink, #111827); } .ds-actions button:focus-visible { outline: 2px solid var(--accent, #4f46e5); outline-offset: 2px; }"
+    },
+    {
+      "name": "Touche",
+      "kind": "custom",
+      "refersTo": "kbd",
+      "description": "Raccourci affiché sous les feuilles.",
+      "html": "<span class=\"ds-keys\"><kbd class=\"ds-kbd\">Ctrl</kbd><kbd class=\"ds-kbd\">Entrée</kbd> exporter</span>",
+      "css": ".ds-keys { display: inline-flex; align-items: center; gap: 4px; color: var(--sub, #5b6271); font: 12px Geist, sans-serif; } .ds-kbd { font: 500 11px/1 ui-monospace, 'Cascadia Mono', monospace; padding: 2px 5px; border: 1px solid var(--line, #e5e7eb); border-bottom-width: 2px; border-radius: 4px; background: var(--card, #fff); color: var(--ink, #111827); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "La double feuille",
+    "overview": "Plivoile est un outil de travail, pas une vitrine. L’écran montre le risque, pas la machinerie : l’original et la copie destinée à l’IA sont posés côte à côte, et chaque valeur dit son état par sa couleur et sa forme. Tout le reste (barre d’étapes, inspecteur, menu) est neutre, froid et dense, dans la lignée d’un outil de type Linear.\n\nDensité de bureau : interface en Geist 13 px, contrôles de 32 px, filets de 1 px plutôt que des ombres. Le document lui-même passe en Source Serif 4 16 px pour se lire comme une page, et se distinguer d’un coup d’œil de l’interface qui l’entoure. Les deux thèmes, clair et sombre, sont de même rang et partagent les mêmes rôles de jetons.",
+    "keyCharacteristics": [
+      "Neutres froids, une seule couleur d’action (indigo) qui est aussi la couleur du sens « protégé ».",
+      "Deux couleurs de sens seulement : indigo = protégé, ambre = laissé en clair.",
+      "Plat par défaut ; l’ombre est réservée à ce qui flotte (menu, dialogue).",
+      "Parcours complet au clavier, raccourcis affichés en `kbd` sous les feuilles."
+    ],
+    "rules": [
+      {
+        "name": "La règle des deux sens",
+        "body": "Indigo veut dire protégé, ambre veut dire en clair. Aucune autre couleur ne porte de sens dans la révision, et ces deux-là ne servent à rien d’autre (pas de décoration, pas d’illustration).",
+        "section": "colors"
+      },
+      {
+        "name": "La règle de la forme doublée",
+        "body": "Une couleur de statut n’est jamais seule : protégé = pastille avec libellé ou soulignement plein de 2 px ; en clair = fond ambre plein ; à confirmer = soulignement ou bordure en tirets ambre. Le texte (« En clair », « à confirmer ») accompagne toujours.",
+        "section": "colors"
+      },
+      {
+        "name": "La règle des deux familles",
+        "body": "Serif = contenu du document ; sans-serif = tout le reste. Les pastilles de libellé, même posées dans la feuille, restent en Geist 500 pour se lire comme un objet de l’outil.",
+        "section": "typography"
+      },
+      {
+        "name": "La règle des chiffres alignés",
+        "body": "Compteurs, numéros d’étape et occurrences (×n) utilisent les chiffres tabulaires.",
+        "section": "typography"
+      },
+      {
+        "name": "La règle du flottant seul",
+        "body": "Seul ce qui recouvre le contenu (menu, dialogue sur voile `overlay`) porte une ombre. Cartes, feuilles et inspecteur restent plats.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do passer par les jetons (`var(--accent)`, `var(--prot-*)`, `var(--risk-*)`…) et définir toute nouvelle valeur dans les deux thèmes.",
+      "Do doubler chaque statut par une forme (pastille, fond plein, tirets) et un mot.",
+      "Do garder Source Serif 4 pour le contenu du document et Geist pour l’outil.",
+      "Do exposer chaque nouvelle action au clavier et afficher son raccourci en `kbd` s’il existe.",
+      "Do expliquer un export bloqué par une liste de causes liée au bouton, plutôt que griser sans raison."
+    ],
+    "donts": [
+      "Don't utiliser l’indigo ou l’ambre pour décorer, ni introduire une troisième couleur de sens dans la révision.",
+      "Don't afficher les jetons `[[…]]` comme contenu principal de la copie IA à l’écran : l’utilisateur lit des libellés.",
+      "Don't ajouter d’ombre aux cartes, feuilles ou à l’inspecteur ; l’ombre est réservée au menu et au dialogue.",
+      "Don't revenir à une barre latérale de navigation ou à une case « J’ai vérifié » : le parcours tient dans la barre d’étapes et la vérification se fait en regardant les deux feuilles.",
+      "Don't charger de police depuis le réseau ; elles sont auto-hébergées sous la CSP.",
+      "Don't montrer de contenu réel dans les exemples ou captures : seul l’exemple fictif généré en mémoire est admis."
+    ]
+  }
+}
