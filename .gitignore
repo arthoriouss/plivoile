@@ -27,3 +27,4 @@ __pycache__/
 .ruff_cache/
 engine/experiments/requirements-resolved.txt
 engine/experiments/ppb-*.json
+/engine/experiments/requirements-gliner-resolved.txt
