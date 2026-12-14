@@ -8,10 +8,12 @@ fn validate(value: Value) -> Result<Value, String> {
     if value.as_object().is_none_or(|o| o.len() != 4)
         || value["width"] != 400
         || value["height"] != 200
-        || value["png"].as_str().is_none_or(|s| {
-            s.len() > LIMIT || !s.starts_with("iVBORw0KGgo")
-        })
-        || value["masks"].as_array().is_none_or(|a| a.is_empty() || a.len() > 100)
+        || value["png"]
+            .as_str()
+            .is_none_or(|s| s.len() > LIMIT || !s.starts_with("iVBORw0KGgo"))
+        || value["masks"]
+            .as_array()
+            .is_none_or(|a| a.is_empty() || a.len() > 100)
     {
         return Err(ERROR.into());
     }
@@ -35,7 +37,15 @@ fn run() -> Result<Value, String> {
     let entry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/pdf_pilot_entry.py");
     let mut command = Command::new(python);
     command.env_clear();
-    for key in ["SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE", "HOME", "LOCALAPPDATA"] {
+    for key in [
+        "SystemRoot",
+        "WINDIR",
+        "TEMP",
+        "TMP",
+        "USERPROFILE",
+        "HOME",
+        "LOCALAPPDATA",
+    ] {
         if let Some(value) = std::env::var_os(key) {
             command.env(key, value);
         }
@@ -64,7 +74,9 @@ fn run() -> Result<Value, String> {
         });
         let started = Instant::now();
         let timeout = Duration::from_secs(180);
-        let bytes = receiver.recv_timeout(timeout).map_err(|_| ERROR)?
+        let bytes = receiver
+            .recv_timeout(timeout)
+            .map_err(|_| ERROR)?
             .map_err(|_| ERROR)?;
         if bytes.len() > LIMIT {
             return Err(ERROR.into());
