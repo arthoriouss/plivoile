@@ -7,6 +7,7 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 from .xlsx_extract import extract_xlsx, NS
+from .ooxml_xml import serialize_part
 
 TOKEN = re.compile(r"PVL_[A-Z0-9]{8,32}")
 PART = re.compile(r"xl/worksheets/sheet[1-9][0-9]*\.xml")
@@ -71,7 +72,7 @@ def pseudonymize_inline_cells(data: bytes, edits: tuple[CellEdit, ...]):
                     if (text.text or "") != edit.expected:
                         raise ValueError("Stale expected cell value.")
                     text.text = edit.replacement
-                raw = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+                raw = serialize_part(root, raw)
             target.writestr(info, raw)
     copy = output.getvalue()
     extract_xlsx(copy)

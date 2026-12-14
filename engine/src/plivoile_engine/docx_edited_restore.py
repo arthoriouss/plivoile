@@ -7,6 +7,7 @@ from zipfile import ZipFile
 
 from .docx_extract import extract_docx, W
 from .docx_reversible import TextEdit, RestoreSnapshot, digest, pseudonymize_runs, replace_runs
+from .ooxml_xml import serialize_part
 
 MARKER = re.compile(r"(?<![A-Za-z0-9_])PVL_[A-Z0-9]{8,32}(?![A-Za-z0-9_])")
 
@@ -66,7 +67,7 @@ def restore_edited_copy(base_copy: bytes, edited_copy: bytes,
                             raise ValueError("Revision content is unsupported.")
                         ancestor = parents.get(ancestor)
                     replace_runs(node, edits)
-                raw = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+                raw = serialize_part(root, raw)
             target.writestr(info, raw)
     restored = output.getvalue()
     remaining, _ = token_inventory(restored, mapping)
