@@ -114,6 +114,12 @@ const names: Record<string, string> = {
   SIREN: "SIREN",
   ORG: "Société",
   PER: "Personne",
+  LOC: "Lieu",
+  ADR: "Adresse",
+  DOB: "Date de naissance",
+  EMP: "Matricule",
+  NIR: "N° de sécurité sociale",
+  REF: "Référence",
   LIBRE: "Valeur",
 };
 export const kindName = (kind: string) => names[kind] ?? kind;

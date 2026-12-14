@@ -136,3 +136,68 @@ test("un marqueur inconnu bloque la restitution", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("inconnu");
   await expect(button(page, "Enregistrer la restitution")).toBeDisabled();
 });
+// Stand-in for the local hybrid worker: no Python, no model, no network.
+async function fakeEngine(page: Page, ok: boolean) {
+  await page.addInitScript((ok) => {
+    const hit = (text: string, value: string, kind: string) => {
+      const start = text.indexOf(value);
+      return {
+        start,
+        end: start + value.length,
+        kind,
+        detector: "gliner-multi-v21",
+        confidence: 0.9,
+      };
+    };
+    Object.assign(globalThis, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        invoke: async (cmd: string, args: { text: string }) => {
+          if (cmd !== "analyze_local_pilot") throw Error("indisponible");
+          await new Promise((r) => setTimeout(r, 400));
+          if (!ok) throw Error("Le moteur NLP local est indisponible.");
+          return {
+            protocol_version: 1,
+            offset_encoding: "utf16",
+            detections: [hit(args.text, "Horizon", "ORG")],
+          };
+        },
+      },
+    });
+  }, ok);
+  await page.goto("/");
+}
+test("le moteur local complète les règles avant l’export", async ({ page }) => {
+  await fakeEngine(page, true);
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await expect(page.getByRole("status")).toHaveText(
+    "Analyse approfondie en cours…",
+  );
+  await expect(page.locator("#export-blockers")).toContainText(
+    "Analyse approfondie en cours",
+  );
+  await expect(page.getByRole("status")).toHaveText(
+    "Analyse approfondie terminée",
+  );
+  await expect(
+    page.locator(".row .value", { hasText: "Horizon" }),
+  ).toBeVisible();
+  await expect(page.locator(".suggestion")).toHaveCount(0);
+  await page.getByLabel("Phrase secrète du coffre").fill(secret);
+  await expect(button(page, "Exporter la copie et le coffre")).toBeEnabled();
+});
+test("un moteur local indisponible exige une relecture confirmée", async ({
+  page,
+}) => {
+  await fakeEngine(page, false);
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await expect(page.getByRole("status")).toContainText("Analyse partielle");
+  await button(page, "Laisser visible").click();
+  await page.getByLabel("Phrase secrète du coffre").fill(secret);
+  const exportButton = button(page, "Exporter la copie et le coffre");
+  await expect(exportButton).toBeDisabled();
+  await page.getByLabel(/J’ai relu tout le document/).check();
+  await expect(exportButton).toBeEnabled();
+});
