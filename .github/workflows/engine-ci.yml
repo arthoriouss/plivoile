@@ -28,3 +28,4 @@ jobs:
       - run: uv run --locked --offline python -m plivoile_engine.benchmark --split holdout
       - run: uv run --locked --offline python -m plivoile_engine.benchmark --corpus v2 --split holdout
       - run: uv run --locked --offline python -m plivoile_engine.benchmark --corpus v2 --suite long-context --split holdout
+      - run: uv run --locked --offline python -m plivoile_engine.document_roundtrip
