@@ -40,6 +40,45 @@ class BusinessRecognizerTests(unittest.TestCase):
             [],
         )
 
+    def test_explicit_payroll_labels_and_synthetic_nir(self):
+        self.assert_candidates(
+            "N° de sécurité sociale : 0 00 00 00 000 071 00 ; "
+            "matricule de la salariée : SAL-710 ; identifiant de la salariée : ZZ-18.",
+            [("NIR", "0 00 00 00 000 071 00"), ("EMP", "SAL-710"), ("EMP", "ZZ-18")],
+        )
+        self.assert_candidates(
+            "NIR fictif : 0 00 00 00 000 072 00 ; matricule de simulation : RH-72.",
+            [("NIR", "0 00 00 00 000 072 00"), ("EMP", "RH-72")],
+        )
+
+    def test_explicit_business_document_references(self):
+        self.assert_candidates(
+            "Feuille de travail CAC-71 ; lettre de mission LM-71 ; "
+            "mandat de représentation MP-72 ; libellé VIR-71.",
+            [("REF", "CAC-71"), ("REF", "LM-71"), ("REF", "MP-72"), ("REF", "VIR-71")],
+        )
+        self.assert_candidates(
+            "Lettre de mission renouvelée ; libellé public ; libellé 450 EUR ; "
+            "matricule de la salariée absent ; numéro de compte 401000.",
+            [],
+        )
+
+    def test_accounting_vocabulary_is_not_a_reference(self):
+        # Years, periods, VAT codes, FEC exports and amounts after a label.
+        self.assert_candidates(
+            "Lettre de mission 2024 ; lettre de mission 2024-2025 ; dossier 2024 ; "
+            "libellé : 2024T4 ; libellé T4-2024 ; libellé : TVA20 ; libellé : FEC2024 ; "
+            "libellé 450EUR ; facture 1200HT.",
+            [],
+        )
+
+    def test_payment_description_labels_and_dated_references(self):
+        self.assert_candidates(
+            "Libellé du virement : LOYER-03 ; libellé de l’opération : PRLV-88 ; "
+            "dossier 2024-118 ; facture F2024-001.",
+            [("REF", "LOYER-03"), ("REF", "PRLV-88"), ("REF", "2024-118"), ("REF", "F2024-001")],
+        )
+
     def test_surrogate_rejected(self):
         with self.assertRaises(ValueError):
             business_candidates("\ud800")
