@@ -1,0 +1,4 @@
+-r requirements-pdf-raster.in
+paddleocr==3.8.0
+paddlepaddle==3.3.1
+huggingface-hub

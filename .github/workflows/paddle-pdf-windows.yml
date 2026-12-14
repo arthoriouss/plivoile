@@ -1,0 +1,56 @@
+name: Windows PaddleOCR PDF pipeline
+on:
+  pull_request:
+    paths:
+      - "engine/experiments/paddle_pdf_integration.py"
+      - "engine/experiments/requirements-paddle-pdf.in"
+      - ".github/workflows/paddle-pdf-windows.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: engine
+      shell: pwsh
+    env:
+      PYTHONPATH: src
+      PYTHONUTF8: "1"
+      UV_PYTHON_DOWNLOADS: never
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      OMP_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv==0.10.0
+      - run: uv venv
+      - run: >-
+          uv pip compile --generate-hashes --only-binary :all:
+          experiments/requirements-paddle-pdf.in -o experiments/requirements-paddle-pdf-resolved.txt
+      - run: >-
+          uv pip sync --require-hashes --only-binary :all:
+          experiments/requirements-paddle-pdf-resolved.txt
+      - run: uv run --no-sync --offline python experiments/prepare_paddle.py --directory "$env:RUNNER_TEMP/paddle-models"
+      - name: Test real local PaddleOCR PDF pipeline
+        env:
+          PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: "1"
+          HF_HUB_OFFLINE: "1"
+        run: |
+          foreach ($tier in @("small", "medium")) {
+            uv run --no-sync --offline python experiments/paddle_pdf_integration.py --directory "$env:RUNNER_TEMP/paddle-models" --tier $tier
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paddle-pdf-windows-provenance
+          path: |
+            engine/experiments/requirements-paddle-pdf-resolved.txt
+            ${{ runner.temp }}/paddle-models/manifest.json
