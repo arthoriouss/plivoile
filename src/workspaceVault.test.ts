@@ -20,9 +20,7 @@ describe("encrypted workspace snapshots", () => {
     const altered = vault.slice();
     altered[altered.length - 1] ^= 1;
     await expect(restoreWorkspace(altered, copy, password)).rejects.toThrow();
-    await expect(
-      restoreWorkspace(vault, original, password),
-    ).rejects.toThrow();
+    await expect(restoreWorkspace(vault, original, password)).rejects.toThrow();
     await expect(
       restoreWorkspace(vault, copy, "wrong-synthetic-password"),
     ).rejects.toThrow();
