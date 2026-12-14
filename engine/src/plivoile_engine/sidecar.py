@@ -26,7 +26,7 @@ def _reject_constant(_):
     raise ValueError("Non-finite JSON constant.")
 
 
-def handle_request(payload: bytes) -> dict:
+def handle_request(payload: bytes, detector=None) -> dict:
     if len(payload) > MAX_REQUEST_BYTES:
         raise ValueError("Request too large.")
     request = json.loads(payload.decode("utf-8"), object_pairs_hook=_unique_object,
@@ -41,7 +41,8 @@ def handle_request(payload: bytes) -> dict:
     if len(text) > MAX_TEXT_CHARS:
         raise ValueError("Text too large.")
     analysis_response(text, [])
-    hits = FrenchRules().detect(text)
+    detector = FrenchRules() if detector is None else detector
+    hits = detector.detect(text)
     if len(hits) > MAX_DETECTIONS:
         raise ValueError("Too many candidates.")
     return analysis_response(text, hits)
