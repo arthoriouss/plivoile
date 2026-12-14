@@ -8,6 +8,7 @@ from time import perf_counter
 from typing import Iterable
 
 from .benchmark_corpus import CORPUS_VERSION, Case, corpus
+from . import benchmark_corpus_v2 as v2
 from .contracts import Detector, analysis_response
 from .detection import FrenchRules
 
@@ -61,7 +62,9 @@ def _validate_cases(cases: tuple[Case, ...]) -> None:
             previous = end
 
 
-def benchmark(detector: Detector, cases: Iterable[Case]) -> dict:
+def benchmark(
+    detector: Detector, cases: Iterable[Case], *, corpus_version: str = CORPUS_VERSION
+) -> dict:
     samples = tuple(cases)
     _validate_cases(samples)
     exact, boundaries = Counts(), Counts()
@@ -101,7 +104,7 @@ def benchmark(detector: Detector, cases: Iterable[Case]) -> dict:
     categories = groups["category"]
     supported = [c.report()["f1"] for c in categories.values() if c.tp + c.fn]
     return {
-        "corpus_version": CORPUS_VERSION,
+        "corpus_version": corpus_version,
         "documents": len(samples),
         "gold_occurrences": total_gold,
         "exact": exact.report(),
@@ -128,13 +131,27 @@ def benchmark(detector: Detector, cases: Iterable[Case]) -> dict:
     }
 
 
+def select_cases(version: str, split: str, suite: str = "core") -> tuple[str, tuple[Case, ...]]:
+    if split not in ("dev", "holdout", "all"):
+        raise ValueError("Unknown benchmark split.")
+    if version == "v1" and suite == "core":
+        name, samples = CORPUS_VERSION, corpus()
+    elif version == "v2":
+        name, samples = v2.CORPUS_VERSION, v2.corpus(suite)
+    else:
+        raise ValueError("Unknown corpus or unsupported suite.")
+    return name, tuple(c for c in samples if split == "all" or c.split == split)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--split", choices=("dev", "holdout", "all"), default="holdout")
+    parser.add_argument("--corpus", choices=("v1", "v2"), default="v1")
+    parser.add_argument("--suite", choices=v2.SUITES, default="core")
     args = parser.parse_args()
-    cases = [case for case in corpus() if args.split == "all" or case.split == args.split]
-    report = benchmark(FrenchRules(), cases)
-    report.update({"detector": "fr-rules", "split": args.split})
+    version, cases = select_cases(args.corpus, args.split, args.suite)
+    report = benchmark(FrenchRules(), cases, corpus_version=version)
+    report.update({"detector": "fr-rules", "split": args.split, "suite": args.suite})
     print(json.dumps(report, indent=2, sort_keys=True, allow_nan=False))
 
 

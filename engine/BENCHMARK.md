@@ -63,3 +63,9 @@ Do not commit real client data or print document contents.
 This increment does not evaluate Office packages, OCR engines, restoration,
 actual export leakage or real-world accuracy. Those need independent suites
 with document-level invariants, residual-content checks and restoration tests.
+
+## Version fr-synthetic-v2-pilot
+
+See [BENCHMARK_V2.md](BENCHMARK_V2.md) for the new independent scenarios,
+robustness suites, annotation policy and limitations. Version v1 remains
+the default and its corpus and metrics are unchanged.
