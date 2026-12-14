@@ -1,0 +1,43 @@
+name: PDF spatial and residual diagnostics
+on:
+  pull_request:
+    paths:
+      - "engine/src/plivoile_engine/pdf_spatial.py"
+      - "engine/experiments/pdf_spatial_integration.py"
+      - "engine/experiments/requirements-pdf-spatial.in"
+      - ".github/workflows/pdf-spatial.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: engine
+    env:
+      PYTHONPATH: src
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv==0.10.0
+      - run: uv venv
+      - run: >-
+          uv pip compile --generate-hashes --only-binary :all:
+          experiments/requirements-pdf-spatial.in -o experiments/requirements-pdf-spatial-resolved.txt
+      - run: >-
+          uv pip sync --require-hashes --only-binary :all:
+          experiments/requirements-pdf-spatial-resolved.txt
+      - run: uv run --no-sync --offline python -m unittest discover -s experiments -p pdf_spatial_integration.py -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdf-spatial-dependencies-${{ matrix.os }}
+          path: engine/experiments/requirements-pdf-spatial-resolved.txt
