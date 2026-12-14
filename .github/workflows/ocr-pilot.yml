@@ -29,7 +29,9 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-fra fonts-dejavu-core
       - run: python -m pip install uv==0.10.0
       - run: uv venv
-      - run: uv pip compile --generate-hashes --only-binary :all: experiments/requirements-ocr.in -o experiments/requirements-ocr-resolved.txt
-      - run: uv pip sync --require-hashes --only-binary :all: experiments/requirements-ocr-resolved.txt
+      - run: >-
+          uv pip compile --generate-hashes --only-binary :all: experiments/requirements-ocr.in -o experiments/requirements-ocr-resolved.txt
+      - run: >-
+          uv pip sync --require-hashes --only-binary :all: experiments/requirements-ocr-resolved.txt
       - run: tesseract --version
       - run: uv run --no-sync --offline python -m plivoile_engine.ocr_benchmark --tesseract /usr/bin/tesseract --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
