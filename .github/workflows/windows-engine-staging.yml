@@ -1,0 +1,63 @@
+name: Windows engine staging pilot
+on:
+  pull_request:
+    paths:
+      - "engine/src/plivoile_engine/staging_manifest.py"
+      - "engine/tests/test_staging_manifest.py"
+      - "engine/experiments/stage*.py"
+      - ".github/workflows/windows-engine-staging.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stage:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: engine
+        shell: pwsh
+    env:
+      PYTHONPATH: src
+      PYTHONUTF8: "1"
+      UV_PYTHON_DOWNLOADS: never
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv==0.10.0
+      - run: uv venv
+      - run: >-
+          uv pip compile --generate-hashes --only-binary :all:
+          --index https://download.pytorch.org/whl/cpu
+          experiments/requirements-onnx.in -o experiments/requirements-staging-resolved.txt
+      - run: >-
+          uv pip sync --require-hashes --only-binary :all:
+          --index https://download.pytorch.org/whl/cpu
+          experiments/requirements-staging-resolved.txt
+      - run: uv run --no-sync --offline python experiments/prepare_gliner.py --directory "$env:RUNNER_TEMP/gliner-source"
+      - name: Export, stage and check local engine
+        env:
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          uv run --no-sync --offline python -m plivoile_engine.onnx_fp32_validation --source "$env:RUNNER_TEMP/gliner-source" --target "$env:RUNNER_TEMP/gliner-onnx" --mode export
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --no-sync --offline python experiments/stage_windows_engine.py --destination "$env:${{ runner.temp }}/plivoile-stage" --source-model "$env:RUNNER_TEMP/gliner-source" --graph "$env:RUNNER_TEMP/gliner-onnx"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/plivoile-stage/runtime/python.exe" -I -B "$env:RUNNER_TEMP/plivoile-stage/smoke.py"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: staging-provenance
+          path: |
+            engine/experiments/requirements-staging-resolved.txt
+            RUNNER_TEMP/plivoile-stage/engine-manifest.json
