@@ -9,6 +9,7 @@ import platform
 from time import perf_counter
 
 from .benchmark import benchmark, select_cases
+from . import benchmark_extended
 from .detection import FrenchRules
 from .gliner_detector import (
     GLiNERDetector, MODEL_ID, MODEL_REVISION, WEIGHTS_SHA256,
@@ -26,18 +27,28 @@ class CachedDetector:
         return [hit for table in self.tables for hit in table[text]]
 
 
+def select_nlp_cases(version, split, suite):
+    if version != "extension-a":
+        return select_cases(version, split, suite)
+    if suite != "core" or split not in {"dev", "holdout"}:
+        raise ValueError("Extension A supports only core dev and holdout.")
+    return benchmark_extended.CORPUS_VERSION, tuple(
+        case for case in benchmark_extended.corpus() if case.split == split
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-directory", type=Path, required=True)
     parser.add_argument("--camembert-directory", type=Path)
     parser.add_argument("--business-recognizers", action="store_true")
     parser.add_argument("--hybrid-review", action="store_true")
-    parser.add_argument("--corpus", choices=("v1", "v2"), default="v2")
+    parser.add_argument("--corpus", choices=("v1", "v2", "extension-a"), default="v2")
     parser.add_argument("--suite", choices=("core", "unicode", "uppercase", "spacing", "long-context"), default="core")
     parser.add_argument("--split", choices=("dev", "holdout"), default="holdout")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    version, cases = select_cases(args.corpus, args.split, args.suite)
+    version, cases = select_nlp_cases(args.corpus, args.split, args.suite)
     import psutil
     process = psutil.Process()
     rss = lambda: process.memory_info().rss
