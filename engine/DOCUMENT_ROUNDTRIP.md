@@ -8,6 +8,7 @@ formula preservation in Excel. An intentionally residual source value in
 Excel metadata is a negative control; the benchmark must report it.
 
 Run from engine with PYTHONPATH=src:
+
 ```text
 python -m plivoile_engine.document_roundtrip
 ```
