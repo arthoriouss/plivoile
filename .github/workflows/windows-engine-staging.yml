@@ -57,6 +57,8 @@ jobs:
           Remove-Item -Recurse -Force "$env:RUNNER_TEMP/gliner-source", "$env:RUNNER_TEMP/gliner-onnx"
           & "$env:RUNNER_TEMP/Plivoile relocated engine/runtime/python.exe" -I -B "$env:RUNNER_TEMP/Plivoile relocated engine/smoke.py"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate relocated runtime with a clean environment
+        run: uv run --no-sync --offline python experiments/stage_clean_smoke.py --root "$env:RUNNER_TEMP/Plivoile relocated engine"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
