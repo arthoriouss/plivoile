@@ -4,7 +4,14 @@ use tauri_plugin_dialog::DialogExt;
 fn allowed(name: &str) -> bool {
     matches!(
         name,
-        "copie.docx" | "copie.txt" | "restitution.docx" | "restitution.txt" | "mission.plivoile"
+        "copie.docx"
+            | "copie.txt"
+            | "restitution.docx"
+            | "restitution.txt"
+            | "restitution.xlsx"
+            | "restitution.pdf"
+            | "mission.plivoile"
+            | "espace.plivoile"
     )
 }
 
@@ -50,6 +57,9 @@ mod tests {
     #[test]
     fn only_known_export_names() {
         assert!(allowed("copie.docx"));
+        assert!(allowed("espace.plivoile"));
+        assert!(allowed("restitution.xlsx"));
+        assert!(!allowed("copie.xlsx"));
         assert!(!allowed("../copie.docx"));
         assert!(!allowed("mission.exe"));
     }
