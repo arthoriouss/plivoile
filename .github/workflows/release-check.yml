@@ -1,0 +1,63 @@
+name: Recette Windows du canal public
+on:
+  workflow_dispatch:
+    inputs:
+      sha256:
+        description: Empreinte SHA-256 attendue de la dernière version, obtenue au moment de la signature
+        required: true
+        type: string
+      previous:
+        description: Version précédente éventuelle à installer avant la mise à jour (x.y.z)
+        type: string
+      previous_sha256:
+        description: Empreinte SHA-256 de la version précédente
+        type: string
+
+permissions: {}
+jobs:
+  installation:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - name: Vérifier le manifeste public et tester le paquet NSIS
+        shell: pwsh
+        env:
+          EXPECTED: ${{ inputs.sha256 }}
+          PREVIOUS: ${{ inputs.previous }}
+          OLD_HASH: ${{ inputs.previous_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $channel = 'https://github.com/arthoriouss/plivoile/releases'
+          $app = Join-Path $env:LOCALAPPDATA 'Plivoile\plivoile.exe'
+          function Install-PlivoilePilot([string]$version, [string]$hash, [bool]$update) {
+            if ($version -notmatch '^\d+\.\d+\.\d+$' -or $hash -notmatch '^[a-f0-9]{64}$') { throw 'Paramètres invalides' }
+            $name = "Plivoile_${version}_x64-setup.exe"
+            $local = Join-Path $env:RUNNER_TEMP $name
+            $url = "$channel/download/v$version/$name"
+            Invoke-WebRequest -Uri $url -OutFile $local
+            if ((Get-FileHash $local -Algorithm SHA256).Hash -ne $hash) { throw 'SHA-256 différent' }
+            $options = if ($update) { '/S /UPDATE' } else { '/S' }
+            $setup = Start-Process -FilePath $local -ArgumentList $options -Wait -PassThru -WindowStyle Hidden
+            if ($setup.ExitCode -ne 0 -or !(Test-Path -LiteralPath $app)) { throw 'Installation incomplète' }
+            $actual = (Get-Item -LiteralPath $app).VersionInfo.ProductVersion
+            if ($actual -ne $version -and $actual -ne "$version.0") { throw "Version installée inattendue $actual" }
+            Write-Output "Installation vérifiée $actual"
+          }
+          $manifest = Invoke-RestMethod "$channel/latest/download/latest.json"
+          $target = $manifest.platforms.'windows-x86_64'
+          $version = $manifest.version
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $target.url -cne "$channel/download/v$version/Plivoile_${version}_x64-setup.exe") { throw 'URL inattendue' }
+          $sig = Invoke-WebRequest -Uri ($target.url + '.sig')
+          $text = if ($sig.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($sig.Content) } else { $sig.Content }
+          if (!$target.signature -or $text.Trim() -cne $target.signature) { throw 'Signature différente du manifeste' }
+          if ($env:PREVIOUS) {
+            if ([version]$env:PREVIOUS -ge [version]$version) { throw 'Version antérieure requise' }
+            Install-PlivoilePilot $env:PREVIOUS $env:OLD_HASH $false
+          }
+          Install-PlivoilePilot $version $env:EXPECTED ([bool]$env:PREVIOUS)
+          $process = Start-Process -FilePath $app -WindowStyle Hidden -PassThru
+          Start-Sleep -Seconds 10
+          if ($process.HasExited) { throw 'Arrêt prématuré de Plivoile' }
+          $webviews = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($process.Id) AND Name='msedgewebview2.exe'"
+          if (!$webviews) { throw 'WebView2 non démarrée' }
+          Write-Output 'Plivoile et WebView2 actifs après 10 secondes.'

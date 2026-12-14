@@ -27,4 +27,10 @@ Enregistrer le coffre et les travaux en cours, puis fermer la mission. Choisir *
 5. Vérifier la réponse publique du manifeste et la signature du binaire distant. Sur une machine de recette avec la version précédente, tester la recherche, la fermeture de mission, la mise à jour, la relance et la réouverture d’un coffre fictif. Tester le mode hors ligne. Une première publication seule ne valide pas cette migration.
 6. En cas de régression, publier un correctif signé de version supérieure. La CI publique n’a pas accès à la clé.
 
+## Recette sur un poste éphémère
+
+Lancer manuellement [Recette Windows du canal public](https://github.com/arthoriouss/plivoile/actions/workflows/release-check.yml) avec le SHA-256 obtenu sur le poste de signature. Ce workflow charge le manifeste anonyme, compare la signature publiée au manifeste et vérifie l’empreinte avant d’exécuter NSIS sur un runner Windows sans accès aux secrets. Il contrôle la version installée et le démarrage de WebView2.
+
+Pour tester le remplacement d’une installation, fournir aussi la version antérieure et son empreinte. Ce test lance NSIS en mode mise à jour. Il complète le contrôle cryptographique local et ne remplace pas l’essai du parcours interactif depuis le menu de l’application.
+
 [Documentation du module de mise à jour Tauri](https://v2.tauri.app/plugin/updater/).
