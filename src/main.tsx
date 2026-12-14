@@ -22,6 +22,7 @@ import { Review, type Job } from "./Review";
 import { Updater } from "./Updater";
 import { WorkspaceVaultDialog } from "./WorkspaceVaultDialog";
 import { NlpReviewPilot } from "./NlpReviewPilot";
+import { PdfReviewPilot } from "./PdfReviewPilot";
 import "./app.css";
 const sample =
   "Note de synthèse — Exercice 2026\n\nLa société Orme SAS est représentée par M. Jean Martin. Le contrat Horizon a été renouvelé le 6 mai.\n\nLe chiffre d’affaires atteint 2 500 000 €.\n\nContact : jean.martin@example.org";
@@ -38,6 +39,7 @@ function App() {
   const [vault, setVault] = useState(false);
   const [workspace, setWorkspace] = useState(false);
   const [nlpPilot, setNlpPilot] = useState(false);
+  const [pdfPilot, setPdfPilot] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [pending, setPending] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -153,6 +155,12 @@ function App() {
             <button disabled={pending} onClick={() => setNlpPilot(true)}>
               <Shield />
               Révision NLP (pilote)
+            </button>
+          )}
+          {import.meta.env.DEV && (
+            <button disabled={pending} onClick={() => setPdfPilot(true)}>
+              <Shield />
+              Révision PDF (pilote)
             </button>
           )}
           <h4>Mission locale</h4>
@@ -338,6 +346,7 @@ function App() {
         )}
       </main>
       {nlpPilot && <NlpReviewPilot onClose={() => setNlpPilot(false)} />}
+      {pdfPilot && <PdfReviewPilot onClose={() => setPdfPilot(false)} />}
       {workspace && (
         <WorkspaceVaultDialog onClose={() => setWorkspace(false)} />
       )}
