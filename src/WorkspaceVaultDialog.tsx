@@ -60,9 +60,8 @@ export function WorkspaceVaultDialog({ onClose }: { onClose: () => void }) {
         if (await save(new Blob([encrypted]), "espace.plivoile")) onClose();
       }
     } catch (error) {
-      setNotice(
-        error instanceof Error ? error.message : "Opération locale impossible.",
-      );
+      if (error instanceof Error) setNotice(error.message);
+      else setNotice("Opération locale impossible.");
     } finally {
       clear?.fill(0);
       copyBytes?.fill(0);
@@ -95,8 +94,8 @@ export function WorkspaceVaultDialog({ onClose }: { onClose: () => void }) {
         </div>
         <p>
           Ce coffre conserve les octets originaux. Il ne pseudonymise pas les
-          fichiers et ne valide pas leur confidentialité. Utilisez uniquement des
-          données fictives.
+          fichiers et ne valide pas leur confidentialité. Utilisez uniquement
+          des données fictives.
         </p>
         {restoring ? (
           <label>
