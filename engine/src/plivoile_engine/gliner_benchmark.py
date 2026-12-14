@@ -31,6 +31,7 @@ def main():
     parser.add_argument("--model-directory", type=Path, required=True)
     parser.add_argument("--camembert-directory", type=Path)
     parser.add_argument("--business-recognizers", action="store_true")
+    parser.add_argument("--hybrid-review", action="store_true")
     parser.add_argument("--corpus", choices=("v1", "v2"), default="v2")
     parser.add_argument("--suite", choices=("core", "unicode", "uppercase", "spacing", "long-context"), default="core")
     parser.add_argument("--split", choices=("dev", "holdout"), default="holdout")
@@ -78,6 +79,15 @@ def main():
             # Cached union timing is not inference performance.
             report.pop("timing")
             results["+".join(names)] = report
+    if args.hybrid_review:
+        from .hybrid_policy import HybridReviewDetector, POLICY_VERSION
+
+        cached = [CachedDetector([table]) for table in tables.values()]
+        for mode, preferred_only in (("review-all", False), ("review-preferred-diagnostic", True)):
+            result = benchmark(HybridReviewDetector(cached, preferred_only=preferred_only),
+                               cases, corpus_version=version)
+            result.pop("timing")
+            results[mode] = result
     report = {
         "corpus_version": version, "split": args.split, "suite": args.suite,
         "model": MODEL_ID, "model_revision": MODEL_REVISION,
@@ -103,6 +113,8 @@ def main():
         from .business_recognizers import POLICY_VERSION, KINDS
 
         report["business_recognizers"] = {"policy_version": POLICY_VERSION, "categories": KINDS}
+    if args.hybrid_review:
+        report["hybrid_review_policy"] = POLICY_VERSION
     encoded = json.dumps(report, indent=2, sort_keys=True, allow_nan=False)
     args.output.write_text(encoded + "\n", encoding="utf-8")
     print(encoded)

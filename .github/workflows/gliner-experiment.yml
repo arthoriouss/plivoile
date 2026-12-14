@@ -52,10 +52,10 @@ jobs:
         run: |
           for version in v1 v2; do
             for split in dev holdout; do
-              uv run --no-sync --offline python -m plivoile_engine.gliner_benchmark --model-directory "$RUNNER_TEMP/gliner-model" --camembert-directory "$RUNNER_TEMP/camembert-model" --business-recognizers --corpus "$version" --split "$split" --output "experiments/ppb-gliner-$version-$split.json"
+              uv run --no-sync --offline python -m plivoile_engine.gliner_benchmark --model-directory "$RUNNER_TEMP/gliner-model" --camembert-directory "$RUNNER_TEMP/camembert-model" --business-recognizers --hybrid-review --corpus "$version" --split "$split" --output "experiments/ppb-gliner-$version-$split.json"
             done
           done
-          uv run --no-sync --offline python -m plivoile_engine.gliner_benchmark --model-directory "$RUNNER_TEMP/gliner-model" --camembert-directory "$RUNNER_TEMP/camembert-model" --business-recognizers --corpus v2 --suite long-context --split holdout --output experiments/ppb-gliner-long-context.json
+          uv run --no-sync --offline python -m plivoile_engine.gliner_benchmark --model-directory "$RUNNER_TEMP/gliner-model" --camembert-directory "$RUNNER_TEMP/camembert-model" --business-recognizers --hybrid-review --corpus v2 --suite long-context --split holdout --output experiments/ppb-gliner-long-context.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
