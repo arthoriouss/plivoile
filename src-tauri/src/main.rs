@@ -3,12 +3,15 @@
 #[cfg(any(debug_assertions, test))]
 mod engine_bridge;
 mod export;
+#[cfg(any(debug_assertions, test))]
+mod hybrid_host;
 fn main() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(debug_assertions)]
     let builder = builder.invoke_handler(tauri::generate_handler![
         export::save_copy,
-        engine_bridge::check_local_engine
+        engine_bridge::check_local_engine,
+        hybrid_host::analyze_local_pilot
     ]);
     #[cfg(not(debug_assertions))]
     let builder = builder.invoke_handler(tauri::generate_handler![export::save_copy]);
