@@ -33,7 +33,7 @@ def preview(directory):
         raise ValueError("Unexpected synthetic page.")
     stream = BytesIO()
     image.save(stream, format="PNG")
-    return {"width": width, "height": height,
+    return {"width": int(width), "height": int(height),
             "png": b64encode(stream.getvalue()).decode("ascii"),
             "masks": [asdict(mask) for mask in review.proposals]}
 
@@ -48,5 +48,7 @@ if __name__ == "__main__":
         if len(encoded) > 1_048_576:
             raise ValueError()
         print(encoded)
-    except Exception:
+    except Exception as error:
+        # Only the exception class, never paths, text or model diagnostics.
+        print("Synthetic OCR preview failed: " + type(error).__name__, file=sys.stderr)
         raise SystemExit(1) from None

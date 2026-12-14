@@ -39,6 +39,19 @@ jobs:
           uv pip sync --require-hashes --only-binary :all: experiments/requirements-paddle-preview-resolved.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           uv run --no-sync --offline python experiments/prepare_paddle.py --directory "$env:RUNNER_TEMP/paddle-preview-models"
+      - name: Check synthetic Python preview protocol before native bridge
+        env:
+          PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: "1"
+          HF_HUB_OFFLINE: "1"
+          HF_HUB_DISABLE_TELEMETRY: "1"
+          OMP_NUM_THREADS: "2"
+        run: |
+          $response = & "engine/.venv/Scripts/python.exe" -I -B engine/pdf_pilot_entry.py "$env:RUNNER_TEMP/paddle-preview-models"
+          if ($LASTEXITCODE -ne 0) { throw "Synthetic Python preview failed" }
+          $preview = ($response -join "`n") | ConvertFrom-Json -ErrorAction Stop
+          if ($preview.width -ne 400 -or $preview.height -ne 200 -or !$preview.masks.Count) {
+            throw "Unexpected synthetic preview geometry"
+          }
       - name: Exercise actual debug Rust to Python bridge
         env:
           PLIVOILE_TEST_OCR_PILOT: "1"

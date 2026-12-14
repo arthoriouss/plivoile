@@ -135,6 +135,18 @@ mod tests {
     }
 
     #[test]
+    fn preview_dimensions_are_integer_json_values() {
+        let response = json!({
+            "width": 400, "height": 200, "png": "iVBORw0KGgo",
+            "masks": [{"page": 1, "x0": 20.0, "top": 35.0, "x1": 200.0, "bottom": 60.0}]
+        });
+        assert!(validate(response.clone()).is_ok());
+        let mut decimal = response;
+        decimal["width"] = json!(400.0);
+        assert!(validate(decimal).is_err());
+    }
+
+    #[test]
     fn rejects_empty_or_unexpected_response() {
         assert!(validate(json!({"masks": []})).is_err());
         assert!(validate(json!({
