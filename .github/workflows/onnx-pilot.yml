@@ -1,0 +1,47 @@
+name: GLiNER ONNX quantization pilot
+on:
+  pull_request:
+    paths:
+      - "engine/src/plivoile_engine/onnx_gliner.py"
+      - "engine/tests/test_onnx_gliner.py"
+      - "engine/experiments/requirements-onnx.in"
+      - ".github/workflows/onnx-pilot.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: engine
+    env:
+      PYTHONPATH: src
+      PYTHONUTF8: "1"
+      UV_PYTHON_DOWNLOADS: never
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv==0.10.0
+      - run: uv venv
+      - run: uv pip compile --generate-hashes --only-binary :all: --index https://download.pytorch.org/whl/cpu experiments/requirements-onnx.in -o experiments/requirements-onnx-resolved.txt
+      - run: uv pip sync --require-hashes --only-binary :all: --index https://download.pytorch.org/whl/cpu experiments/requirements-onnx-resolved.txt
+      - run: uv run --no-sync --offline python experiments/prepare_gliner.py --directory "$RUNNER_TEMP/gliner-source"
+      - name: Export FP32 and INT8 graphs
+        env:
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: uv run --no-sync --offline python -m plivoile_engine.onnx_gliner --model-directory "$RUNNER_TEMP/gliner-source" --onnx-directory "$RUNNER_TEMP/gliner-onnx" --export-only
+      - name: Compare exact candidates on development corpus
+        env:
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: uv run --no-sync --offline python -m plivoile_engine.onnx_gliner --model-directory "$RUNNER_TEMP/gliner-source" --onnx-directory "$RUNNER_TEMP/gliner-onnx"
