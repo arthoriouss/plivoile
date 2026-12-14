@@ -1,0 +1,74 @@
+name: GLiNER FP32 cross-platform validation
+on:
+  pull_request:
+    paths:
+      - "engine/src/plivoile_engine/onnx_fp32_validation.py"
+      - "engine/tests/test_onnx_fp32_validation.py"
+      - ".github/workflows/onnx-fp32.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: engine
+        shell: pwsh
+    env:
+      PYTHONPATH: src
+      PYTHONUTF8: "1"
+      UV_PYTHON_DOWNLOADS: never
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv==0.10.0
+      - run: uv venv
+      - run: >-
+          uv pip compile --generate-hashes --only-binary :all:
+          --index https://download.pytorch.org/whl/cpu
+          experiments/requirements-onnx.in -o experiments/requirements-onnx-resolved.txt
+      - run: >-
+          uv pip sync --require-hashes --only-binary :all:
+          --index https://download.pytorch.org/whl/cpu
+          experiments/requirements-onnx-resolved.txt
+      - run: uv run --no-sync --offline python experiments/prepare_gliner.py --directory "$env:RUNNER_TEMP/gliner-source"
+      - name: Export only FP32
+        env:
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: uv run --no-sync --offline python -m plivoile_engine.onnx_fp32_validation --source "$env:RUNNER_TEMP/gliner-source" --target "$env:RUNNER_TEMP/gliner-onnx" --mode export
+      - name: Profile fresh processes and gate candidate parity
+        env:
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          $failed = 0
+          foreach ($suite in @("core", "long-context", "extension-a")) {
+            foreach ($mode in @("torch", "fp32")) {
+              uv run --no-sync --offline python -m plivoile_engine.onnx_fp32_validation --source "$env:RUNNER_TEMP/gliner-source" --target "$env:RUNNER_TEMP/gliner-onnx" --mode $mode --suite $suite --output "experiments/ppb-fp32-$suite-$mode.json"
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+            uv run --no-sync --offline python -m plivoile_engine.onnx_fp32_validation --mode compare --reference "experiments/ppb-fp32-$suite-torch.json" --candidate "experiments/ppb-fp32-$suite-fp32.json" --output "experiments/ppb-fp32-$suite-parity.json"
+            if ($LASTEXITCODE -ne 0) { $failed = 1 }
+          }
+          exit $failed
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fp32-profiles-${{ matrix.os }}
+          path: |
+            engine/experiments/requirements-onnx-resolved.txt
+            engine/experiments/ppb-fp32-*.json
