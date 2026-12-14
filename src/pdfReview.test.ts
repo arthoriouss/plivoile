@@ -14,9 +14,7 @@ describe("synthetic PDF review", () => {
     expect(() => selectedMasks([mask], [0, 0], 20, 20)).toThrow();
     expect(() => selectedMasks([mask], [1], 20, 20)).toThrow();
     expect(() => validateMasks([{ ...mask, x1: 21 }], 20, 20)).toThrow();
-    expect(() =>
-      validateMasks([{ ...mask, top: NaN }], 20, 20),
-    ).toThrow();
+    expect(() => validateMasks([{ ...mask, top: NaN }], 20, 20)).toThrow();
     expect(() => validateMasks([{ ...mask, page: 2 }], 20, 20)).toThrow();
   });
 });
