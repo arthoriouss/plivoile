@@ -1,0 +1,74 @@
+import { describe, it, expect } from "vitest";
+import { detect, locate, makeEntry, restore, transform } from "./engine";
+import { rewrite } from "./documents";
+import { seal, unlock } from "./vault";
+describe("Pseudonymisation locale", () => {
+  it.each([
+    ["jean@example.org", "EMAIL"],
+    ["+33 6 11 22 33 44", "TEL"],
+    ["012 345 678 00001", "SIRET"],
+    ["123456789", "SIREN"],
+    ["Orme SAS", "ORG"],
+    ["M. Jean Martin", "PER"],
+    ["FR76 3000 6000 0112 3456 7890 189", "IBAN"],
+  ])("signale %s", (text, kind) => {
+    expect(detect(text).map((e) => e.kind)).toContain(kind);
+  });
+  it("réutilise le même jeton dans la mission, indépendamment de la position", () => {
+    const s = "Orme SAS, Orme SAS";
+    const [a] = detect(s);
+    const b = detect("Texte Orme SAS", [a]);
+    expect(b).toEqual([a]);
+    const copy = transform(s, locate(s, b));
+    expect(copy).toBe(a.token + ", " + a.token);
+    expect(transform(copy, restore(copy, b))).toBe(s);
+    expect(() => restore(copy, detect(s))).toThrow(/inconnu/);
+  });
+  it("refuse les marqueurs altérés et les faux retours", () => {
+    const a = makeEntry("A");
+    for (const text of [
+      "rien",
+      a.token.toLowerCase(),
+      a.token + " [[FAUX]]",
+      a.token.slice(1),
+    ])
+      expect(() => restore(text, [a])).toThrow();
+    expect(() => detect(a.token)).toThrow();
+  });
+  it("refuse un chevauchement partiel", () => {
+    expect(() => locate("ABCD", [makeEntry("AB"), makeEntry("BCD")])).toThrow();
+  });
+  it("ne remplace pas un libellé complet par une sous-chaîne", () => {
+    const entries = [makeEntry("Jean"), makeEntry("Jean Martin")];
+    expect(transform("Jean Martin", locate("Jean Martin", entries))).toBe(
+      entries[1].token,
+    );
+  });
+  it("conserve les styles des fragments voisins et les passages multi-fragments", () => {
+    const e = makeEntry("Jean Martin");
+    const [row] = rewrite(
+      [
+        [
+          { text: "Mme " },
+          { text: "Jean ", bold: true },
+          { text: "Martin", bold: true },
+          { text: " — mandat", italic: true },
+        ],
+      ],
+      locate("Mme Jean Martin — mandat", [e]),
+    );
+    expect(row[1]).toEqual({ text: e.token, bold: true });
+    expect(row[3]).toEqual({ text: " — mandat", italic: true });
+  });
+});
+it("authentifie la sauvegarde et refuse les données modifiées", async () => {
+  const entries = [makeEntry("Horizon")],
+    pass = "mot de passe fictif";
+  const blob = await seal(entries, pass);
+  const raw = new Uint8Array(await blob.arrayBuffer());
+  expect(await blob.text()).not.toContain("Horizon");
+  expect(await unlock(raw, pass)).toEqual(entries);
+  await expect(unlock(raw, pass + "!")).rejects.toThrow();
+  raw[raw.length - 1] ^= 1;
+  await expect(unlock(raw, pass)).rejects.toThrow();
+});

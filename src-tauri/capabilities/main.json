@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "Mises à jour de la fenêtre locale principale",
+  "windows": ["main"],
+  "permissions": ["core:default", "updater:default"]
+}
