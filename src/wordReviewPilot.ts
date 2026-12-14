@@ -35,7 +35,8 @@ export function previewWordSelection(
       return fail();
     const value = text.slice(hit.start, hit.end);
     if (!labels.has(value)) labels.set(value, labels.size + 1);
-    result += text.slice(cursor, hit.start) + "[Valeur " + labels.get(value) + "]";
+    result +=
+      text.slice(cursor, hit.start) + "[Valeur " + labels.get(value) + "]";
     cursor = hit.end;
   }
   return result + text.slice(cursor);
