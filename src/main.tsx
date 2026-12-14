@@ -21,6 +21,7 @@ import { save } from "./storage";
 import { Review, type Job } from "./Review";
 import { Updater } from "./Updater";
 import { WorkspaceVaultDialog } from "./WorkspaceVaultDialog";
+import { NlpReviewPilot } from "./NlpReviewPilot";
 import "./app.css";
 const sample =
   "Note de synthèse — Exercice 2026\n\nLa société Orme SAS est représentée par M. Jean Martin. Le contrat Horizon a été renouvelé le 6 mai.\n\nLe chiffre d’affaires atteint 2 500 000 €.\n\nContact : jean.martin@example.org";
@@ -36,6 +37,7 @@ function App() {
   const [password, setPassword] = useState("");
   const [vault, setVault] = useState(false);
   const [workspace, setWorkspace] = useState(false);
+  const [nlpPilot, setNlpPilot] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [pending, setPending] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -147,6 +149,12 @@ function App() {
             <Undo2 />
             Restituer
           </button>
+          {import.meta.env.DEV && (
+            <button disabled={pending} onClick={() => setNlpPilot(true)}>
+              <Shield />
+              Révision NLP (pilote)
+            </button>
+          )}
           <h4>Mission locale</h4>
           <button
             onClick={() => {
@@ -171,7 +179,13 @@ function App() {
         </div>
         <Updater
           busy={
-            !!job || !!known.length || !!draft || vault || workspace || pending
+            !!job ||
+            !!known.length ||
+            !!draft ||
+            vault ||
+            workspace ||
+            nlpPilot ||
+            pending
           }
         />
       </nav>
@@ -323,6 +337,7 @@ function App() {
           </div>
         )}
       </main>
+      {nlpPilot && <NlpReviewPilot onClose={() => setNlpPilot(false)} />}
       {workspace && (
         <WorkspaceVaultDialog onClose={() => setWorkspace(false)} />
       )}
