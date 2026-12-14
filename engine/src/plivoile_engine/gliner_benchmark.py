@@ -15,6 +15,7 @@ from .gliner_detector import (
     BACKBONE_REVISION, LABELS, THRESHOLD, WINDOW_WORDS, OVERLAP_WORDS,
 )
 from .nlp import PresidioFrenchDetector
+from . import camembert_detector as camembert
 
 
 class CachedDetector:
@@ -28,6 +29,7 @@ class CachedDetector:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-directory", type=Path, required=True)
+    parser.add_argument("--camembert-directory", type=Path)
     parser.add_argument("--corpus", choices=("v1", "v2"), default="v2")
     parser.add_argument("--suite", choices=("core", "unicode", "uppercase", "spacing", "long-context"), default="core")
     parser.add_argument("--split", choices=("dev", "holdout"), default="holdout")
@@ -40,11 +42,14 @@ def main():
     baseline = rss()
     detectors = {}
     loading = {}
-    for name, factory in (
+    factories = [
         ("rules", FrenchRules),
         ("presidio-spacy", PresidioFrenchDetector),
         ("gliner", lambda: GLiNERDetector(args.model_directory)),
-    ):
+    ]
+    if args.camembert_directory:
+        factories.append(("camembert", lambda: camembert.CamembertDetector(args.camembert_directory)))
+    for name, factory in factories:
         before = rss()
         started = perf_counter()
         detectors[name] = factory()
@@ -63,7 +68,7 @@ def main():
                            "sampled_process_rss_bytes": sampled_peak}
         tables[name] = table
     results = {}
-    for size in (1, 2, 3):
+    for size in range(1, len(detectors) + 1):
         for names in combinations(detectors, size):
             report = benchmark(CachedDetector([tables[n] for n in names]), cases,
                                corpus_version=version)
@@ -84,6 +89,13 @@ def main():
         "loading": loading, "individual_inference": inference, "results": results,
         "measurement_note": "Sequential shared-process RSS snapshots, not isolated peak RAM. Inference includes Python bookkeeping; unions reuse cached candidates and have no inferred runtime.",
     }
+    if args.camembert_directory:
+        report["camembert"] = {
+            "model": camembert.MODEL_ID, "revision": camembert.MODEL_REVISION,
+            "weights_sha256": camembert.WEIGHTS_SHA256,
+            "labels": camembert.LABELS, "excluded_labels": sorted(camembert.EXCLUDED),
+            "window_tokens": camembert.WINDOW_TOKENS, "stride": camembert.STRIDE,
+        }
     encoded = json.dumps(report, indent=2, sort_keys=True, allow_nan=False)
     args.output.write_text(encoded + "\n", encoding="utf-8")
     print(encoded)

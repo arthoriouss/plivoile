@@ -10,7 +10,7 @@ permissions:
 jobs:
   benchmark:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     defaults:
       run:
         working-directory: engine
@@ -43,6 +43,8 @@ jobs:
       - run: uv pip check
       - name: Provision pinned model assets before inference
         run: uv run --no-sync --offline python experiments/prepare_gliner.py --directory "$RUNNER_TEMP/gliner-model"
+      - name: Provision CamemBERT checkpoint
+        run: uv run --no-sync --offline python experiments/prepare_camembert.py --directory "$RUNNER_TEMP/camembert-model"
       - name: Evaluate v1 and v2
         env:
           HF_HUB_OFFLINE: "1"
@@ -50,10 +52,10 @@ jobs:
         run: |
           for version in v1 v2; do
             for split in dev holdout; do
-              uv run --no-sync --offline python -m plivoile_engine.gliner_benchmark --model-directory "$RUNNER_TEMP/gliner-model" --corpus "$version" --split "$split" --output "experiments/ppb-gliner-$version-$split.json"
+              uv run --no-sync --offline python -m plivoile_engine.gliner_benchmark --model-directory "$RUNNER_TEMP/gliner-model" --camembert-directory "$RUNNER_TEMP/camembert-model" --corpus "$version" --split "$split" --output "experiments/ppb-gliner-$version-$split.json"
             done
           done
-          uv run --no-sync --offline python -m plivoile_engine.gliner_benchmark --model-directory "$RUNNER_TEMP/gliner-model" --corpus v2 --suite long-context --split holdout --output experiments/ppb-gliner-long-context.json
+          uv run --no-sync --offline python -m plivoile_engine.gliner_benchmark --model-directory "$RUNNER_TEMP/gliner-model" --camembert-directory "$RUNNER_TEMP/camembert-model" --corpus v2 --suite long-context --split holdout --output experiments/ppb-gliner-long-context.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
