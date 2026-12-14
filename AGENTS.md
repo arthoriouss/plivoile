@@ -13,7 +13,7 @@ Plivoile is a Tauri 2 pilot for Windows x64. The user interface and user-facing 
 
 - Documents are read-only. The Rust command creates a new file selected by the user. Do not extend permissions to arbitrary paths.
 - Documents, mappings and secrets remain local. No content, filenames or excerpts in the console, CI reports, AI tools, logs or telemetry.
-- Generate examples in memory. No real business data in the repository, including screenshots and test datasets.
+- No real client data in the repository, even anonymized, including screenshots and test datasets. Write fictional examples from scratch and prefer generating documents in memory from code. Never commit a fixture or screenshot derived from a real file.
 - Reserve network access for consented updates. Keep signing separate from public CI. Never include secrets in the binary or command arguments.
 - Do not restore by similarity. When uncertain, stop the export and explain the limitation. Never claim unproven visual fidelity.
 
