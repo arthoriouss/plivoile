@@ -1,0 +1,35 @@
+name: Synthetic OCR baseline
+on:
+  pull_request:
+    paths:
+      - "engine/src/plivoile_engine/ocr_*.py"
+      - "engine/tests/test_ocr_pilot.py"
+      - "engine/experiments/requirements-ocr.in"
+      - ".github/workflows/ocr-pilot.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tesseract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: engine
+    env:
+      PYTHONPATH: src
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-fra fonts-dejavu-core
+      - run: python -m pip install uv==0.10.0
+      - run: uv venv
+      - run: uv pip compile --generate-hashes --only-binary :all: experiments/requirements-ocr.in -o experiments/requirements-ocr-resolved.txt
+      - run: uv pip sync --require-hashes --only-binary :all: experiments/requirements-ocr-resolved.txt
+      - run: tesseract --version
+      - run: uv run --no-sync --offline python -m plivoile_engine.ocr_benchmark --tesseract /usr/bin/tesseract --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
