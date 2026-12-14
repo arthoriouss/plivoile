@@ -102,7 +102,9 @@ export function NlpReviewPilot({ onClose }: { onClose: () => void }) {
               </span>
             </div>
             {overlap ? (
-              <p role="alert">Sélection en conflit. Retirez un chevauchement.</p>
+              <p role="alert">
+                Sélection en conflit. Retirez un chevauchement.
+              </p>
             ) : (
               <>
                 <h3>Aperçu de la copie IA (texte seulement)</h3>
