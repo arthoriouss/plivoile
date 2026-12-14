@@ -5,7 +5,6 @@ on:
       - "engine/src/plivoile_engine/ocr_*.py"
       - "engine/experiments/*paddle*.py"
       - "engine/experiments/requirements-paddle-ocr.in"
-      - "engine/experiments/requirements-paddle-pdf.in"
       - ".github/workflows/paddle-ocr.yml"
   workflow_dispatch:
 permissions:
@@ -54,59 +53,3 @@ jobs:
           path: |
             engine/experiments/requirements-paddle-resolved.txt
             ${{ runner.temp }}/paddle-models/manifest.json
-  windows-pdf:
-    runs-on: windows-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: engine
-      shell: pwsh
-    env:
-      PYTHONPATH: src
-      PYTHONUTF8: "1"
-      UV_PYTHON_DOWNLOADS: never
-      HF_HUB_DISABLE_TELEMETRY: "1"
-      OMP_NUM_THREADS: "2"
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: python -m pip install uv==0.10.0
-      - run: uv venv
-      - run: >-
-          uv pip compile --generate-hashes --only-binary :all:
-          experiments/requirements-paddle-pdf.in -o experiments/requirements-paddle-pdf-resolved.txt
-      - run: >-
-          uv pip sync --require-hashes --only-binary :all:
-          experiments/requirements-paddle-pdf-resolved.txt
-      - run: uv run --no-sync --offline python experiments/prepare_paddle.py --directory "$env:RUNNER_TEMP/paddle-models"
-      - name: Test local PaddleOCR Small
-        env:
-          PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: "1"
-          HF_HUB_OFFLINE: "1"
-        run: >-
-          uv run --no-sync --offline python experiments/paddle_pdf_integration.py
-          --directory "$env:RUNNER_TEMP/paddle-models" --tier small
-      - name: Test local PaddleOCR Medium
-        env:
-          PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: "1"
-          HF_HUB_OFFLINE: "1"
-        run: >-
-          uv run --no-sync --offline python experiments/paddle_pdf_integration.py
-          --directory "$env:RUNNER_TEMP/paddle-models" --tier medium
-      - name: Copy OCR provenance
-        if: always()
-        run: |
-          if (Test-Path "$env:RUNNER_TEMP/paddle-models/manifest.json") {
-            Copy-Item "$env:RUNNER_TEMP/paddle-models/manifest.json" "experiments/paddle-pdf-manifest.json"
-          }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: paddle-pdf-windows-provenance
-          path: |
-            engine/experiments/requirements-paddle-pdf-resolved.txt
-            engine/experiments/paddle-pdf-manifest.json
