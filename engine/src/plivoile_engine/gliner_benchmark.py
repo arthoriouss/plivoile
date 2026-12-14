@@ -9,7 +9,7 @@ import platform
 from time import perf_counter
 
 from .benchmark import benchmark, select_cases
-from . import benchmark_extended
+from . import benchmark_extended, benchmark_extension_b
 from .detection import FrenchRules
 from .gliner_detector import (
     GLiNERDetector, MODEL_ID, MODEL_REVISION, WEIGHTS_SHA256,
@@ -28,12 +28,13 @@ class CachedDetector:
 
 
 def select_nlp_cases(version, split, suite):
-    if version != "extension-a":
+    if version not in {"extension-a", "extension-b"}:
         return select_cases(version, split, suite)
     if suite != "core" or split not in {"dev", "holdout"}:
-        raise ValueError("Extension A supports only core dev and holdout.")
-    return benchmark_extended.CORPUS_VERSION, tuple(
-        case for case in benchmark_extended.corpus() if case.split == split
+        raise ValueError("Extensions support only core dev and holdout.")
+    module = benchmark_extended if version == "extension-a" else benchmark_extension_b
+    return module.CORPUS_VERSION, tuple(
+        case for case in module.corpus() if case.split == split
     )
 
 
@@ -43,7 +44,7 @@ def main():
     parser.add_argument("--camembert-directory", type=Path)
     parser.add_argument("--business-recognizers", action="store_true")
     parser.add_argument("--hybrid-review", action="store_true")
-    parser.add_argument("--corpus", choices=("v1", "v2", "extension-a"), default="v2")
+    parser.add_argument("--corpus", choices=("v1", "v2", "extension-a", "extension-b"), default="v2")
     parser.add_argument("--suite", choices=("core", "unicode", "uppercase", "spacing", "long-context"), default="core")
     parser.add_argument("--split", choices=("dev", "holdout"), default="holdout")
     parser.add_argument("--output", type=Path, required=True)
