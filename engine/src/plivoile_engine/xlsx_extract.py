@@ -22,6 +22,7 @@ class Cell:
     value: str
     kind: str
     sheet_state: str
+    part: str = ""
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,8 @@ def extract_xlsx(data: bytes) -> WorkbookInventory:
             if state not in {"visible", "hidden", "veryHidden"} or any(s[0] == name for s in sheets):
                 raise ValueError("Invalid sheet metadata.")
             sheets.append((name, state))
-            root = read_xml(targets[sheet.attrib[REL + "id"]])
+            part = targets[sheet.attrib[REL + "id"]]
+            root = read_xml(part)
             seen = set()
             for cell in root.iter(NS + "c"):
                 address = cell.attrib["r"]
@@ -96,7 +98,7 @@ def extract_xlsx(data: bytes) -> WorkbookInventory:
                 value = cell.findtext(NS + "v")
                 formula = cell.find(NS + "f")
                 if formula is not None:
-                    cells.append(Cell(name, address, formula.text or "", "formula", state))
+                    cells.append(Cell(name, address, formula.text or "", "formula", state, part))
                 if kind == "s" and value is not None:
                     if not value.isascii() or not value.isdigit() or int(value) >= len(strings):
                         raise ValueError("Invalid shared string index.")
@@ -105,7 +107,7 @@ def extract_xlsx(data: bytes) -> WorkbookInventory:
                     inline = cell.find(NS + "is")
                     value = rich_text(inline) if inline is not None else ""
                 if value is not None:
-                    cells.append(Cell(name, address, value, kind, state))
+                    cells.append(Cell(name, address, value, kind, state, part))
                 if len(cells) > MAX_CELLS:
                     raise ValueError("Cell inventory exceeds limit.")
         return WorkbookInventory(tuple(cells), tuple(sheets), tuple(sorted(names - inspected)))
