@@ -117,6 +117,23 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[cfg(debug_assertions)]
+    #[test]
+    fn real_local_preview() {
+        if std::env::var("PLIVOILE_TEST_OCR_PILOT").as_deref() != Ok("1") {
+            return;
+        }
+        let result = run().unwrap();
+        assert_eq!(result["width"], 400);
+        assert_eq!(result["height"], 200);
+        let masks = result["masks"].as_array().unwrap();
+        assert!(masks.iter().any(|mask| {
+            mask["page"] == 1
+                && mask["top"].as_f64().is_some_and(|top| top < 60.0)
+                && mask["bottom"].as_f64().is_some_and(|bottom| bottom > 35.0)
+        }));
+    }
+
     #[test]
     fn rejects_empty_or_unexpected_response() {
         assert!(validate(json!({"masks": []})).is_err());
