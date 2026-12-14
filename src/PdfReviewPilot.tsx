@@ -1,18 +1,58 @@
 import { useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { X } from "lucide-react";
-import { selectedMasks, type Mask } from "./pdfReview";
+import { selectedMasks, type Mask, validateMasks } from "./pdfReview";
 
-const width = 400;
-const height = 180;
-const masks: Mask[] = [
-  { page: 1, x0: 20, top: 46, x1: 195, bottom: 67 },
-  { page: 1, x0: 20, top: 85, x1: 230, bottom: 106 },
-];
-const labels = ["Nom fictif", "Courriel fictif"];
+type Preview = {
+  width: number;
+  height: number;
+  png: string;
+  masks: Mask[];
+};
+
+function parsePreview(raw: unknown): Preview {
+  if (!raw || typeof raw !== "object") throw Error("Aperçu invalide.");
+  const value = raw as Preview;
+  if (
+    Object.keys(value).length !== 4 ||
+    value.width !== 400 ||
+    value.height !== 200 ||
+    typeof value.png !== "string" ||
+    value.png.length > 1048576 ||
+    !/^iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(value.png) ||
+    !Array.isArray(value.masks) ||
+    !value.masks.length ||
+    value.masks.length > 100
+  )
+    throw Error("Aperçu invalide.");
+  validateMasks(value.masks, value.width, value.height);
+  return value;
+}
 
 export function PdfReviewPilot({ onClose }: { onClose: () => void }) {
+  const [page, setPage] = useState<Preview | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
-  const preview = selectedMasks(masks, selected, width, height);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  async function analyze() {
+    if (busy || !import.meta.env.DEV || !isTauri()) return;
+    setBusy(true);
+    setNotice("");
+    setPage(null);
+    setSelected([]);
+    try {
+      setPage(parsePreview(await invoke<unknown>("analyze_pdf_pilot")));
+    } catch {
+      setNotice("OCR local indisponible. Aucun résultat de secours.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const count = page
+    ? selectedMasks(page.masks, selected, page.width, page.height).length
+    : 0;
 
   return (
     <div className="overlay">
@@ -23,65 +63,67 @@ export function PdfReviewPilot({ onClose }: { onClose: () => void }) {
         className="modal"
       >
         <div className="line">
-          <h2>Révision PDF — pilote</h2>
-          <button aria-label="Fermer" onClick={onClose}>
+          <h2>Révision PDF et OCR — pilote</h2>
+          <button aria-label="Fermer" disabled={busy} onClick={onClose}>
             <X />
           </button>
         </div>
-        <p>Page fictive dessinée. Aucun document ni OCR réel chargé.</p>
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          width="100%"
-          role="img"
-          aria-label="Aperçu fictif des zones à masquer"
+        <p>PDF fictif généré localement. Aucun document client ni export.</p>
+        <button
+          className="primary full"
+          disabled={busy || !isTauri()}
+          onClick={() => void analyze()}
         >
-          <rect width={width} height={height} fill="white" />
-          <g fill="#222" fontSize="16">
-            <text x="20" y="30">
-              Note de contrôle fictive
-            </text>
-            <text x="20" y="62">
-              Mme Élodie Brume
-            </text>
-            <text x="20" y="101">
-              test@example.invalid
-            </text>
-            <text x="20" y="145">
-              Total public : 350 EUR
-            </text>
-          </g>
-          {masks.map((mask, i) => (
-            <rect
-              key={i}
-              x={mask.x0}
-              y={mask.top}
-              width={mask.x1 - mask.x0}
-              height={mask.bottom - mask.top}
-              fill={selected.includes(i) ? "#111" : "none"}
-              stroke="#b45309"
-              strokeWidth="2"
-            />
-          ))}
-        </svg>
-        <section aria-label="Zones proposées" className="entries">
-          {labels.map((label, index) => (
-            <label key={label}>
-              <input
-                type="checkbox"
-                checked={selected.includes(index)}
-                onChange={(e) =>
-                  setSelected((previous) =>
-                    e.target.checked
-                      ? [...previous, index]
-                      : previous.filter((value) => value !== index),
-                  )
-                }
+          {busy ? "Analyse locale…" : "Analyser avec PaddleOCR Small"}
+        </button>
+        {notice && <p role="alert">{notice}</p>}
+        {page && (
+          <>
+            <svg
+              viewBox={`0 0 ${page.width} ${page.height}`}
+              width="100%"
+              role="img"
+              aria-label="Aperçu PDF fictif et zones OCR"
+            >
+              <image
+                href={`data:image/png;base64,${page.png}`}
+                width={page.width}
+                height={page.height}
               />
-              {label}
-            </label>
-          ))}
-        </section>
-        <p role="status">{preview.length} zone(s) sélectionnée(s).</p>
+              {page.masks.map((mask, i) => (
+                <rect
+                  key={i}
+                  x={mask.x0}
+                  y={mask.top}
+                  width={mask.x1 - mask.x0}
+                  height={mask.bottom - mask.top}
+                  fill={selected.includes(i) ? "#111" : "none"}
+                  stroke={selected.includes(i) ? "#111" : "var(--risk-line)"}
+                  strokeWidth="2"
+                />
+              ))}
+            </svg>
+            <section aria-label="Zones proposées" className="entries">
+              {page.masks.map((_, index) => (
+                <label key={index}>
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(index)}
+                    onChange={(e) =>
+                      setSelected((previous) =>
+                        e.target.checked
+                          ? [...previous, index]
+                          : previous.filter((value) => value !== index),
+                      )
+                    }
+                  />
+                  Zone {index + 1}
+                </label>
+              ))}
+            </section>
+            <p role="status">{count} zone(s) sélectionnée(s).</p>
+          </>
+        )}
         <small>
           Un aperçu visuel ne supprime pas les données sources. Aucun export.
         </small>
