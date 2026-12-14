@@ -40,6 +40,29 @@ class BusinessRecognizerTests(unittest.TestCase):
             [],
         )
 
+    def test_explicit_payroll_labels_and_synthetic_nir(self):
+        self.assert_candidates(
+            "N° de sécurité sociale : 0 00 00 00 000 071 00 ; "
+            "matricule de la salariée : SAL-710 ; identifiant de la salariée : ZZ-18.",
+            [("NIR", "0 00 00 00 000 071 00"), ("EMP", "SAL-710"), ("EMP", "ZZ-18")],
+        )
+        self.assert_candidates(
+            "NIR fictif : 0 00 00 00 000 072 00 ; matricule de simulation : RH-72.",
+            [("NIR", "0 00 00 00 000 072 00"), ("EMP", "RH-72")],
+        )
+
+    def test_explicit_business_document_references(self):
+        self.assert_candidates(
+            "Feuille de travail CAC-71 ; lettre de mission LM-71 ; "
+            "mandat de représentation MP-72 ; libellé VIR-71.",
+            [("REF", "CAC-71"), ("REF", "LM-71"), ("REF", "MP-72"), ("REF", "VIR-71")],
+        )
+        self.assert_candidates(
+            "Lettre de mission renouvelée ; libellé public ; "
+            "matricule de la salariée absent ; numéro de compte 401000.",
+            [],
+        )
+
     def test_surrogate_rejected(self):
         with self.assertRaises(ValueError):
             business_candidates("\ud800")

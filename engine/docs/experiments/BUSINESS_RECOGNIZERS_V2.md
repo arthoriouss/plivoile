@@ -1,0 +1,5 @@
+# Ajustement ciblé des recognizers métier
+
+Le rapport du benchmark #53 a montré des omissions sur NIR, matricules et références. Les libellés de paie et de mission explicitement présents dans les scénarios de développement sont élargis : numéro de sécurité sociale abrégé, matricule de simulation, feuille de travail, lettre de mission, mandat de représentation et libellé. Les formats de valeur et les offsets restent identiques. Aucune normalisation floue ni modèle ajouté. Les montants, dates et comptes non contextualisés restent des contrôles négatifs.
+
+La CI du benchmark FP32 est déclenchée par ces changements et inclut désormais l'extension C. Comparer les résultats exacts et la couverture par catégorie aux rapports précédents avant de retenir cette modification. Les holdouts sont publics et ne sont pas un test aveugle ; aucune promesse de gain ni de confidentialité. Les faux négatifs de noms et les faux positifs de lieux nécessitent une recette séparée, sans modifier les seuils dans cette PR.

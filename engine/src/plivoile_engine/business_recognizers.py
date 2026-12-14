@@ -7,15 +7,15 @@ import re
 
 from .contracts import Detection, analysis_response
 
-POLICY_VERSION = "fr-business-v1"
+POLICY_VERSION = "fr-business-v2"
 KINDS = ("ADR", "DOB", "EMP", "NIR", "REF")
 _H = r"[ \t\u00a0\u202f]"
 _SEP = rf"{_H}*(?:[:=]{_H}*)?"
 _CODE = r"(?=[A-Za-z0-9._/-]*[0-9])[A-Za-z0-9]+(?:[-/._][A-Za-z0-9]+)*"
 # Context is mandatory for IDs that could otherwise be amounts or ledger codes.
-_EMP_LABEL = r"(?i:matricule(?:[ \t]+(?:de[ \t]+paie|salari[ée]e?))?|(?:code|identifiant)[ \t]+(?:du[ \t]+)?salari[ée]e?)"
-_REF_LABEL = r"(?i:facture|avoir|dossier|pi[eè]ce(?:[ \t]+comptable)?|r[ée]f[ée]rence(?:[ \t]+(?:interne|documentaire|de[ \t]+facture))?|mandat(?:[ \t]+SEPA)?|justificatif)"
-_NIR_LABEL = r"(?i:NIR|(?:num[ée]ro[ \t]+(?:de[ \t]+)?)?s[ée]curit[ée][ \t]+sociale)"
+_EMP_LABEL = r"(?i:matricule(?:[ \t]+(?:de[ \t]+paie|(?:de[ \t]+l[ae][ \t]+|du[ \t]+)?salari[ée]e?|de[ \t]+simulation))?|(?:code|identifiant)[ \t]+(?:du[ \t]+|de[ \t]+la[ \t]+)?salari[ée]e?)"
+_REF_LABEL = r"(?i:facture|avoir|dossier|pi[eè]ce(?:[ \t]+comptable)?|r[ée]f[ée]rence(?:[ \t]+(?:interne|documentaire|de[ \t]+facture))?|mandat(?:[ \t]+(?:SEPA|de[ \t]+repr[ée]sentation))?|justificatif|feuille[ \t]+de[ \t]+travail|lettre[ \t]+de[ \t]+mission|libell[ée])"
+_NIR_LABEL = r"(?i:(?:NIR|(?:(?:num[ée]ro|n[°º])[ \t]+(?:de[ \t]+)?)?s[ée]curit[ée][ \t]+sociale)(?:[ \t]+(?:fictif|de[ \t]+simulation|de[ \t]+test))?)"
 _DOB_LABEL = r"(?i:date[ \t]+de[ \t]+naissance|naissance|n[ée]e?[ \t]+le)"
 _MONTH = r"(?i:janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre)"
 _DATE = rf"(?:[0-9]{{1,2}}[./-][0-9]{{1,2}}[./-][0-9]{{4}}|[0-9]{{1,2}}(?:er)?{_H}+{_MONTH}{_H}+[0-9]{{4}})"
