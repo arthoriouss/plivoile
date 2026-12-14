@@ -13,7 +13,7 @@ This roadmap describes priorities, not a delivery schedule or a guarantee of res
 
 The distributed 0.1.0 pilot supports pasted text, TXT and simple DOCX files with rule-based detection, human review and an encrypted vault. The Python lab includes hybrid detection (French rules, Presidio business recognizers and GLiNER ONNX FP32), CamemBERT and spaCy comparisons, PaddleOCR Small/Medium, and Office and PDF pilots. These advanced components are not yet features of the distributed binary.
 
-At the time of writing, PRs #1 through #57 have been merged. PRs #58 (OOXML integrity and Excel restoration), #59 (business recognizers) and #60 (native test stability) still need to be finalized. Branch CI results do not replace integrated main validation or user-machine acceptance testing.
+The status of individual pull requests lives on GitHub, not in this file. Branch CI results do not replace integrated main validation or user-machine acceptance testing.
 
 ## Decision principles
 
@@ -28,23 +28,26 @@ At the time of writing, PRs #1 through #57 have been merged. PRs #58 (OOXML inte
 
 Current priority.
 
-- [ ] Finalize #58, #59 and #60, then verify CI on the integrated main commit.
-- [ ] Compare #59 results with the baseline benchmark, especially French social security numbers (NIR), employee IDs, references and false positives.
+- [ ] Finalize the open stabilization PRs, then verify CI on the integrated main commit.
+- [ ] Compare the business recognizer changes with the baseline benchmark, especially French social security numbers (NIR), employee IDs, references and false positives.
 - [ ] Perform real Microsoft Office acceptance tests using fictional documents: open without repair, edit, save, restore and inspect residual content.
 - [ ] Prepare a Windows test installer of the existing pilot, separate from the public update channel until acceptance testing is complete.
+- [ ] Obtain an Authenticode code-signing certificate and sign the installer and binary locally, outside public CI. An unsigned executable triggers SmartScreen warnings and is often blocked by firm IT policies. Until then, keep the documented SHA-256 verification.
+- [ ] Measure engine memory, initialization and analysis time on a modest Windows workstation (8 GB RAM, Office, mail and accounting software open). If the hybrid engine does not fit, move memory and startup work from Phase 4 into Phase 2 as a blocker.
+- [ ] Show the pilot to two or three accountants or statutory auditors using fictional documents. Record what blocks or confuses them, what they would need to trust the copy, and which formats matter first. Use these notes to order Phase 2.
 - [ ] Test import, review, export, vault, restoration and session closure, including cancellations and failures.
 
-Exit criteria: integrated checks pass, known limits are documented, and no blocking defects remain in the supported workflow. Validation of the distributed pilot is not validation of the experimental models. Publication remains an explicit decision and follows the local signing procedure.
+Exit criteria: integrated checks pass, known limits are documented, no blocking defects remain in the supported workflow, and initial user feedback is recorded without client data. Validation of the distributed pilot is not validation of the experimental models. Publication remains an explicit decision and follows the local signing procedure.
 
 ## Phase 2 — Product integration
 
-Next priority, in small, independently testable increments.
+Next priority, in small, independently testable increments. Default order, to adjust with Phase 1 feedback: standalone runtime, then hybrid detection in the workflow, then Word and Excel, then PDF, which carries the most risk.
 
+- [ ] Prepare a standalone Windows runtime with provisioned models, verified versions and hashes, documented licenses, and no manual Python installation or downloads during analysis.
 - [ ] Connect hybrid detection to the user workflow, preserve candidates and their sources, and make overlaps and decisions visible. Never export on the basis of an incomplete analysis presented as successful.
 - [ ] Word: support validated structures, preserve OOXML integrity, and test restoration of modified documents. Clearly identify rejected structures.
 - [ ] Excel: test inline and shared strings, hidden sheets, formulas, cell edits, the vault and exact restoration. Reject unsupported structures.
 - [ ] PDF: validate native text, scans and OCR mask geometry. Clearly distinguish irreversible redaction, visual previews and reversible pseudonymization.
-- [ ] Prepare a standalone Windows runtime with provisioned models, verified versions and hashes, documented licenses, and no manual Python installation or downloads during analysis.
 - [ ] Strengthen worker boundaries: file access, network access, descendant termination, resource budgets and generic errors. The current Job Object is not a network or filesystem sandbox.
 - [ ] Preserve existing vault compatibility, exports without overwriting and recovery after failure or cancellation.
 
@@ -67,7 +70,7 @@ This backlog does not block initial acceptance testing. Open PRs based on observ
 - Analyze false negatives and false positives by category and document type.
 - Compare GLiNER, Presidio/spaCy and CamemBERT unions on identical cases; keep CamemBERT as a comparator unless its contribution justifies integration.
 - Make targeted improvements to French recognizers, especially payroll, references, identifiers and names.
-- Reduce memory, startup time and long-document processing cost while preserving candidate parity and coverage.
+- Reduce memory, startup time and long-document processing cost while preserving candidate parity and coverage, unless the Phase 1 workstation measurement makes this a Phase 2 blocker.
 - Compare PaddleOCR Small/Medium across scans and hardware; optimize observed OCR issues only.
 - Gradually expand the corpus towards 1,000 separately authored scenarios, without counting variants as independent cases. Review annotations and reserve an independent evaluation set not used for tuning.
 
