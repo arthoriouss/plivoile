@@ -63,6 +63,22 @@ class BusinessRecognizerTests(unittest.TestCase):
             [],
         )
 
+    def test_accounting_vocabulary_is_not_a_reference(self):
+        # Years, periods, VAT codes, FEC exports and amounts after a label.
+        self.assert_candidates(
+            "Lettre de mission 2024 ; lettre de mission 2024-2025 ; dossier 2024 ; "
+            "libellé : 2024T4 ; libellé T4-2024 ; libellé : TVA20 ; libellé : FEC2024 ; "
+            "libellé 450EUR ; facture 1200HT.",
+            [],
+        )
+
+    def test_payment_description_labels_and_dated_references(self):
+        self.assert_candidates(
+            "Libellé du virement : LOYER-03 ; libellé de l’opération : PRLV-88 ; "
+            "dossier 2024-118 ; facture F2024-001.",
+            [("REF", "LOYER-03"), ("REF", "PRLV-88"), ("REF", "2024-118"), ("REF", "F2024-001")],
+        )
+
     def test_surrogate_rejected(self):
         with self.assertRaises(ValueError):
             business_candidates("\ud800")
