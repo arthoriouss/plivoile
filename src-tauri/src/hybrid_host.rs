@@ -77,7 +77,11 @@ impl Worker {
         let (sender, written) = mpsc::sync_channel(1);
         let started = Instant::now();
         thread::spawn(move || {
-            if input.write_all(&payload).and_then(|_| input.flush()).is_ok() {
+            if input
+                .write_all(&payload)
+                .and_then(|_| input.flush())
+                .is_ok()
+            {
                 let _ = sender.send(input);
             }
         });
@@ -126,8 +130,22 @@ fn validate(text: &str, response: &Value) -> Result<(), String> {
             || boundaries.binary_search(&end).is_err()
             || !matches!(
                 hit["kind"].as_str(),
-                Some("PER" | "ORG" | "LOC" | "ADR" | "DOB" | "EMP" | "NIR" | "REF"
-                    | "EMAIL" | "TEL" | "IBAN" | "TVA" | "SIREN" | "SIRET")
+                Some(
+                    "PER"
+                        | "ORG"
+                        | "LOC"
+                        | "ADR"
+                        | "DOB"
+                        | "EMP"
+                        | "NIR"
+                        | "REF"
+                        | "EMAIL"
+                        | "TEL"
+                        | "IBAN"
+                        | "TVA"
+                        | "SIREN"
+                        | "SIRET"
+                )
             )
             || !matches!(
                 hit["detector"].as_str(),
@@ -146,14 +164,13 @@ fn validate(text: &str, response: &Value) -> Result<(), String> {
 
 fn configured_worker() -> Result<Worker, String> {
     // All paths come from the trusted developer launcher, never the frontend.
-    let interpreter = std::path::PathBuf::from(
-        std::env::var_os("PLIVOILE_DEV_PYTHON").ok_or(ERROR)?,
-    );
-    let model = std::path::PathBuf::from(
-        std::env::var_os("PLIVOILE_DEV_GLINER").ok_or(ERROR)?,
-    );
+    let interpreter =
+        std::path::PathBuf::from(std::env::var_os("PLIVOILE_DEV_PYTHON").ok_or(ERROR)?);
+    let model = std::path::PathBuf::from(std::env::var_os("PLIVOILE_DEV_GLINER").ok_or(ERROR)?);
     let digest = std::env::var("PLIVOILE_DEV_GRAPH_SHA256").map_err(|_| ERROR)?;
-    if !interpreter.is_absolute() || !interpreter.is_file() || !model.is_absolute()
+    if !interpreter.is_absolute()
+        || !interpreter.is_file()
+        || !model.is_absolute()
         || !model.is_dir()
     {
         return Err(ERROR.into());
@@ -184,7 +201,10 @@ pub async fn analyze_local_pilot(text: String) -> Result<Value, String> {
         return Err(ERROR.into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let mut host = HOST.get_or_init(|| Mutex::new(None)).lock().map_err(|_| ERROR)?;
+        let mut host = HOST
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .map_err(|_| ERROR)?;
         if host.as_ref().is_none_or(|worker| worker.remaining == 0) {
             *host = None;
             *host = Some(configured_worker()?);
@@ -239,7 +259,9 @@ mod tests {
             return;
         }
         let mut worker = configured_worker().unwrap();
-        let first = worker.analyze("Mme Élodie Brume. Contact : test@example.invalid").unwrap();
+        let first = worker
+            .analyze("Mme Élodie Brume. Contact : test@example.invalid")
+            .unwrap();
         let second = worker.analyze("Matricule RH-42").unwrap();
         let sources: std::collections::BTreeSet<_> = [&first, &second]
             .iter()
