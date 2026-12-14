@@ -50,7 +50,7 @@ jobs:
           HF_HUB_OFFLINE: "1"
           TRANSFORMERS_OFFLINE: "1"
         run: |
-          for version in v1 v2 extension-a; do
+          for version in v1 v2 extension-a extension-b; do
             for split in dev holdout; do
               uv run --no-sync --offline python -m plivoile_engine.gliner_benchmark --model-directory "$RUNNER_TEMP/gliner-model" --camembert-directory "$RUNNER_TEMP/camembert-model" --business-recognizers --hybrid-review --corpus "$version" --split "$split" --output "experiments/ppb-gliner-$version-$split.json"
             done
