@@ -20,6 +20,7 @@ import { seal, unlock } from "./vault";
 import { save } from "./storage";
 import { Review, type Job } from "./Review";
 import { Updater } from "./Updater";
+import { WorkspaceVaultDialog } from "./WorkspaceVaultDialog";
 import "./app.css";
 const sample =
   "Note de synthèse — Exercice 2026\n\nLa société Orme SAS est représentée par M. Jean Martin. Le contrat Horizon a été renouvelé le 6 mai.\n\nLe chiffre d’affaires atteint 2 500 000 €.\n\nContact : jean.martin@example.org";
@@ -34,6 +35,7 @@ function App() {
   const [notice, setNotice] = useState("");
   const [password, setPassword] = useState("");
   const [vault, setVault] = useState(false);
+  const [workspace, setWorkspace] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [pending, setPending] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -155,6 +157,10 @@ function App() {
             <FolderLock />
             Coffre <span className="count">{known.length}</span>
           </button>
+          <button disabled={pending} onClick={() => setWorkspace(true)}>
+            <LockKeyhole />
+            Espace chiffré (pilote)
+          </button>
           <button
             disabled={pending || !(job || known.length || draft)}
             onClick={reset}
@@ -164,7 +170,9 @@ function App() {
           </button>
         </div>
         <Updater
-          busy={!!job || !!known.length || !!draft || vault || pending}
+          busy={
+            !!job || !!known.length || !!draft || vault || workspace || pending
+          }
         />
       </nav>
       <main>
@@ -315,6 +323,9 @@ function App() {
           </div>
         )}
       </main>
+      {workspace && (
+        <WorkspaceVaultDialog onClose={() => setWorkspace(false)} />
+      )}
       {vault && (
         <div className="overlay">
           <div
