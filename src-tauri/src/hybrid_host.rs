@@ -162,6 +162,23 @@ fn validate(text: &str, response: &Value) -> Result<(), String> {
     Ok(())
 }
 
+// Keep application credentials, proxy settings and Python search paths out of
+// the worker. This is environment hygiene, not a filesystem or network sandbox.
+fn restrict_environment(command: &mut Command) -> &mut Command {
+    command.env_clear();
+    for key in ["SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR"] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+    command
+        .env("HF_HUB_OFFLINE", "1")
+        .env("TRANSFORMERS_OFFLINE", "1")
+        .env("HF_HUB_DISABLE_TELEMETRY", "1")
+        .env("OMP_NUM_THREADS", "2")
+        .env("MKL_NUM_THREADS", "2")
+}
+
 fn configured_worker() -> Result<Worker, String> {
     // All paths come from the trusted developer launcher, never the frontend.
     let interpreter =
@@ -177,7 +194,7 @@ fn configured_worker() -> Result<Worker, String> {
     }
     let entry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/hybrid_worker_entry.py");
     Worker::start(
-        Command::new(interpreter)
+        restrict_environment(&mut Command::new(interpreter))
             .arg("-I")
             .arg("-B")
             .arg(entry)
@@ -185,10 +202,7 @@ fn configured_worker() -> Result<Worker, String> {
             .arg(&model)
             .arg("--graph-sha256")
             .arg(digest)
-            .current_dir(model)
-            .env("HF_HUB_OFFLINE", "1")
-            .env("TRANSFORMERS_OFFLINE", "1")
-            .env("HF_HUB_DISABLE_TELEMETRY", "1"),
+            .current_dir(model),
     )
 }
 
@@ -222,6 +236,21 @@ pub async fn analyze_local_pilot(text: String) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restricted_worker_environment() {
+        let mut command = Command::new("python");
+        command.env("PLIVOILE_TEST_SECRET", "synthetic");
+        restrict_environment(&mut command);
+        let keys: std::collections::BTreeSet<_> = command
+            .get_envs()
+            .map(|(key, _)| key.to_string_lossy().into_owned())
+            .collect();
+        assert!(!keys.contains("PLIVOILE_TEST_SECRET"));
+        assert!(!keys.contains("PYTHONPATH"));
+        assert!(keys.contains("HF_HUB_OFFLINE"));
+        assert!(keys.contains("TRANSFORMERS_OFFLINE"));
+    }
 
     #[test]
     fn rejects_split_surrogate_and_missing_score() {
