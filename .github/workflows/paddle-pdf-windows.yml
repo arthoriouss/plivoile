@@ -38,14 +38,25 @@ jobs:
           uv pip sync --require-hashes --only-binary :all:
           experiments/requirements-paddle-pdf-resolved.txt
       - run: uv run --no-sync --offline python experiments/prepare_paddle.py --directory "$env:RUNNER_TEMP/paddle-models"
-      - name: Test real local PaddleOCR PDF pipeline
+      - name: Test local PaddleOCR Small
         env:
           PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: "1"
           HF_HUB_OFFLINE: "1"
+        run: >-
+          uv run --no-sync --offline python experiments/paddle_pdf_integration.py
+          --directory "$env:RUNNER_TEMP/paddle-models" --tier small
+      - name: Test local PaddleOCR Medium
+        env:
+          PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: "1"
+          HF_HUB_OFFLINE: "1"
+        run: >-
+          uv run --no-sync --offline python experiments/paddle_pdf_integration.py
+          --directory "$env:RUNNER_TEMP/paddle-models" --tier medium
+      - name: Copy OCR provenance
+        if: always()
         run: |
-          foreach ($tier in @("small", "medium")) {
-            uv run --no-sync --offline python experiments/paddle_pdf_integration.py --directory "$env:RUNNER_TEMP/paddle-models" --tier $tier
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Test-Path "$env:RUNNER_TEMP/paddle-models/manifest.json") {
+            Copy-Item "$env:RUNNER_TEMP/paddle-models/manifest.json" "experiments/paddle-pdf-manifest.json"
           }
       - uses: actions/upload-artifact@v4
         if: always()
@@ -53,4 +64,4 @@ jobs:
           name: paddle-pdf-windows-provenance
           path: |
             engine/experiments/requirements-paddle-pdf-resolved.txt
-            ${{ runner.temp }}/paddle-models/manifest.json
+            engine/experiments/paddle-pdf-manifest.json
