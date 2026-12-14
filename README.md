@@ -1,47 +1,49 @@
 # Plivoile
 
-[![Qualité](https://github.com/arthoriouss/plivoile/actions/workflows/ci.yml/badge.svg)](https://github.com/arthoriouss/plivoile/actions/workflows/ci.yml) · Windows x64 · [MIT](LICENSE) · Interface en français
+[![Quality](https://github.com/arthoriouss/plivoile/actions/workflows/ci.yml/badge.svg)](https://github.com/arthoriouss/plivoile/actions/workflows/ci.yml) · Windows x64 · [MIT](LICENSE) · French-language interface
 
-Préparez une copie de travail pour un assistant IA, vérifiez les données qui restent visibles, puis restituez localement les valeurs d’origine dans la réponse. Plivoile ne se connecte à aucun fournisseur d’IA.
+Prepare a working copy for an AI assistant, review the data that remains visible, and restore the original values locally in the response. Plivoile does not connect to any AI provider.
 
-**Pilote 0.1.0 pour documents fictifs.** La détection repose sur des règles limitées. Une copie pseudonymisée peut toujours révéler une identité ou contenir des informations confidentielles. Ne pas utiliser sur un dossier client réel.
+**Version 0.1.0 pilot for fictional documents.** Detection relies on limited rules. A pseudonymized copy may still reveal an identity or contain confidential information. Do not use it with real client files.
 
-[Télécharger le pilote Windows](https://github.com/arthoriouss/plivoile/releases/latest) · [Sécurité](SECURITY.md) · [Mises à jour](docs/releases.md) · [Contribution](AGENTS.md)
+[Download the Windows pilot](https://github.com/arthoriouss/plivoile/releases/latest) · [Security](SECURITY.md) · [Updates](docs/releases.md) · [Contributing](AGENTS.md) · [Roadmap](ROADMAP.md)
 
-![Aperçu de la copie IA et contrôle des valeurs sur un exemple fictif](docs/revision.png)
+![AI copy preview and value review using a fictional example](docs/revision.png)
 
-## Premier essai en cinq minutes
+## First try in five minutes
 
-1. Installez Plivoile depuis la page des versions. Vérifiez le SHA-256 publié. Le pilote ne possède pas de certificat Authenticode. Respectez les règles d’installation de votre organisation.
-2. Choisissez **Protéger → Essayer un exemple → Analyser**. L’original et la copie IA s’affichent côte à côte. Les valeurs protégées sont surlignées en indigo et remplacées à l’écran par des libellés lisibles (« Personne 1 », « Société 1 »). Le fichier exporté contient les marqueurs `[[…]]`.
-3. Plivoile signale « Horizon », un nom propre qu’aucune règle ne reconnaît. Choisissez **Protéger** ou **Laisser visible**. L’export reste bloqué tant qu’une suggestion n’est pas tranchée. Une valeur décochée reste visible en clair, surlignée en ambre. Une sélection dans l’original suivie de `P`, ou le champ d’ajout, protège toute autre valeur exacte.
-4. Relisez la copie complète, y compris les montants et dates. Saisissez une phrase secrète d’au moins 12 caractères, puis **Exporter la copie et le coffre**. Plivoile enregistre la copie sous un nouveau nom, puis le fichier `.plivoile` chiffré qui contient toutes les correspondances de la mission. Gardez-le hors de l’espace IA. Il n’y a pas de sauvegarde automatique.
-5. Simulez une réponse en ajoutant une conclusion à la copie.
-6. Dans **Restituer**, ouvrez le coffre et sa phrase secrète, puis importez la réponse. Contrôlez les identités replacées et enregistrez le résultat dans un emplacement confidentiel.
-7. Fermez la mission (menu « … ») avant de changer de client. Le thème et le choix de recherche des mises à jour sont les seules préférences persistées par l’interface.
+The application interface is in French; the labels below match the actual controls.
 
-## Ce que couvre le pilote
+1. Install Plivoile from the releases page. Verify the published SHA-256 hash. The pilot has no Authenticode certificate. Follow your organization's installation policies.
+2. Select **Protéger → Essayer un exemple → Analyser**. The original and the AI copy appear side by side. Protected values are highlighted in indigo and displayed with readable labels ("Personne 1", "Société 1"). The exported file contains the `[[…]]` markers.
+3. Plivoile flags "Horizon", a proper name that no rule recognizes. Select **Protéger** or **Laisser visible**. Export is blocked until every suggestion has been resolved. An unchecked value remains visible in plain text, highlighted in amber. Select text in the original and press `P`, or use the manual entry field, to protect another exact value.
+4. Review the entire copy, including amounts and dates. Enter a passphrase of at least 12 characters, then select **Exporter la copie et le coffre**. Plivoile saves the copy under a new name, then saves the encrypted `.plivoile` file containing all mappings for the session. Keep it outside the AI workspace. There is no automatic backup.
+5. Simulate an AI response by adding a conclusion to the copy.
+6. In **Restituer**, open the vault with its passphrase, then import the response. Review the restored identities and save the result in a confidential location.
+7. Close the session using the "…" menu before switching clients. The theme and update-check preference are the only settings persisted by the interface.
 
-| Fonction        | Périmètre                                                                                                                                                                                                      |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Entrées         | Texte collé, TXT UTF-8 et DOCX simples. Un fichier à la fois, jusqu’à 5 Mo et 100 000 caractères.                                                                                                              |
-| Repérage        | Motifs d’e-mails, téléphones français, IBAN FR, numéros de TVA FR, SIREN, SIRET, certaines civilités et formes sociales. Aucune validation exhaustive des numéros.                                             |
-| Mission         | Jusqu’à 500 valeurs distinctes. Correspondance exacte et sensible à la casse. Les corrections manuelles et marqueurs sont réutilisables dans la même mission.                                                  |
-| Word            | Nouveau DOCX de travail reconstruit avec les paragraphes, le gras, l’italique et le soulignement simple. Les fragments voisins sont conservés. Une valeur fusionnée peut prendre le style du premier fragment. |
-| Restitution     | Substitution des marqueurs connus, signalement des codes inconnus et de certaines altérations. Un déplacement ou une suppression de jeton peut passer inaperçu.                                                |
-| Confidentialité | Pas de service applicatif distant. Sauvegarde locale chiffrée, originale en lecture seule et export natif sans écrasement.                                                                                     |
+## Pilot scope
 
-**Limites Word.** L’aperçu montre le texte. Les styles nommés, la pagination, les dimensions, les numérotations et les propriétés personnalisées ne sont pas reproduits. De nombreuses structures complexes sont refusées, notamment les tableaux, images et en-têtes. La restitution ne fusionne pas les modifications dans le modèle original. Conserver ce dernier.
+| Feature     | Scope                                                                                                                                                                            |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inputs      | Pasted text, UTF-8 TXT and simple DOCX files. One file at a time, up to 5 MB and 100,000 characters.                                                                             |
+| Detection   | Patterns for email addresses, French phone numbers, French IBANs, French VAT numbers, SIREN, SIRET, certain titles and legal company forms. No exhaustive identifier validation. |
+| Session     | Up to 500 distinct values. Exact, case-sensitive matching. Manual corrections and markers can be reused within the session.                                                      |
+| Word        | Rebuilt working DOCX with paragraphs, basic bold, italic and underline. Adjacent fragments are preserved. A merged value may inherit the style of the first fragment.            |
+| Restoration | Replacement of known markers, reporting of unknown codes and certain alterations. A moved or deleted token may go unnoticed.                                                     |
+| Privacy     | No remote application service. Encrypted local storage, read-only originals and native exports without overwriting.                                                              |
 
-PDF, Excel, OCR, détection linguistique française avancée, gestion multi-utilisateur et MCP restent hors de cette version.
+**Word limitations.** The preview displays text. Named styles, pagination, dimensions, numbering and custom properties are not reproduced. Many complex structures are rejected, including tables, images and headers. Restoration does not merge changes back into the original template. Keep the original.
 
-## Raccourcis
+PDF, Excel, OCR, advanced French NLP, multi-user management and MCP remain outside this version.
 
-Dans l’écran de vérification : `J` et `K` parcourent les valeurs, `Espace` protège ou laisse visible, une sélection suivie de `P` protège, `Ctrl+Entrée` exporte. Les deux thèmes se basculent depuis la barre supérieure. Le menu « … » regroupe la fermeture de la mission, l’espace chiffré expérimental et les mises à jour.
+## Keyboard shortcuts
 
-## Développement
+On the review screen, use `J` and `K` to navigate values, `Space` to protect or leave a value visible, `P` after selecting text to protect it, and `Ctrl+Enter` to export. Switch between light and dark themes from the top bar. The "…" menu contains session closure, the experimental encrypted workspace and updates.
 
-Prérequis Windows x64 avec Node.js 24, npm, rustup, outils C++ Microsoft, SDK Windows et WebView2. La version Rust du projet est fixée dans [rust-toolchain.toml](rust-toolchain.toml).
+## Development
+
+Windows x64 prerequisites: Node.js 24, npm, rustup, Microsoft C++ tools, Windows SDK and WebView2. The Rust version is pinned in [rust-toolchain.toml](rust-toolchain.toml).
 
 ```powershell
 npm ci
@@ -49,46 +51,48 @@ npx playwright install chromium --only-shell
 npm run desktop
 ```
 
-La commande `npm run dev` permet d’inspecter l’interface dans un navigateur local. Les téléchargements du navigateur remplacent le dialogue natif dans ce mode. Utilisez des données fictives.
+Use `npm run dev` to inspect the interface in a local browser. Browser downloads replace the native dialog in this mode. Use fictional data.
 
-| Commande                                                                                            | Contrôle                                                             |
+| Command                                                                                             | Check                                                                |
 | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `npm run check`                                                                                     | ESLint, Vitest, TypeScript, build Vite, parcours Chromium Playwright |
-| `npx prettier --check .`                                                                            | Formatage de l’interface et de la documentation                      |
-| `cargo test --release --locked --manifest-path src-tauri/Cargo.toml`                                | Tests du code natif                                                  |
-| `cargo clippy --release --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` | Analyse statique Rust                                                |
-| `npm run bundle`                                                                                    | Installation NSIS locale sans publication                            |
+| `npm run check`                                                                                     | ESLint, Vitest, TypeScript, Vite build and Playwright Chromium flows |
+| `npx prettier --check .`                                                                            | Interface and documentation formatting                               |
+| `cargo test --release --locked --manifest-path src-tauri/Cargo.toml`                                | Native code tests                                                    |
+| `cargo clippy --release --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` | Rust static analysis                                                 |
+| `npm run bundle`                                                                                    | Local NSIS package without publication                               |
 
-Les tests Playwright couvrent la surface web du pilote. Le dialogue Windows, WebView2, le rendu Office et la migration d’une version à l’autre demandent des essais Windows distincts.
+Playwright tests cover the web interface of the pilot. Windows dialogs, WebView2, Office rendering and migration between versions require separate Windows tests.
 
-## Organisation du dépôt
+## Repository layout
 
-Le dépôt réunit le pilote livré et un laboratoire. Seul le premier entre dans l’installation Windows.
+The repository contains the distributed pilot and a research lab. Only the pilot is included in the Windows installation.
 
-| Dossier     | Rôle                                                                                                        | Livré |
-| ----------- | ----------------------------------------------------------------------------------------------------------- | ----- |
-| `src`       | Interface React et moteur TypeScript : détection, transformation, DOCX, coffre                              | Oui   |
-| `src-tauri` | Export natif sans écrasement et mise à jour signée                                                          | Oui   |
-| `tests`     | Parcours Playwright sur la surface web, données générées en mémoire                                         | Non   |
-| `docs`      | [Mises à jour et signature](docs/releases.md), décisions d’architecture dans `docs/adr`                     | Non   |
-| `scripts`   | Outils locaux de préparation, sans publication automatique                                                  | Non   |
-| `engine`    | Laboratoire Python : bancs d’essai, Word, Excel, PDF, OCR et modèles locaux. [Index](engine/docs/README.md) | Non   |
+| Directory   | Purpose                                                                                        | Shipped |
+| ----------- | ---------------------------------------------------------------------------------------------- | ------- |
+| `src`       | React interface and TypeScript engine: detection, transformation, DOCX and vault               | Yes     |
+| `src-tauri` | Native export without overwriting and signed updates                                           | Yes     |
+| `tests`     | Playwright web flows with data generated in memory                                             | No      |
+| `docs`      | [Updates and signing](docs/releases.md), architecture decisions in `docs/adr`                  | No      |
+| `scripts`   | Local preparation tools, without automatic publication                                         | No      |
+| `engine`    | Python lab: benchmarks, Word, Excel, PDF, OCR and local models. [Index](engine/docs/README.md) | No      |
 
-Les composants du laboratoire ne sont pas embarqués. Les ponts de débogage vers le moteur Python sont compilés uniquement hors mode release. Une expérience ne rejoint le pilote qu’avec ses tests de contenu résiduel, d’intégrité et d’aller-retour.
+Lab components are not bundled. Debug bridges to the Python engine are compiled only outside release mode. An experiment joins the pilot only with residual-content, integrity and round-trip tests.
 
-## Intégration continue
+## Continuous integration
 
-| Workflow                        | Déclenchement                                 | Rôle                                                              |
-| ------------------------------- | --------------------------------------------- | ----------------------------------------------------------------- |
-| `ci.yml` · Qualité              | PRs et branche `main`                         | Interface (lint, tests, build, Playwright) et build Windows       |
-| `engine-ci.yml` · Python engine | PRs et branche `main`                         | Tests du moteur Python sous Linux et Windows                      |
-| `experiment-*.yml`              | PRs qui touchent leurs fichiers, ou à la main | Expériences du laboratoire, rapports en artefacts le plus souvent |
-| `release-check.yml`             | À la main                                     | Recette du canal public sur un runner sans secrets                |
+| Workflow                        | Trigger                                 | Purpose                                                      |
+| ------------------------------- | --------------------------------------- | ------------------------------------------------------------ |
+| `ci.yml` · Quality              | PRs and `main`                          | Interface (lint, tests, build, Playwright) and Windows build |
+| `engine-ci.yml` · Python engine | PRs and `main`                          | Python engine tests on Linux and Windows                     |
+| `experiment-*.yml`              | PRs affecting relevant files, or manual | Lab experiments, usually with reports uploaded as artifacts  |
+| `release-check.yml`             | Manual                                  | Public-channel acceptance test on a runner without secrets   |
 
-Aucun workflow ne détient la clé de signature ni ne publie de mise à jour. La signature se fait hors CI, selon [docs/releases.md](docs/releases.md).
+No workflow holds the signing key or publishes an update. Signing takes place outside CI as described in [docs/releases.md](docs/releases.md).
 
-## Architecture et contributions
+## Architecture and contributions
 
-Le moteur du pilote est écrit en TypeScript. Les règles et les manipulations DOCX s’exécutent dans la WebView. Tauri et Rust portent l’export natif et la mise à jour. Pas d’environnement Python à installer. Les conventions sont dans [AGENTS.md](AGENTS.md). Les dépôts Noirdoc et Open201miles ont servi à l’étude préalable. Aucun de leurs modules n’est embarqué dans ce pilote.
+The pilot engine is written in TypeScript. Rules and DOCX operations run in the WebView. Tauri and Rust handle native export and updates. No Python environment is required for the distributed pilot. Contribution conventions are defined in [AGENTS.md](AGENTS.md). The Noirdoc and Open201miles repositories informed the preliminary study. None of their modules are bundled in this pilot.
 
-Les forks doivent remplacer l’identifiant d’application, la clé publique, le canal de mise à jour et les liens de distribution. Ne publiez jamais de documents métier dans les tickets.
+Use English for technical contributions. Keep user-facing application text in French. See the [roadmap](ROADMAP.md) for priorities and deferred optimizations.
+
+Forks must replace the application identifier, public key, update channel and distribution links. Never post client documents in issues.
