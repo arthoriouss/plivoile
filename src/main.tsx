@@ -17,7 +17,12 @@ import {
   X,
 } from "lucide-react";
 import { detect, type Entry } from "./engine";
-import { analyzeHybrid, hybridEnabled, mergeCandidates } from "./hybrid";
+import {
+  analyzeHybrid,
+  engineExpected,
+  hybridPossible,
+  mergeCandidates,
+} from "./hybrid";
 import { plain, readSource, type Source } from "./documents";
 import { seal, unlock } from "./vault";
 import { save } from "./storage";
@@ -74,7 +79,7 @@ function App() {
     if (next.length > 500)
       throw Error("Limite de 500 valeurs par mission atteinte.");
     setKnown(next);
-    const deep = !back && hybridEnabled();
+    const deep = !back && hybridPossible();
     const id = ++run.current;
     setJob({
       source,
@@ -89,9 +94,13 @@ function App() {
   // Rules show at once; the local hybrid engine adds its candidates later.
   // A failure leaves the rules in place and says so: never a silent fallback.
   async function deepen(id: number, text: string) {
-    const candidates = await analyzeHybrid(text).catch(() => null);
+    const shipped = await engineExpected();
+    const candidates = shipped
+      ? await analyzeHybrid(text).catch(() => null)
+      : null;
     const { job, known } = latest.current;
     if (run.current !== id || !job || job.source.text !== text) return;
+    if (!shipped) return setJob({ ...job, analysis: "rules" });
     if (!candidates) return setJob({ ...job, analysis: "partial" });
     const merged = mergeCandidates(
       text,

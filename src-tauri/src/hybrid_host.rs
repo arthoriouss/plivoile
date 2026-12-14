@@ -1,7 +1,12 @@
-//! Debug-only persistent local worker host. No export or file commands.
+//! Persistent local worker host. No export or file commands.
+//!
+//! A release build starts only the engine installed beside the executable,
+//! after verifying its manifest against the digest embedded at build time.
+//! A debug build may also use paths from the developer's environment.
+use crate::engine_manifest;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
@@ -21,6 +26,13 @@ struct Worker {
 
 impl Worker {
     fn start(command: &mut Command) -> Result<Self, String> {
+        #[cfg(windows)]
+        {
+            // The release app has no console: never flash one for the worker.
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -174,46 +186,143 @@ fn restrict_environment(command: &mut Command) -> &mut Command {
     command
         .env("HF_HUB_OFFLINE", "1")
         .env("TRANSFORMERS_OFFLINE", "1")
+        .env("PYTHONDONTWRITEBYTECODE", "1")
         .env("HF_HUB_DISABLE_TELEMETRY", "1")
         .env("OMP_NUM_THREADS", "2")
         .env("MKL_NUM_THREADS", "2")
 }
 
-fn configured_worker() -> Result<Worker, String> {
-    // All paths come from the trusted developer launcher, never the frontend.
-    let interpreter =
-        std::path::PathBuf::from(std::env::var_os("PLIVOILE_DEV_PYTHON").ok_or(ERROR)?);
-    let model = std::path::PathBuf::from(std::env::var_os("PLIVOILE_DEV_GLINER").ok_or(ERROR)?);
-    let digest = std::env::var("PLIVOILE_DEV_GRAPH_SHA256").map_err(|_| ERROR)?;
-    if !interpreter.is_absolute()
-        || !interpreter.is_file()
-        || !model.is_absolute()
-        || !model.is_dir()
-    {
-        return Err(ERROR.into());
-    }
-    let entry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/hybrid_worker_entry.py");
-    Worker::start(
-        restrict_environment(&mut Command::new(interpreter))
-            .arg("-I")
-            .arg("-B")
-            .arg(entry)
-            .arg("--model-directory")
-            .arg(&model)
-            .arg("--graph-sha256")
-            .arg(digest)
-            .current_dir(model),
-    )
+/// Where the engine comes from. Paths never come from the frontend.
+enum Source {
+    /// An engine folder with runtime/, models/gliner/ and a manifest.
+    Staged {
+        root: PathBuf,
+        anchor: Option<String>,
+    },
+    /// Separate interpreter and model folders of a developer machine.
+    #[cfg(any(debug_assertions, test))]
+    Developer {
+        interpreter: PathBuf,
+        model: PathBuf,
+        digest: String,
+    },
+}
+
+/// SHA256 of the engine manifest, set when the release engine is built.
+#[cfg(not(debug_assertions))]
+const ANCHOR: Option<&str> = option_env!("PLIVOILE_ENGINE_MANIFEST_SHA256");
+
+#[cfg(not(debug_assertions))]
+fn source(resources: Option<PathBuf>) -> Option<Source> {
+    // A build without an embedded digest ships no engine: rules only.
+    Some(Source::Staged {
+        root: resources?.join("engine"),
+        anchor: Some(ANCHOR?.to_string()),
+    })
 }
 
 #[cfg(debug_assertions)]
+fn source(_resources: Option<PathBuf>) -> Option<Source> {
+    developer_source()
+}
+
+#[cfg(any(debug_assertions, test))]
+fn developer_source() -> Option<Source> {
+    if let Some(root) = std::env::var_os("PLIVOILE_DEV_ENGINE") {
+        return Some(Source::Staged {
+            root: root.into(),
+            anchor: std::env::var("PLIVOILE_DEV_ENGINE_MANIFEST_SHA256").ok(),
+        });
+    }
+    if let Some(interpreter) = std::env::var_os("PLIVOILE_DEV_PYTHON") {
+        return Some(Source::Developer {
+            interpreter: interpreter.into(),
+            model: std::env::var_os("PLIVOILE_DEV_GLINER")
+                .unwrap_or_default()
+                .into(),
+            digest: std::env::var("PLIVOILE_DEV_GRAPH_SHA256").unwrap_or_default(),
+        });
+    }
+    None
+}
+
+fn hybrid_command(interpreter: &Path, entry: &Path, model: &Path, digest: &str) -> Command {
+    let mut command = Command::new(interpreter);
+    restrict_environment(&mut command)
+        .arg("-I")
+        .arg("-B")
+        .arg(entry)
+        .arg("--model-directory")
+        .arg(model)
+        .arg("--graph-sha256")
+        .arg(digest)
+        // The staged backbone reference is relative to the model folder.
+        .current_dir(model);
+    command
+}
+
+fn start_worker(source: &Source) -> Result<Worker, String> {
+    match source {
+        Source::Staged { root, anchor } => {
+            if !root.is_absolute() || !root.is_dir() {
+                return Err(ERROR.into());
+            }
+            if anchor
+                .as_deref()
+                .is_some_and(|a| !engine_manifest::is_digest(a))
+            {
+                return Err(ERROR.into());
+            }
+            let digest =
+                engine_manifest::verify(root, anchor.as_deref()).map_err(|_| ERROR.to_string())?;
+            Worker::start(&mut hybrid_command(
+                &root.join("runtime").join("python.exe"),
+                &root.join("hybrid_worker_entry.py"),
+                &root.join("models").join("gliner"),
+                &digest,
+            ))
+        }
+        #[cfg(any(debug_assertions, test))]
+        Source::Developer {
+            interpreter,
+            model,
+            digest,
+        } => {
+            if !interpreter.is_absolute()
+                || !interpreter.is_file()
+                || !model.is_absolute()
+                || !model.is_dir()
+                || !engine_manifest::is_digest(digest)
+            {
+                return Err(ERROR.into());
+            }
+            let entry =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/hybrid_worker_entry.py");
+            Worker::start(&mut hybrid_command(interpreter, &entry, model, digest))
+        }
+    }
+}
+
+fn resources(app: &tauri::AppHandle) -> Option<PathBuf> {
+    use tauri::Manager;
+    app.path().resource_dir().ok()
+}
+
+/// Whether this build expects a local engine. When false the review keeps
+/// the rules only, as before; when true any failure is a partial analysis.
 #[tauri::command]
-pub async fn analyze_local_pilot(text: String) -> Result<Value, String> {
+pub fn local_engine_expected(app: tauri::AppHandle) -> bool {
+    source(resources(&app)).is_some()
+}
+
+#[tauri::command]
+pub async fn analyze_local(app: tauri::AppHandle, text: String) -> Result<Value, String> {
     use std::sync::{Mutex, OnceLock};
     static HOST: OnceLock<Mutex<Option<Worker>>> = OnceLock::new();
     if text.chars().count() > 100_000 {
         return Err(ERROR.into());
     }
+    let source = source(resources(&app)).ok_or(ERROR)?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut host = HOST
             .get_or_init(|| Mutex::new(None))
@@ -221,7 +330,7 @@ pub async fn analyze_local_pilot(text: String) -> Result<Value, String> {
             .map_err(|_| ERROR)?;
         if host.as_ref().is_none_or(|worker| worker.remaining == 0) {
             *host = None;
-            *host = Some(configured_worker()?);
+            *host = Some(start_worker(&source)?);
         }
         let result = host.as_mut().ok_or(ERROR)?.analyze(&text);
         if result.is_err() {
@@ -250,6 +359,27 @@ mod tests {
         assert!(!keys.contains("PYTHONPATH"));
         assert!(keys.contains("HF_HUB_OFFLINE"));
         assert!(keys.contains("TRANSFORMERS_OFFLINE"));
+    }
+
+    #[test]
+    fn staged_engine_refuses_to_start_without_verified_folder() {
+        let missing = std::env::temp_dir().join("plivoile-no-engine-here");
+        for source in [
+            Source::Staged {
+                root: PathBuf::from("engine"),
+                anchor: None,
+            },
+            Source::Staged {
+                root: missing,
+                anchor: None,
+            },
+            Source::Staged {
+                root: std::env::temp_dir(),
+                anchor: Some("not a digest".into()),
+            },
+        ] {
+            assert_eq!(start_worker(&source).err().as_deref(), Some(ERROR));
+        }
     }
 
     #[test]
@@ -287,7 +417,8 @@ mod tests {
         if std::env::var("PLIVOILE_TEST_HYBRID").as_deref() != Ok("1") {
             return;
         }
-        let mut worker = configured_worker().unwrap();
+        let source = developer_source().expect("Set the developer engine variables");
+        let mut worker = start_worker(&source).unwrap();
         let first = worker
             .analyze("Mme Élodie Brume. Contact : test@example.invalid")
             .unwrap();

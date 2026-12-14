@@ -137,8 +137,9 @@ test("un marqueur inconnu bloque la restitution", async ({ page }) => {
   await expect(button(page, "Enregistrer la restitution")).toBeDisabled();
 });
 // Stand-in for the local hybrid worker: no Python, no model, no network.
-async function fakeEngine(page: Page, ok: boolean) {
-  await page.addInitScript((ok) => {
+type Engine = "ok" | "fails" | "absent";
+async function fakeEngine(page: Page, engine: Engine) {
+  await page.addInitScript((engine) => {
     const hit = (text: string, value: string, kind: string) => {
       const start = text.indexOf(value);
       return {
@@ -153,9 +154,11 @@ async function fakeEngine(page: Page, ok: boolean) {
       isTauri: true,
       __TAURI_INTERNALS__: {
         invoke: async (cmd: string, args: { text: string }) => {
-          if (cmd !== "analyze_local_pilot") throw Error("indisponible");
+          if (cmd === "local_engine_expected") return engine !== "absent";
+          if (cmd !== "analyze_local") throw Error("indisponible");
           await new Promise((r) => setTimeout(r, 400));
-          if (!ok) throw Error("Le moteur NLP local est indisponible.");
+          if (engine !== "ok")
+            throw Error("Le moteur NLP local est indisponible.");
           return {
             protocol_version: 1,
             offset_encoding: "utf16",
@@ -164,11 +167,11 @@ async function fakeEngine(page: Page, ok: boolean) {
         },
       },
     });
-  }, ok);
+  }, engine);
   await page.goto("/");
 }
 test("le moteur local complète les règles avant l’export", async ({ page }) => {
-  await fakeEngine(page, true);
+  await fakeEngine(page, "ok");
   await button(page, "Essayer un exemple").click();
   await button(page, "Analyser").click();
   await expect(page.getByRole("status")).toHaveText(
@@ -190,7 +193,7 @@ test("le moteur local complète les règles avant l’export", async ({ page }) 
 test("un moteur local indisponible exige une relecture confirmée", async ({
   page,
 }) => {
-  await fakeEngine(page, false);
+  await fakeEngine(page, "fails");
   await button(page, "Essayer un exemple").click();
   await button(page, "Analyser").click();
   await expect(page.getByRole("status")).toContainText("Analyse partielle");
@@ -200,4 +203,15 @@ test("un moteur local indisponible exige une relecture confirmée", async ({
   await expect(exportButton).toBeDisabled();
   await page.getByLabel(/J’ai relu tout le document/).check();
   await expect(exportButton).toBeEnabled();
+});
+test("une version sans moteur local garde les règles seules", async ({
+  page,
+}) => {
+  await fakeEngine(page, "absent");
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await button(page, "Laisser visible").click();
+  await page.getByLabel("Phrase secrète du coffre").fill(secret);
+  await expect(button(page, "Exporter la copie et le coffre")).toBeEnabled();
+  await expect(page.getByRole("status")).toHaveCount(0);
 });

@@ -1,5 +1,6 @@
 """Stage a Windows CI Python runtime and provisioned models for relocation testing."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -43,6 +44,9 @@ def stage(destination, source_model, graph):
         raise RuntimeError("Incomplete staged engine.")
     write_manifest(destination)
     verify_manifest(destination)
+    # The release build embeds this digest as PLIVOILE_ENGINE_MANIFEST_SHA256.
+    manifest = (destination / "engine-manifest.json").read_bytes()
+    print("engine-manifest.json sha256:", hashlib.sha256(manifest).hexdigest())
 
 
 def main():

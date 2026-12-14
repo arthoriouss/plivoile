@@ -6,11 +6,23 @@ import { reviewCandidates, type Candidate } from "./nlpReview";
 // complete: its candidates are merged; partial: it failed, rules only.
 export type Analysis = "rules" | "pending" | "complete" | "partial";
 
-// The local worker is wired in development builds only for now.
-export const hybridEnabled = () => import.meta.env.DEV && isTauri();
+// Only the desktop app can host the local engine.
+export const hybridPossible = () => isTauri();
+
+let expected: Promise<boolean> | undefined;
+/** Whether this build ships a local engine; asked once per session. */
+export function engineExpected() {
+  expected ??= invoke<boolean>("local_engine_expected").then(
+    (value) => value === true,
+    // A build that cannot answer may still ship an engine: report a
+    // partial analysis rather than quietly fall back to the rules.
+    () => true,
+  );
+  return expected;
+}
 
 export async function analyzeHybrid(text: string): Promise<Candidate[]> {
-  const response = await invoke<unknown>("analyze_local_pilot", { text });
+  const response = await invoke<unknown>("analyze_local", { text });
   return reviewCandidates(text, response);
 }
 
