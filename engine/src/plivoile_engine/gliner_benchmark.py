@@ -30,6 +30,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-directory", type=Path, required=True)
     parser.add_argument("--camembert-directory", type=Path)
+    parser.add_argument("--business-recognizers", action="store_true")
     parser.add_argument("--corpus", choices=("v1", "v2"), default="v2")
     parser.add_argument("--suite", choices=("core", "unicode", "uppercase", "spacing", "long-context"), default="core")
     parser.add_argument("--split", choices=("dev", "holdout"), default="holdout")
@@ -49,6 +50,8 @@ def main():
     ]
     if args.camembert_directory:
         factories.append(("camembert", lambda: camembert.CamembertDetector(args.camembert_directory)))
+    if args.business_recognizers:
+        factories.append(("presidio-business", lambda: detectors["presidio-spacy"].business_detector()))
     for name, factory in factories:
         before = rss()
         started = perf_counter()
@@ -96,6 +99,10 @@ def main():
             "labels": camembert.LABELS, "excluded_labels": sorted(camembert.EXCLUDED),
             "window_tokens": camembert.WINDOW_TOKENS, "stride": camembert.STRIDE,
         }
+    if args.business_recognizers:
+        from .business_recognizers import POLICY_VERSION, KINDS
+
+        report["business_recognizers"] = {"policy_version": POLICY_VERSION, "categories": KINDS}
     encoded = json.dumps(report, indent=2, sort_keys=True, allow_nan=False)
     args.output.write_text(encoded + "\n", encoding="utf-8")
     print(encoded)

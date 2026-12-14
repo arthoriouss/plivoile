@@ -92,12 +92,18 @@ class PresidioFrenchDetector:
         )
         # Only the selected local NER recognizer is installed in this registry.
         # FrenchRules supplies structured candidates independently.
+        self._local_nlp_engine = engine
         self._analyzer = AnalyzerEngine(
             registry=registry,
             nlp_engine=engine,
             supported_languages=["fr"],
             log_decision_process=False,
         )
+
+    def business_detector(self):
+        from .business_recognizers import PresidioBusinessDetector
+
+        return PresidioBusinessDetector(self._local_nlp_engine)
 
     def detect(self, text: str) -> list[Detection]:
         if not text:
