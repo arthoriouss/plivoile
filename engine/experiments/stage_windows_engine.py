@@ -1,4 +1,4 @@
-"""Stage a Windows CI Python runtime and provisioned models at a fixed path."""
+"""Stage a Windows CI Python runtime and provisioned models for relocation testing."""
 import argparse
 import json
 from pathlib import Path
@@ -29,6 +29,7 @@ def stage(destination, source_model, graph):
     shutil.copytree(engine / "src", destination / "src",
                     ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy2(engine / "sidecar_entry.py", destination / "sidecar_entry.py")
+    shutil.copy2(engine / "hybrid_worker_entry.py", destination / "hybrid_worker_entry.py")
     shutil.copy2(Path(__file__).with_name("staged_engine_smoke.py"), destination / "smoke.py")
     target = destination / "models" / "gliner"
     shutil.copytree(graph, target, ignore=shutil.ignore_patterns(".cache", "__pycache__"))
@@ -36,7 +37,7 @@ def stage(destination, source_model, graph):
                     dirs_exist_ok=True, ignore=shutil.ignore_patterns(".cache"))
     config = target / "gliner_config.json"
     values = json.loads(config.read_text(encoding="utf-8"))
-    values["model_name"] = str(target / "backbone")
+    values["model_name"] = "./backbone"
     config.write_text(json.dumps(values), encoding="utf-8")
     if not (runtime / "python.exe").is_file() or not (target / "model.onnx").is_file():
         raise RuntimeError("Incomplete staged engine.")

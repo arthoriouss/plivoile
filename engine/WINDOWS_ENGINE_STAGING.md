@@ -1,16 +1,16 @@
-# Windows engine staging pilot
+# Windows engine staging and relocation pilot
 
-Create a fixed-location local staging directory from the trusted CI CPython
-runtime and hash-resolved experimental environment. Stage the engine source,
-installed French spaCy model, and locally exported GLiNER FP32 graph and
-backbone. Record SHA256 and length of every staged file and reject missing,
-modified or unexpected files. Run a synthetic smoke check using the staged
-interpreter with offline flags. No model or runtime archive is published.
+Stage the trusted CI CPython runtime, hash-resolved dependencies, installed
+French spaCy model, and locally exported GLiNER FP32 graph and backbone.
+Record SHA256 and length of every staged file. Use a relative backbone
+reference resolved from the model directory in the dedicated smoke process.
+Move the entire staging tree to a path containing spaces, remove the
+provisioning directories, verify the unchanged manifest and run the smoke
+with the relocated interpreter and offline flags.
 
-This is a staging feasibility experiment, not a relocatable or signed
-installer. The model configuration contains the staging path. A manifest
-stored beside the files is an integrity inventory, not authentication
-against an attacker who can modify both. Signed provenance, relocation,
-complete dependency licensing, clean-machine installation, update integrity,
-OS isolation and OCR packaging remain outstanding. No production launch
-or desktop configuration changes. Windows CI pending.
+This is a relocation feasibility test, not a signed installer or proof of
+independence from the CI machine's system DLLs. The manifest is not a
+signature. The staged hybrid entry is included, but a general launcher must
+set its working directory to the verified model folder. Clean-machine
+installation, OCR packaging, dependency licenses, signed provenance and
+OS isolation remain outstanding. No runtime or weights are published.

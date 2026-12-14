@@ -50,9 +50,12 @@ jobs:
         run: |
           uv run --no-sync --offline python -m plivoile_engine.onnx_fp32_validation --source "$env:RUNNER_TEMP/gliner-source" --target "$env:RUNNER_TEMP/gliner-onnx" --mode export
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          uv run --no-sync --offline python experiments/stage_windows_engine.py --destination "$env:${{ runner.temp }}/plivoile-stage" --source-model "$env:RUNNER_TEMP/gliner-source" --graph "$env:RUNNER_TEMP/gliner-onnx"
+          uv run --no-sync --offline python experiments/stage_windows_engine.py --destination "$env:RUNNER_TEMP/plivoile-stage" --source-model "$env:RUNNER_TEMP/gliner-source" --graph "$env:RUNNER_TEMP/gliner-onnx"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "$env:RUNNER_TEMP/plivoile-stage/runtime/python.exe" -I -B "$env:RUNNER_TEMP/plivoile-stage/smoke.py"
+          Move-Item "$env:RUNNER_TEMP/plivoile-stage" "$env:RUNNER_TEMP/Plivoile relocated engine"
+          if (Test-Path "$env:RUNNER_TEMP/plivoile-stage") { throw "Original staging path remains" }
+          Remove-Item -Recurse -Force "$env:RUNNER_TEMP/gliner-source", "$env:RUNNER_TEMP/gliner-onnx"
+          & "$env:RUNNER_TEMP/Plivoile relocated engine/runtime/python.exe" -I -B "$env:RUNNER_TEMP/Plivoile relocated engine/smoke.py"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()
@@ -60,4 +63,4 @@ jobs:
           name: staging-provenance
           path: |
             engine/experiments/requirements-staging-resolved.txt
-            RUNNER_TEMP/plivoile-stage/engine-manifest.json
+            ${{ runner.temp }}/Plivoile relocated engine/engine-manifest.json

@@ -1,5 +1,6 @@
 """Fixed synthetic smoke check using the staged interpreter and local models."""
 from pathlib import Path
+import os
 import sys
 
 root = Path(__file__).resolve().parent
@@ -22,7 +23,11 @@ def main():
     business = PresidioFrenchDetector().business_detector().detect("Matricule RH-42")
     if not any(h.kind == "EMP" for h in business):
         raise RuntimeError("Business smoke failed.")
-    model = OnnxDetector(root / "models" / "gliner", "model.onnx")
+    # Resolve the staged relative backbone against the verified model folder.
+    # This process is dedicated to the smoke test; no concurrent cwd changes.
+    model_dir = root / "models" / "gliner"
+    os.chdir(model_dir)
+    model = OnnxDetector(model_dir, "model.onnx")
     if not model.detect(sample):
         raise RuntimeError("ONNX smoke returned no candidates.")
     print("Staged Windows runtime and local model smoke passed.")
