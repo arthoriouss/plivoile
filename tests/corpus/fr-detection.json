@@ -1,0 +1,62 @@
+[
+  {
+    "id": "email",
+    "text": "Contact : lea@example.invalid",
+    "expected": [{ "value": "lea@example.invalid", "kind": "EMAIL" }]
+  },
+  {
+    "id": "phone",
+    "text": "Téléphone : +33 6 00 00 00 00",
+    "expected": [{ "value": "+33 6 00 00 00 00", "kind": "TEL" }]
+  },
+  {
+    "id": "siren",
+    "text": "SIREN : 123 456 789",
+    "expected": [{ "value": "123 456 789", "kind": "SIREN" }]
+  },
+  {
+    "id": "siret",
+    "text": "SIRET : 123 456 789 00001",
+    "expected": [{ "value": "123 456 789 00001", "kind": "SIRET" }]
+  },
+  {
+    "id": "company-with-legal-form",
+    "text": "Orme Fictif SAS",
+    "expected": [{ "value": "Orme Fictif SAS", "kind": "ORG" }]
+  },
+  {
+    "id": "person-with-title",
+    "text": "Mme Léa Martin",
+    "expected": [{ "value": "Léa Martin", "kind": "PER" }]
+  },
+  {
+    "id": "person-without-title",
+    "text": "Le rapport a été signé par Léa Martin.",
+    "expected": [{ "value": "Léa Martin", "kind": "PER" }]
+  },
+  {
+    "id": "address",
+    "text": "Siège : 12 rue des Lilas, Ville Fictive.",
+    "expected": [{ "value": "12 rue des Lilas, Ville Fictive", "kind": "ADR" }]
+  },
+  {
+    "id": "company-without-legal-form",
+    "text": "Le client Atelier Horizon Fictif a signé le contrat.",
+    "expected": [{ "value": "Atelier Horizon Fictif", "kind": "ORG" }]
+  },
+  {
+    "id": "unicode",
+    "text": "📄 Mme Léa Martin a signé.",
+    "expected": [{ "value": "Léa Martin", "kind": "PER" }]
+  },
+  {
+    "id": "reference-not-siren",
+    "text": "Référence interne de test : 987654321",
+    "expected": []
+  },
+  {
+    "id": "financial-amount",
+    "text": "Total débit : 2 500 000 €",
+    "expected": []
+  }
+]
