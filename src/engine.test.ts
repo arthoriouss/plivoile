@@ -35,6 +35,22 @@ describe("Pseudonymisation locale", () => {
       expect(() => restore(text, [a])).toThrow();
     expect(() => detect(a.token)).toThrow();
   });
+  it("signale un marqueur sans crochets ou tronqué", () => {
+    const a = makeEntry("Horizon");
+    const bare = a.token.slice(2, -2);
+    for (const text of [
+      a.token + " " + bare,
+      a.token + " " + bare.slice(0, -4).toLowerCase(),
+    ])
+      expect(() => restore(text, [a])).toThrow(/incomplet/);
+  });
+  it("accepte un identifiant ordinaire proche d’un marqueur", () => {
+    const a = makeEntry("Horizon");
+    const text = "Le contrat " + a.token + ", voir export_2024120115.csv";
+    expect(transform(text, restore(text, [a]))).toBe(
+      "Le contrat Horizon, voir export_2024120115.csv",
+    );
+  });
   it("refuse un chevauchement partiel", () => {
     expect(() => locate("ABCD", [makeEntry("AB"), makeEntry("BCD")])).toThrow();
   });

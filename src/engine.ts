@@ -73,6 +73,17 @@ export function transform(text: string, spans: Span[]) {
   }
   return parts.join("") + text.slice(pos);
 }
+// A marker whose brackets were dropped or whose code was cut, such as
+// "per_a2b2b2f8f7". Only mission kinds count, so ordinary identifiers like
+// "export_2024120115" stay valid text.
+function damagedMarker(known: Entry[]) {
+  const kinds = new Set([...rules.map(([kind]) => kind), "LIBRE"]);
+  for (const e of known) if (/^[A-Z]+$/.test(e.kind)) kinds.add(e.kind);
+  return new RegExp(
+    "(?<![\\p{L}\\d_])(?:" + [...kinds].join("|") + ")_[0-9a-f]{6,}",
+    "iu",
+  );
+}
 export function restore(text: string, known: Entry[]) {
   const byToken = new Map(known.map((e) => [e.token, e]));
   const spans: Span[] = [];
@@ -89,7 +100,7 @@ export function restore(text: string, known: Entry[]) {
       return "";
     },
   );
-  if (/\[\[|\]\]|[a-z]+_[a-f0-9]{10,}/i.test(remaining))
+  if (/\[\[|\]\]/.test(remaining) || damagedMarker(known).test(remaining))
     throw Error("Marqueur incomplet ou modifié. Corrigez le livrable.");
   if (!spans.length) throw Error("Aucun marqueur reconnu dans ce livrable.");
   return spans;
