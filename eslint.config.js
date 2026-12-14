@@ -9,6 +9,7 @@ export default [
       "playwright-report/**",
       "test-results/**",
       "src-tauri/**",
+      "engine-stage/**",
     ],
   },
   js.configs.recommended,

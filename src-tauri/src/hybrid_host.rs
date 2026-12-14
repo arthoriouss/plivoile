@@ -183,6 +183,17 @@ fn restrict_environment(command: &mut Command) -> &mut Command {
             command.env(key, value);
         }
     }
+    // Without a user profile, libraries may resolve "~" against the working
+    // directory, which is the verified model folder. Keep any cache in TEMP
+    // so the engine folder stays identical to its manifest.
+    if let Some(temp) = std::env::var_os("TEMP") {
+        let cache = PathBuf::from(temp).join("plivoile-engine");
+        command
+            .env("HOME", &cache)
+            .env("USERPROFILE", &cache)
+            .env("HF_HOME", cache.join("huggingface"))
+            .env("XDG_CACHE_HOME", cache.join("cache"));
+    }
     command
         .env("HF_HUB_OFFLINE", "1")
         .env("TRANSFORMERS_OFFLINE", "1")
@@ -410,6 +421,54 @@ mod tests {
         assert_eq!(response["detections"][0]["start"], 10);
         assert_eq!(worker.analyze("").unwrap()["detections"], json!([]));
         assert_eq!(worker.remaining, BUDGET - 2);
+    }
+
+    /// The release path against a real staged or installed engine folder.
+    /// Timings only: the input is a fixed synthetic sentence.
+    #[test]
+    fn staged_release_engine() {
+        let Some(root) = std::env::var_os("PLIVOILE_TEST_STAGED_ENGINE") else {
+            return;
+        };
+        let anchor = std::env::var("PLIVOILE_TEST_STAGED_ANCHOR").expect("Set the manifest digest");
+        let source = Source::Staged {
+            root: PathBuf::from(root),
+            anchor: Some(anchor),
+        };
+        let Source::Staged { root, anchor } = &source else {
+            unreachable!()
+        };
+        let started = Instant::now();
+        engine_manifest::verify(root, anchor.as_deref()).expect("Engine folder rejected");
+        let verify = started.elapsed();
+        let started = Instant::now();
+        let mut worker = start_worker(&source).expect("Engine did not start");
+        let first = worker
+            .analyze("Mme Élodie Brume. Contact : test@example.invalid")
+            .expect("First analysis failed");
+        let cold = started.elapsed();
+        let started = Instant::now();
+        let second = worker
+            .analyze("Matricule RH-42")
+            .expect("Second analysis failed");
+        let warm = started.elapsed();
+        let sources: std::collections::BTreeSet<_> = [&first, &second]
+            .iter()
+            .flat_map(|r| r["detections"].as_array().unwrap())
+            .map(|hit| hit["detector"].as_str().unwrap().to_string())
+            .collect();
+        assert!(sources.contains("fr-rules"));
+        assert!(sources.contains("presidio-business-fr"));
+        assert!(sources.contains("gliner-multi-v21"));
+        drop(worker);
+        // The worker must not write inside the engine folder.
+        engine_manifest::verify(root, anchor.as_deref()).expect("Engine folder changed");
+        println!(
+            "engine verify_ms={} first_analysis_ms={} warm_analysis_ms={}",
+            verify.as_millis(),
+            cold.as_millis(),
+            warm.as_millis()
+        );
     }
 
     #[test]

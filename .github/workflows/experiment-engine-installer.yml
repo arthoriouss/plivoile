@@ -1,0 +1,119 @@
+name: "Expérience · Windows installer with local engine"
+# Builds an unsigned test installer that bundles the staged engine, installs
+# it on the runner and runs the release engine path from the installed folder.
+# Publishes measurements and the manifest only: never the installer, the
+# runtime or the model weights.
+on:
+  pull_request:
+    paths:
+      - "src-tauri/tauri.engine.json"
+      - "src-tauri/build.rs"
+      - "src-tauri/src/engine_manifest.rs"
+      - "src-tauri/src/hybrid_host.rs"
+      - "engine/experiments/stage_windows_engine.py"
+      - "engine/src/plivoile_engine/staging_manifest.py"
+      - ".github/workflows/experiment-engine-installer.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONUTF8: "1"
+      UV_PYTHON_DOWNLOADS: never
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: python -m pip install uv==0.10.0
+      - name: Resolve and install the engine dependencies
+        working-directory: engine
+        run: |
+          uv venv
+          uv pip compile --generate-hashes --only-binary :all: --index https://download.pytorch.org/whl/cpu experiments/requirements-onnx.in -o experiments/requirements-staging-resolved.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv pip sync --require-hashes --only-binary :all: --index https://download.pytorch.org/whl/cpu experiments/requirements-staging-resolved.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Provision, export and stage the engine
+        working-directory: engine
+        env:
+          PYTHONPATH: src
+        run: |
+          uv run --no-sync --offline python experiments/prepare_gliner.py --directory "$env:RUNNER_TEMP/gliner-source"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:HF_HUB_OFFLINE = "1"; $env:TRANSFORMERS_OFFLINE = "1"
+          uv run --no-sync --offline python -m plivoile_engine.onnx_fp32_validation --source "$env:RUNNER_TEMP/gliner-source" --target "$env:RUNNER_TEMP/gliner-onnx" --mode export
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --no-sync --offline python experiments/stage_windows_engine.py --destination "$env:GITHUB_WORKSPACE/engine-stage" --source-model "$env:RUNNER_TEMP/gliner-source" --graph "$env:RUNNER_TEMP/gliner-onnx"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item -Recurse -Force "$env:RUNNER_TEMP/gliner-source", "$env:RUNNER_TEMP/gliner-onnx"
+          $anchor = (Get-FileHash "$env:GITHUB_WORKSPACE/engine-stage/engine-manifest.json" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "PLIVOILE_ENGINE_MANIFEST_SHA256=$anchor" >> $env:GITHUB_ENV
+      # The Rust crate embeds the built frontend.
+      - run: npm ci
+      - run: npm run build
+      - name: Run the release engine path on the staged folder
+        env:
+          PLIVOILE_TEST_STAGED_ENGINE: ${{ github.workspace }}\engine-stage
+        run: |
+          $env:PLIVOILE_TEST_STAGED_ANCHOR = $env:PLIVOILE_ENGINE_MANIFEST_SHA256
+          cargo test --release --locked --manifest-path src-tauri/Cargo.toml staged_release_engine -- --nocapture --test-threads 1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build the unsigned test installer
+        run: |
+          npx tauri build --bundles nsis --config src-tauri/tauri.engine.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install, check and measure
+        run: |
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          $stage = Get-ChildItem engine-stage -Recurse -File
+          $installed = Join-Path $env:LOCALAPPDATA 'Plivoile'
+          $started = Get-Date
+          $process = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
+          if ($process.ExitCode -ne 0) { throw "Installer exit code $($process.ExitCode)" }
+          $install = (Get-Date) - $started
+          $engine = Join-Path $installed 'engine'
+          if (-not (Test-Path (Join-Path $installed 'plivoile.exe'))) { throw 'Application missing' }
+          if (-not (Test-Path (Join-Path $engine 'engine-manifest.json'))) { throw 'Engine missing' }
+          $env:PLIVOILE_TEST_STAGED_ENGINE = $engine
+          $env:PLIVOILE_TEST_STAGED_ANCHOR = $env:PLIVOILE_ENGINE_MANIFEST_SHA256
+          $log = cargo test --release --locked --manifest-path src-tauri/Cargo.toml staged_release_engine -- --nocapture --test-threads 1
+          if ($LASTEXITCODE -ne 0) { $log; exit $LASTEXITCODE }
+          $timing = ($log | Select-String '^engine verify_ms=').Line
+          $installedSize = (Get-ChildItem $installed -Recurse -File | Measure-Object Length -Sum).Sum
+          $mb = { param($bytes) '{0:N0} MB' -f ($bytes / 1MB) }
+          @(
+            '## Installer with local engine',
+            '',
+            '| Measure | Value |',
+            '| --- | --- |',
+            "| Installer | $(& $mb $setup.Length) |",
+            "| Staged engine | $(& $mb ($stage | Measure-Object Length -Sum).Sum), $($stage.Count) files |",
+            "| Installed application | $(& $mb $installedSize) |",
+            "| Silent install | $([int]$install.TotalSeconds) s |",
+            "| Installed engine | $timing |"
+          ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-installer-provenance
+          path: |
+            engine/experiments/requirements-staging-resolved.txt
+            engine-stage/engine-manifest.json

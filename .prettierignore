@@ -4,5 +4,6 @@ playwright-report
 test-results
 src-tauri/target
 src-tauri/gen
+engine-stage
 package-lock.json
 *.lock

@@ -53,9 +53,32 @@ flags set. Windows starts it without a console window.
 Existing Windows CI exercises the rules protocol. An opt-in real-model Rust
 test uses the same developer variables and `PLIVOILE_TEST_HYBRID=1`.
 
+## Test installer
+
+`src-tauri/tauri.engine.json` adds the staged `engine-stage/` folder to the
+NSIS bundle as `engine/`. Its pre-install hook removes the previous
+`engine/` folder, so an update never leaves a stale file that would fail the
+manifest check. On a reviewed checkout, build an unsigned test installer:
+
+```powershell
+.\scripts\build-engine-installer.ps1
+```
+
+The script resolves hash-pinned dependencies, downloads the GLiNER weights,
+exports the ONNX graph and stages the engine. It then runs the release engine
+path on the staged folder (`staged_release_engine`, which also re-verifies
+the folder after analysis) and builds the installer with the manifest digest
+embedded. It publishes nothing.
+
+The `Expérience · Windows installer with local engine` workflow does the same
+on a Windows runner, installs the result silently, runs the engine from the
+installed folder and reports installer size, installed size, install time,
+verification time and first and warm analysis times. It uploads only the
+manifest and the resolved requirements, never the installer, runtime or
+weights.
+
 ## Outstanding
 
-Bundling the engine in the installer, checking that the worker writes nothing
-inside the engine folder (that would fail the next start), strict duplicate
-JSON keys, cancellation, app-exit cleanup of the static worker, trusted
-runtime signing and OS-level network isolation.
+Authenticode signing of the test installer, a clean-machine install,
+dependency licenses, strict duplicate JSON keys, cancellation, app-exit
+cleanup of the static worker and OS-level network isolation.
