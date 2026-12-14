@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import csv
 from io import BytesIO, StringIO
 import math
+import os
 from pathlib import Path
 import subprocess
 
@@ -47,6 +48,8 @@ class PaddleLocal:
             if not all((path / name).is_file() for name in
                        ("inference.json", "inference.pdiparams", "inference.yml")):
                 raise ValueError("Missing provisioned OCR assets.")
+        if os.environ.get("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK") != "1":
+            raise RuntimeError("Disable remote model source checks before import.")
         from paddleocr import PaddleOCR
 
         self.pipeline = PaddleOCR(
@@ -55,7 +58,7 @@ class PaddleLocal:
             text_detection_model_dir=str(detection.resolve()),
             text_recognition_model_dir=str(recognition.resolve()),
             use_doc_orientation_classify=False, use_doc_unwarping=False,
-            use_textline_orientation=False, device="cpu",
+            use_textline_orientation=False, device="cpu", enable_mkldnn=False, cpu_threads=2,
         )
 
     def recognize(self, image):
