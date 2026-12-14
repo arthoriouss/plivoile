@@ -79,8 +79,8 @@ export function NlpReviewPilot({ onClose }: { onClose: () => void }) {
               </label>
             ))}
             <small>
-              Les chevauchements restent visibles. La sélection ne valide pas
-              un export.
+              Les chevauchements restent visibles. La sélection ne valide pas un
+              export.
             </small>
           </section>
         )}
