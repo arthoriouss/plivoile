@@ -1,10 +1,10 @@
-name: GLiNER FP32 cross-platform validation
+name: "Expérience · GLiNER FP32 cross-platform validation"
 on:
   pull_request:
     paths:
       - "engine/src/plivoile_engine/onnx_fp32_validation.py"
       - "engine/tests/test_onnx_fp32_validation.py"
-      - ".github/workflows/onnx-fp32.yml"
+      - ".github/workflows/experiment-onnx-fp32.yml"
   workflow_dispatch:
 permissions:
   contents: read

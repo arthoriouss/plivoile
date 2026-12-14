@@ -1,9 +1,9 @@
-name: Local NLP experiment
+name: "Expérience · Local NLP experiment"
 on:
   pull_request:
     paths:
       - "engine/**"
-      - ".github/workflows/nlp-experiment.yml"
+      - ".github/workflows/experiment-nlp.yml"
   workflow_dispatch:
 permissions:
   contents: read

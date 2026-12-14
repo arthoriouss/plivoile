@@ -1,11 +1,11 @@
-name: Synthetic OCR baseline
+name: "Expérience · Synthetic OCR baseline"
 on:
   pull_request:
     paths:
       - "engine/src/plivoile_engine/ocr_*.py"
       - "engine/tests/test_ocr_pilot.py"
       - "engine/experiments/requirements-ocr.in"
-      - ".github/workflows/ocr-pilot.yml"
+      - ".github/workflows/experiment-ocr-pilot.yml"
   workflow_dispatch:
 permissions:
   contents: read

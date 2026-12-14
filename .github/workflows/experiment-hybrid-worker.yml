@@ -1,4 +1,4 @@
-name: Persistent hybrid worker experiment
+name: "Expérience · Persistent hybrid worker experiment"
 on:
   pull_request:
     paths:
@@ -6,7 +6,7 @@ on:
       - "engine/hybrid_worker_entry.py"
       - "engine/tests/test_hybrid_worker.py"
       - "engine/experiments/hybrid_worker_integration.py"
-      - ".github/workflows/hybrid-worker.yml"
+      - ".github/workflows/experiment-hybrid-worker.yml"
   workflow_dispatch:
 permissions:
   contents: read
