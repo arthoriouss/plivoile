@@ -25,3 +25,5 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+engine/experiments/requirements-resolved.txt
+engine/experiments/ppb-*.json
