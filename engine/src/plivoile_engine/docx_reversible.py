@@ -8,6 +8,7 @@ from zipfile import ZipFile
 
 from .docx_extract import extract_docx, W, PART
 from .contracts import analysis_response
+from .ooxml_xml import serialize_part
 
 TOKEN = re.compile(r"PVL_[A-Z0-9]{8,32}")
 
@@ -111,7 +112,7 @@ def pseudonymize_runs(data: bytes, edits: tuple[TextEdit, ...]):
                             raise ValueError("Revision content is unsupported.")
                         ancestor = parents.get(ancestor)
                     replace_runs(node, [e for e in selected if e.paragraph == index])
-                raw = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+                raw = serialize_part(root, raw)
             target.writestr(info, raw)
     copy = output.getvalue()
     extract_docx(copy)

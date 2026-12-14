@@ -3,7 +3,10 @@ on:
   pull_request:
     paths:
       - "engine/src/plivoile_engine/xlsx_edited_restore.py"
+      - "engine/src/plivoile_engine/ooxml_xml.py"
+      - "engine/src/plivoile_engine/xlsx_shared.py"
       - "engine/experiments/xlsx_edited_integration.py"
+      - "engine/experiments/requirements-xlsx-edited.in"
       - ".github/workflows/experiment-xlsx-edited.yml"
   workflow_dispatch:
 permissions:
@@ -31,12 +34,12 @@ jobs:
       - run: uv venv
       - run: >-
           uv pip compile --generate-hashes --only-binary :all:
-          experiments/requirements-word-workspace.in -o experiments/requirements-xlsx-workspace-resolved.txt
+          experiments/requirements-xlsx-edited.in -o experiments/requirements-xlsx-edited-resolved.txt
       - run: >-
           uv pip sync --require-hashes --only-binary :all:
-          experiments/requirements-xlsx-workspace-resolved.txt
+          experiments/requirements-xlsx-edited-resolved.txt
       - run: uv run --no-sync --offline python -m unittest discover -s experiments -p xlsx_edited_integration.py -v
       - uses: actions/upload-artifact@v4
         with:
           name: xlsx-edited-dependencies-${{ matrix.os }}
-          path: engine/experiments/requirements-xlsx-workspace-resolved.txt
+          path: engine/experiments/requirements-xlsx-edited-resolved.txt

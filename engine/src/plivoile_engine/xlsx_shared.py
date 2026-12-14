@@ -7,6 +7,7 @@ from zipfile import ZipFile
 
 from .xlsx_extract import extract_xlsx, NS
 from .xlsx_reversible import RestoreSnapshot, TOKEN, digest
+from .ooxml_xml import serialize_part
 
 SHARED = "xl/sharedStrings.xml"
 WORKSHEET = re.compile(r"xl/worksheets/[^/]+\.xml")
@@ -90,8 +91,9 @@ def pseudonymize_shared_strings(data: bytes, edits: tuple[SharedEdit, ...]):
                 raise ValueError("Shared reference plan is incomplete or stale.")
             replace_rich_string(items[edit.index], edit.expected, edit.replacement)
         for info in source.infolist():
-            raw = (ET.tostring(root, encoding="utf-8", xml_declaration=True)
-                   if info.filename == SHARED else source.read(info.filename))
+            raw = source.read(info.filename)
+            if info.filename == SHARED:
+                raw = serialize_part(root, raw)
             target.writestr(info, raw)
     copy = output.getvalue()
     extract_xlsx(copy)
