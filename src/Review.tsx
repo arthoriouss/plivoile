@@ -117,28 +117,41 @@ export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
   const secretField = useRef<HTMLInputElement>(null);
   useEffect(() => root.current?.focus(), []);
   const names = useMemo(() => labels(mission), [mission]);
-  const active = entries.filter((e) => !ignored.includes(e.token));
-  const visible = entries.filter((e) => ignored.includes(e.token));
-  const hints = back
-    ? []
-    : suggest(source.text, entries).filter((s) => !dismissed.includes(s));
-
-  let spans: Span[] = [];
-  let problem = "";
-  try {
-    spans = back ? restore(source.text, entries) : locate(source.text, active);
-    if (!spans.length) problem = "Sélectionnez au moins une valeur à protéger.";
-  } catch (e) {
-    problem = (e as Error).message;
-  }
-  const hits = back
-    ? spans.map((s) => ({ ...s, kind: "prot" as const }))
-    : marks(
-        source.text,
-        spans,
-        [...visible.map((e) => e.value), ...dismissed],
-        hints,
+  // Recompute the document only when what is protected changes, never on
+  // each keystroke in the passphrase or manual field (100k-char documents).
+  const { active, visible, hints, spans, problem, hits, counts } =
+    useMemo(() => {
+      const text = source.text;
+      const active = entries.filter((e) => !ignored.includes(e.token));
+      const visible = entries.filter((e) => ignored.includes(e.token));
+      const hints = back
+        ? []
+        : suggest(text, entries).filter((s) => !dismissed.includes(s));
+      let spans: Span[] = [];
+      let problem = "";
+      try {
+        spans = back ? restore(text, entries) : locate(text, active);
+        if (!spans.length)
+          problem = "Sélectionnez au moins une valeur à protéger.";
+      } catch (e) {
+        problem = (e as Error).message;
+      }
+      const hits = back
+        ? spans.map((s) => ({ ...s, kind: "prot" as const }))
+        : marks(
+            text,
+            spans,
+            [...visible.map((e) => e.value), ...dismissed],
+            hints,
+          );
+      const counts = new Map(
+        [...entries.map((e) => e.value), ...hints.slice(0, 1)].map((v) => [
+          v,
+          find(text, v).length,
+        ]),
       );
+      return { active, visible, hints, spans, problem, hits, counts };
+    }, [source.text, entries, ignored, dismissed, back]);
   const label = (e: Entry) => names.get(e.token) ?? kindName(e.kind);
 
   function protect(value: string) {
@@ -306,6 +319,9 @@ export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
 
   return (
     <div className="review" ref={root} tabIndex={-1} onKeyDown={keys}>
+      <h1 className="sr-only">
+        {(back ? "Restitution" : "Vérification") + " · " + job.name}
+      </h1>
       <div className="work">
         <div className="toolbar">
           <button className="secondary" onClick={onExit}>
@@ -395,8 +411,8 @@ export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
               <strong>« {hints[0]} » est peut-être sensible</strong>
               <p>
                 Nom propre que les règles n’ont pas reconnu (
-                {count(find(source.text, hints[0]).length, "occurrence")}).
-                Client, projet ou personne ?
+                {count(counts.get(hints[0]) ?? 0, "occurrence")}). Client,
+                projet ou personne ?
               </p>
               <div className="actions">
                 <button
@@ -459,9 +475,7 @@ export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
                         ) : (
                           <span className="clear">En clair</span>
                         )}
-                        <span className="times">
-                          ×{find(source.text, e.value).length}
-                        </span>
+                        <span className="times">×{counts.get(e.value)}</span>
                       </label>
                     );
                   })}

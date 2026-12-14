@@ -142,6 +142,24 @@ function App() {
   const current = back ? (job ? 2 : known.length ? 1 : 0) : job ? 1 : 0;
   const menu = useRef<HTMLDetailsElement>(null);
   const closeMenu = () => menu.current?.removeAttribute("open");
+  useEffect(() => {
+    // The "…" menu closes on Escape and on any click outside it.
+    const close = (e: Event) => {
+      const m = menu.current;
+      if (!m?.open) return;
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== "Escape") return;
+        m.open = false;
+        m.querySelector("summary")?.focus();
+      } else if (!m.contains(e.target as Node)) m.open = false;
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, []);
   const vaultButton = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const opened = useRef(false);
@@ -460,6 +478,22 @@ function App() {
           className="overlay"
           onKeyDown={(e) => {
             if (e.key === "Escape" && !pending) closeVault();
+            if (e.key !== "Tab" || !dialog.current) return;
+            // Keep focus inside the modal dialog.
+            const items = [
+              ...dialog.current.querySelectorAll<HTMLElement>(
+                "button:not(:disabled), input:not(:disabled)",
+              ),
+            ];
+            const first = items[0];
+            const last = items.at(-1);
+            if (e.shiftKey && document.activeElement === first) {
+              e.preventDefault();
+              last?.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+              e.preventDefault();
+              first?.focus();
+            }
           }}
         >
           <div

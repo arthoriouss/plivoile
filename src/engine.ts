@@ -131,16 +131,29 @@ const ordinary = new Set(
 // or client name. Advisory only: the user confirms or dismisses each one.
 export function suggest(text: string, entries: Entry[]) {
   const found = new Set<string>();
+  const covered: [number, number][] = [];
+  for (const e of entries)
+    for (
+      let i = text.indexOf(e.value);
+      i !== -1;
+      i = text.indexOf(e.value, i + 1)
+    )
+      covered.push([i, i + e.value.length]);
   const re =
     /(?<![\p{L}\d'’-])[A-ZÀ-ÖØ-Þ][\p{Ll}'’-]{2,}(?: [A-ZÀ-ÖØ-Þ][\p{Ll}'’-]{2,})*/gu;
   for (const m of text.matchAll(re)) {
-    const before = text.slice(0, m.index).trimEnd();
-    if (!before || /[\n.!?:;—–•(«"]$/.test(before)) continue;
-    const words = m[0].split(" ").filter((w) => !ordinary.has(w));
+    const before = text.slice(0, m.index);
+    let words = m[0].split(" ");
+    // A sentence's first word is capitalised anyway: judge only the next ones.
+    if (/(^|[\n.!?:;—–•(«"])\s*$/.test(before)) words = words.slice(1);
+    words = words.filter((w) => !ordinary.has(w));
     if (!words.length) continue;
     const value = words.join(" ");
-    if (!m[0].includes(value)) continue;
-    if (entries.some((e) => e.value.includes(value))) continue;
+    const at = m[0].indexOf(value);
+    if (at === -1) continue;
+    const start = m.index + at;
+    const end = start + value.length;
+    if (covered.some(([a, b]) => start < b && end > a)) continue;
     found.add(value);
     if (found.size >= 20) break;
   }

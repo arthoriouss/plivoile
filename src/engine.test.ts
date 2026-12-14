@@ -99,6 +99,11 @@ describe("Aide à la vérification", () => {
       "Note — Exercice 2026\nLa société Orme SAS est représentée par M. Jean Martin. Le contrat Horizon est renouvelé.";
     expect(suggest(text, detect(text))).toEqual(["Horizon"]);
   });
+  it("signale un nom partiel resté en clair et ignore les débuts de paragraphe", () => {
+    const text =
+      "Entité auditée : Brume SAS.\n\nNotre interlocuteur est M. Hugo Renard.\n\nMonsieur Renard confirme la cession.";
+    expect(suggest(text, detect(text))).toEqual(["Renard"]);
+  });
   it("ne suggère rien de déjà protégé ni de banal", () => {
     const h = makeEntry("Horizon");
     expect(suggest("Le contrat Horizon. Selon Paris, rien.", [h])).toEqual([]);
