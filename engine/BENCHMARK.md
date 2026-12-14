@@ -5,7 +5,7 @@
 This offline benchmark contains 48 independently specified synthetic text
 cases, split into 24 development and 24 public holdout cases. Both splits
 contain easy, medium and hard cases across contact, legal, audit, accounting,
-banking, payroll, OCR-like text and negative controls. Ten annotation categories
+banking, payroll, OCR-like text and negative controls. Eleven annotation categories
 cover people, organizations, addresses, contact details, legal and banking
 identifiers, document references and employee IDs.
 

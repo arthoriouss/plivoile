@@ -25,7 +25,10 @@ class BenchmarkTests(unittest.TestCase):
             self.assertEqual(len(selected), 24)
             self.assertEqual(sum(not c.expected for c in selected), 3)
             self.assertEqual({c.difficulty for c in selected}, {"easy", "medium", "hard"})
-            self.assertEqual(len({kind for c in selected for _, _, kind in c.expected}), 10)
+            self.assertEqual(
+                {kind for c in selected for _, _, kind in c.expected},
+                {"PER", "ORG", "ADR", "EMAIL", "TEL", "IBAN", "TVA", "SIREN", "SIRET", "REF", "EMP"},
+            )
             for c in selected:
                 self.assertTrue(all(c.text[start:end] for start, end, _ in c.expected))
 
