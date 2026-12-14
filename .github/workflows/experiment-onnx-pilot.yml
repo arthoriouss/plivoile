@@ -1,11 +1,11 @@
-name: GLiNER ONNX quantization pilot
+name: "Expérience · GLiNER ONNX quantization pilot"
 on:
   pull_request:
     paths:
       - "engine/src/plivoile_engine/onnx_gliner.py"
       - "engine/tests/test_onnx_gliner.py"
       - "engine/experiments/requirements-onnx.in"
-      - ".github/workflows/onnx-pilot.yml"
+      - ".github/workflows/experiment-onnx-pilot.yml"
   workflow_dispatch:
 permissions:
   contents: read

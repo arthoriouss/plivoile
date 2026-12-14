@@ -1,18 +1,17 @@
-name: Real local PaddleOCR experiment
+name: "Expérience · Extended local OCR benchmark"
 on:
   pull_request:
     paths:
-      - "engine/src/plivoile_engine/ocr_*.py"
-      - "engine/experiments/*paddle*.py"
-      - "engine/experiments/requirements-paddle-ocr.in"
-      - ".github/workflows/paddle-ocr.yml"
+      - "engine/src/plivoile_engine/ocr_extended.py"
+      - "engine/tests/test_ocr_extended.py"
+      - ".github/workflows/experiment-ocr-extended.yml"
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  ocr:
+  benchmark:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: engine
@@ -28,28 +27,29 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core libgl1 libglib2.0-0
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-fra fonts-dejavu-core libgl1 libglib2.0-0
       - run: python -m pip install uv==0.10.0
       - run: uv venv
       - run: >-
           uv pip compile --generate-hashes --only-binary :all:
-          experiments/requirements-paddle-ocr.in -o experiments/requirements-paddle-resolved.txt
+          experiments/requirements-paddle-ocr.in -o experiments/requirements-pob-extended-resolved.txt
       - run: >-
           uv pip sync --require-hashes --only-binary :all:
-          experiments/requirements-paddle-resolved.txt
+          experiments/requirements-pob-extended-resolved.txt
       - run: uv run --no-sync --offline python experiments/prepare_paddle.py --directory "$RUNNER_TEMP/paddle-models"
-      - name: Evaluate both OCR tiers
+      - name: Evaluate synthetic layouts on CPU
         env:
           PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: "1"
           HF_HUB_OFFLINE: "1"
         run: |
+          uv run --no-sync --offline python -m plivoile_engine.ocr_extended --tesseract /usr/bin/tesseract --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
           for tier in small medium; do
-            uv run --no-sync --offline python experiments/paddle_integration.py --directory "$RUNNER_TEMP/paddle-models" --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf --tier "$tier"
+            uv run --no-sync --offline python -m plivoile_engine.ocr_extended --model-directory "$RUNNER_TEMP/paddle-models" --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf --tier "$tier"
           done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: paddle-provenance
+          name: pob-extended-provenance
           path: |
-            engine/experiments/requirements-paddle-resolved.txt
+            engine/experiments/requirements-pob-extended-resolved.txt
             ${{ runner.temp }}/paddle-models/manifest.json

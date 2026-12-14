@@ -1,9 +1,9 @@
-name: Local GLiNER experiment
+name: "Expérience · Local GLiNER experiment"
 on:
   pull_request:
     paths:
       - "engine/**"
-      - ".github/workflows/gliner-experiment.yml"
+      - ".github/workflows/experiment-gliner.yml"
   workflow_dispatch:
 permissions:
   contents: read

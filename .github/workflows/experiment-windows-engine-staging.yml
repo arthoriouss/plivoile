@@ -1,11 +1,11 @@
-name: Windows engine staging pilot
+name: "Expérience · Windows engine staging pilot"
 on:
   pull_request:
     paths:
       - "engine/src/plivoile_engine/staging_manifest.py"
       - "engine/tests/test_staging_manifest.py"
       - "engine/experiments/stage*.py"
-      - ".github/workflows/windows-engine-staging.yml"
+      - ".github/workflows/experiment-windows-engine-staging.yml"
   workflow_dispatch:
 permissions:
   contents: read

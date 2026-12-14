@@ -1,11 +1,11 @@
-name: Native PDF extraction
+name: "Expérience · Native PDF extraction"
 on:
   pull_request:
     paths:
       - "engine/src/plivoile_engine/pdf_extract.py"
       - "engine/experiments/pdf_integration.py"
       - "engine/experiments/requirements-pdf.in"
-      - ".github/workflows/pdf-extraction.yml"
+      - ".github/workflows/experiment-pdf-extraction.yml"
   workflow_dispatch:
 permissions:
   contents: read

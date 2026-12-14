@@ -1,11 +1,11 @@
-name: PDF spatial and residual diagnostics
+name: "Expérience · Encrypted Word workspace integration"
 on:
   pull_request:
     paths:
-      - "engine/src/plivoile_engine/pdf_spatial.py"
-      - "engine/experiments/pdf_spatial_integration.py"
-      - "engine/experiments/requirements-pdf-spatial.in"
-      - ".github/workflows/pdf-spatial.yml"
+      - "engine/src/plivoile_engine/word_workspace.py"
+      - "engine/experiments/word_workspace_integration.py"
+      - "engine/experiments/requirements-word-workspace.in"
+      - ".github/workflows/experiment-word-workspace.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,12 +32,12 @@ jobs:
       - run: uv venv
       - run: >-
           uv pip compile --generate-hashes --only-binary :all:
-          experiments/requirements-pdf-spatial.in -o experiments/requirements-pdf-spatial-resolved.txt
+          experiments/requirements-word-workspace.in -o experiments/requirements-word-workspace-resolved.txt
       - run: >-
           uv pip sync --require-hashes --only-binary :all:
-          experiments/requirements-pdf-spatial-resolved.txt
-      - run: uv run --no-sync --offline python -m unittest discover -s experiments -p pdf_spatial_integration.py -v
+          experiments/requirements-word-workspace-resolved.txt
+      - run: uv run --no-sync --offline python -m unittest discover -s experiments -p word_workspace_integration.py -v
       - uses: actions/upload-artifact@v4
         with:
-          name: pdf-spatial-dependencies-${{ matrix.os }}
-          path: engine/experiments/requirements-pdf-spatial-resolved.txt
+          name: word-workspace-dependencies-${{ matrix.os }}
+          path: engine/experiments/requirements-word-workspace-resolved.txt

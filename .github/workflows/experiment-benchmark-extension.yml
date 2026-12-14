@@ -1,10 +1,10 @@
-name: PPB extension baseline
+name: "Expérience · PPB extension baseline"
 on:
   pull_request:
     paths:
       - "engine/src/plivoile_engine/benchmark_extended.py"
       - "engine/tests/test_benchmark_extended.py"
-      - ".github/workflows/benchmark-extension.yml"
+      - ".github/workflows/experiment-benchmark-extension.yml"
   workflow_dispatch:
 permissions:
   contents: read

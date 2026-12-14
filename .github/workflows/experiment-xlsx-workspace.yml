@@ -1,12 +1,11 @@
-name: PDF raster copy pilot
+name: "Expérience · Encrypted Excel workspace integration"
 on:
   pull_request:
     paths:
-      - "engine/src/plivoile_engine/pdf_raster_redaction.py"
-      - "engine/tests/test_pdf_mask_geometry.py"
-      - "engine/experiments/pdf_raster_integration.py"
-      - "engine/experiments/requirements-pdf-raster.in"
-      - ".github/workflows/pdf-raster.yml"
+      - "engine/src/plivoile_engine/xlsx_workspace.py"
+      - "engine/experiments/xlsx_workspace_integration.py"
+      - "engine/experiments/requirements-word-workspace.in"
+      - ".github/workflows/experiment-xlsx-workspace.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,12 +32,12 @@ jobs:
       - run: uv venv
       - run: >-
           uv pip compile --generate-hashes --only-binary :all:
-          experiments/requirements-pdf-raster.in -o experiments/requirements-pdf-raster-resolved.txt
+          experiments/requirements-word-workspace.in -o experiments/requirements-xlsx-workspace-resolved.txt
       - run: >-
           uv pip sync --require-hashes --only-binary :all:
-          experiments/requirements-pdf-raster-resolved.txt
-      - run: uv run --no-sync --offline python -m unittest discover -s experiments -p pdf_raster_integration.py -v
+          experiments/requirements-xlsx-workspace-resolved.txt
+      - run: uv run --no-sync --offline python -m unittest discover -s experiments -p xlsx_workspace_integration.py -v
       - uses: actions/upload-artifact@v4
         with:
-          name: pdf-raster-dependencies-${{ matrix.os }}
-          path: engine/experiments/requirements-pdf-raster-resolved.txt
+          name: xlsx-workspace-dependencies-${{ matrix.os }}
+          path: engine/experiments/requirements-xlsx-workspace-resolved.txt

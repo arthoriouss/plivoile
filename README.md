@@ -57,8 +57,34 @@ La commande `npm run dev` permet d’inspecter l’interface dans un navigateur 
 
 Les tests Playwright couvrent la surface web du pilote. Le dialogue Windows, WebView2, le rendu Office et la migration d’une version à l’autre demandent des essais Windows distincts.
 
+## Organisation du dépôt
+
+Le dépôt réunit le pilote livré et un laboratoire. Seul le premier entre dans l’installation Windows.
+
+| Dossier     | Rôle                                                                                                        | Livré |
+| ----------- | ----------------------------------------------------------------------------------------------------------- | ----- |
+| `src`       | Interface React et moteur TypeScript : détection, transformation, DOCX, coffre                              | Oui   |
+| `src-tauri` | Export natif sans écrasement et mise à jour signée                                                          | Oui   |
+| `tests`     | Parcours Playwright sur la surface web, données générées en mémoire                                         | Non   |
+| `docs`      | [Mises à jour et signature](docs/releases.md), décisions d’architecture dans `docs/adr`                     | Non   |
+| `scripts`   | Outils locaux de préparation, sans publication automatique                                                  | Non   |
+| `engine`    | Laboratoire Python : bancs d’essai, Word, Excel, PDF, OCR et modèles locaux. [Index](engine/docs/README.md) | Non   |
+
+Les composants du laboratoire ne sont pas embarqués. Les ponts de débogage vers le moteur Python sont compilés uniquement hors mode release. Une expérience ne rejoint le pilote qu’avec ses tests de contenu résiduel, d’intégrité et d’aller-retour.
+
+## Intégration continue
+
+| Workflow                        | Déclenchement                                 | Rôle                                                              |
+| ------------------------------- | --------------------------------------------- | ----------------------------------------------------------------- |
+| `ci.yml` · Qualité              | PRs et branche `main`                         | Interface (lint, tests, build, Playwright) et build Windows       |
+| `engine-ci.yml` · Python engine | PRs et branche `main`                         | Tests du moteur Python sous Linux et Windows                      |
+| `experiment-*.yml`              | PRs qui touchent leurs fichiers, ou à la main | Expériences du laboratoire, rapports en artefacts le plus souvent |
+| `release-check.yml`             | À la main                                     | Recette du canal public sur un runner sans secrets                |
+
+Aucun workflow ne détient la clé de signature ni ne publie de mise à jour. La signature se fait hors CI, selon [docs/releases.md](docs/releases.md).
+
 ## Architecture et contributions
 
-Le moteur de cette première version est écrit en TypeScript. Les règles et les manipulations DOCX s’exécutent dans la WebView. Tauri et Rust portent l’export natif et la mise à jour. Pas d’environnement Python à installer. Les conventions sont dans [AGENTS.md](AGENTS.md). Les dépôts Noirdoc et Open201miles ont servi à l’étude préalable. Aucun de leurs modules n’est embarqué dans ce pilote.
+Le moteur du pilote est écrit en TypeScript. Les règles et les manipulations DOCX s’exécutent dans la WebView. Tauri et Rust portent l’export natif et la mise à jour. Pas d’environnement Python à installer. Les conventions sont dans [AGENTS.md](AGENTS.md). Les dépôts Noirdoc et Open201miles ont servi à l’étude préalable. Aucun de leurs modules n’est embarqué dans ce pilote.
 
 Les forks doivent remplacer l’identifiant d’application, la clé publique, le canal de mise à jour et les liens de distribution. Ne publiez jamais de documents métier dans les tickets.

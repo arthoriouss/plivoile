@@ -1,11 +1,11 @@
-name: PDF OCR review pipeline
+name: "Expérience · PDF OCR review pipeline"
 on:
   pull_request:
     paths:
       - "engine/src/plivoile_engine/pdf_ocr_pipeline.py"
       - "engine/tests/test_pdf_ocr_pipeline.py"
       - "engine/experiments/pdf_ocr_pipeline_integration.py"
-      - ".github/workflows/pdf-ocr-pipeline.yml"
+      - ".github/workflows/experiment-pdf-ocr-pipeline.yml"
   workflow_dispatch:
 permissions:
   contents: read

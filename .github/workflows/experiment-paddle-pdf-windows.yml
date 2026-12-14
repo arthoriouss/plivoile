@@ -1,10 +1,10 @@
-name: Windows PaddleOCR PDF pipeline
+name: "Expérience · Windows PaddleOCR PDF pipeline"
 on:
   pull_request:
     paths:
       - "engine/experiments/paddle_pdf_integration.py"
       - "engine/experiments/requirements-paddle-pdf.in"
-      - ".github/workflows/paddle-pdf-windows.yml"
+      - ".github/workflows/experiment-paddle-pdf-windows.yml"
   workflow_dispatch:
 permissions:
   contents: read
