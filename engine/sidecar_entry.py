@@ -1,0 +1,11 @@
+"""Development entry point, invoked with Python -I and no document arguments."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+
+from plivoile_engine.sidecar import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())
