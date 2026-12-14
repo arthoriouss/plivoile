@@ -25,7 +25,7 @@ export function NlpReviewPilot({ onClose }: { onClose: () => void }) {
     try {
       const file = new File([word([[{ text: sample }]])], "exemple.docx");
       const document = await readSource(file);
-      const result = await invoke<unknown>("analyze_local_pilot", {
+      const result = await invoke<unknown>("analyze_local", {
         text: document.text,
       });
       setSource(document.text);
