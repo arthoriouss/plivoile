@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { detect, type Entry } from "./engine";
+import { analyzeHybrid, hybridEnabled, mergeCandidates } from "./hybrid";
 import { plain, readSource, type Source } from "./documents";
 import { seal, unlock } from "./vault";
 import { save } from "./storage";
@@ -46,6 +47,12 @@ function App() {
   const [pending, setPending] = useState(false);
   const [drag, setDrag] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+  // Latest values for the hybrid analysis that resolves after a render.
+  const run = useRef(0);
+  const latest = useRef({ job, known });
+  useEffect(() => {
+    latest.current = { job, known };
+  });
   function nav(mode: boolean) {
     if (
       job &&
@@ -67,8 +74,35 @@ function App() {
     if (next.length > 500)
       throw Error("Limite de 500 valeurs par mission atteinte.");
     setKnown(next);
-    setJob({ source, name, entries, back });
+    const deep = !back && hybridEnabled();
+    const id = ++run.current;
+    setJob({
+      source,
+      name,
+      entries,
+      back,
+      analysis: deep ? "pending" : "rules",
+    });
     setDraft("");
+    if (deep) void deepen(id, source.text);
+  }
+  // Rules show at once; the local hybrid engine adds its candidates later.
+  // A failure leaves the rules in place and says so: never a silent fallback.
+  async function deepen(id: number, text: string) {
+    const candidates = await analyzeHybrid(text).catch(() => null);
+    const { job, known } = latest.current;
+    if (run.current !== id || !job || job.source.text !== text) return;
+    if (!candidates) return setJob({ ...job, analysis: "partial" });
+    const merged = mergeCandidates(
+      text,
+      job.entries,
+      candidates,
+      known,
+      job.entries.length + 500 - known.length,
+    );
+    const added = merged.entries.filter((e) => !known.includes(e));
+    setKnown([...known, ...added]);
+    setJob({ ...job, ...merged, analysis: "complete" });
   }
   async function attempt(action: () => void | Promise<void>) {
     if (pending) return;

@@ -28,12 +28,18 @@ import {
 import { rewrite, word, type Source } from "./documents";
 import { save } from "./storage";
 import { seal } from "./vault";
+import type { Analysis } from "./hybrid";
 
 export type Job = {
   source: Source;
   name: string;
   back: boolean;
   entries: Entry[];
+  analysis: Analysis;
+  // Engine candidates offered for confirmation, such as places.
+  hints?: string[];
+  // Engine candidates that crossed another protected value.
+  dropped?: number;
 };
 type Props = {
   job: Job;
@@ -104,7 +110,7 @@ function Sheet({
 }
 
 export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
-  const { source, entries, back } = job;
+  const { source, entries, back, analysis } = job;
   const [view, setView] = useState<View>("split");
   const [ignored, setIgnored] = useState<string[]>([]);
   const [dismissed, setDismissed] = useState<string[]>([]);
@@ -112,6 +118,7 @@ export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
   const [picked, setPicked] = useState("");
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
+  const [partialOk, setPartialOk] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const secretField = useRef<HTMLInputElement>(null);
@@ -124,9 +131,12 @@ export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
       const text = source.text;
       const active = entries.filter((e) => !ignored.includes(e.token));
       const visible = entries.filter((e) => ignored.includes(e.token));
+      const values = new Set(entries.map((e) => e.value));
       const hints = back
         ? []
-        : suggest(text, entries).filter((s) => !dismissed.includes(s));
+        : [
+            ...new Set([...(job.hints ?? []), ...suggest(text, entries)]),
+          ].filter((s) => !dismissed.includes(s) && !values.has(s));
       let spans: Span[] = [];
       let problem = "";
       try {
@@ -151,10 +161,10 @@ export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
         ]),
       );
       return { active, visible, hints, spans, problem, hits, counts };
-    }, [source.text, entries, ignored, dismissed, back]);
+    }, [source.text, entries, ignored, dismissed, back, job.hints]);
   const label = (e: Entry) => names.get(e.token) ?? kindName(e.kind);
 
-  function protect(value: string) {
+  function protect(value: string, kind?: string) {
     value = value.trim();
     if (!value || !source.text.includes(value) || value.includes("\n"))
       return onMessage(
@@ -162,7 +172,7 @@ export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
       );
     if (entries.some((e) => e.value === value))
       return onMessage("Cette valeur figure déjà dans la liste.");
-    onAdd(makeEntry(value));
+    onAdd(makeEntry(value, kind));
     setPicked("");
     window.getSelection()?.removeAllRanges();
   }
@@ -172,6 +182,11 @@ export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
   }
 
   const reasons = [
+    analysis === "pending" &&
+      "Analyse approfondie en cours : patientez avant d’exporter.",
+    analysis === "partial" &&
+      !partialOk &&
+      "Analyse partielle : confirmez votre relecture complète du document.",
     hints.length === 1 &&
       "Protégez ou laissez visible la suggestion « " + hints[0] + " ».",
     hints.length > 1 &&
@@ -183,7 +198,9 @@ export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
   const blocked = !!problem || reasons.length > 0;
 
   function showBlocker() {
-    if (hints.length)
+    if (analysis === "partial" && !partialOk)
+      root.current?.querySelector<HTMLElement>("#partial-ok")?.focus();
+    else if (hints.length)
       list.current?.querySelector<HTMLElement>(".suggestion button")?.focus();
     else if (!back && secret.length < 12) secretField.current?.focus();
   }
@@ -404,21 +421,43 @@ export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
               </>
             )}
           </div>
+          {!back && analysis !== "rules" && (
+            <p className={"analysis " + analysis} role="status">
+              {analysis === "pending"
+                ? "Analyse approfondie en cours…"
+                : analysis === "complete"
+                  ? "Analyse approfondie terminée"
+                  : "Analyse partielle : moteur local indisponible, règles seules"}
+            </p>
+          )}
         </header>
         <div className="scroll" ref={list}>
           {!!hints.length && (
             <div className="suggestion">
               <strong>« {hints[0]} » est peut-être sensible</strong>
-              <p>
-                Nom propre que les règles n’ont pas reconnu (
-                {count(counts.get(hints[0]) ?? 0, "occurrence")}). Client,
-                projet ou personne ?
-              </p>
+              {job.hints?.includes(hints[0]) ? (
+                <p>
+                  Lieu repéré par l’analyse approfondie (
+                  {count(counts.get(hints[0]) ?? 0, "occurrence")}). Adresse
+                  d’un client ou simple mention de ville ?
+                </p>
+              ) : (
+                <p>
+                  Nom propre que les règles n’ont pas reconnu (
+                  {count(counts.get(hints[0]) ?? 0, "occurrence")}). Client,
+                  projet ou personne ?
+                </p>
+              )}
               <div className="actions">
                 <button
                   className="primary"
                   aria-label={"Protéger « " + hints[0] + " »"}
-                  onClick={() => protect(hints[0])}
+                  onClick={() =>
+                    protect(
+                      hints[0],
+                      job.hints?.includes(hints[0]) ? "LOC" : undefined,
+                    )
+                  }
                 >
                   Protéger
                 </button>
@@ -529,6 +568,27 @@ export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
                 secrète, la restitution est impossible.
               </small>
             </>
+          )}
+          {!back && !!job.dropped && (
+            <small>
+              <Info />
+              {job.dropped > 1
+                ? job.dropped + " détections du moteur chevauchaient"
+                : "Une détection du moteur chevauchait"}{" "}
+              une valeur déjà protégée et n’a pas été reprise : relisez ces
+              passages.
+            </small>
+          )}
+          {!back && analysis === "partial" && (
+            <label className="check">
+              <input
+                id="partial-ok"
+                type="checkbox"
+                checked={partialOk}
+                onChange={(e) => setPartialOk(e.target.checked)}
+              />
+              J’ai relu tout le document : seules les règles ont pu l’analyser.
+            </label>
           )}
           {!!reasons.length && !problem && (
             <ul className="blockers" id="export-blockers">
