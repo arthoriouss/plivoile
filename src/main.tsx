@@ -1,17 +1,19 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  FileUp,
-  FileText,
-  Shield,
-  Undo2,
-  LockKeyhole,
   ArrowRight,
-  Monitor,
-  Sun,
-  Moon,
+  Check,
+  FileText,
+  FileUp,
   FolderLock,
+  FolderOpen,
   KeyRound,
+  LockKeyhole,
+  Moon,
+  MoreHorizontal,
+  ScanSearch,
+  Shield,
+  Sun,
   X,
 } from "lucide-react";
 import { detect, type Entry } from "./engine";
@@ -25,7 +27,7 @@ import { NlpReviewPilot } from "./NlpReviewPilot";
 import { PdfReviewPilot } from "./PdfReviewPilot";
 import "./app.css";
 const sample =
-  "Note de synthèse — Exercice 2026\n\nLa société Orme SAS est représentée par M. Jean Martin. Le contrat Horizon a été renouvelé le 6 mai.\n\nLe chiffre d’affaires atteint 2 500 000 €.\n\nContact : jean.martin@example.org";
+  "Note de synthèse — Exercice 2026\n\nLa société Orme SAS est représentée par M. Jean Martin. Le contrat Horizon a été renouvelé le 6 mai.\n\nLe chiffre d’affaires atteint 2\u00a0500\u00a0000\u00a0€.\n\nContact : jean.martin@example.org";
 function App() {
   const [dark, setDark] = useState(
     () => localStorage.getItem("theme") === "dark",
@@ -134,37 +136,108 @@ function App() {
     }
     closeVault();
   }
+  const steps = back
+    ? ["Coffre", "Livrable", "Vérifier"]
+    : ["Importer", "Vérifier", "Exporter"];
+  const current = back ? (job ? 2 : known.length ? 1 : 0) : job ? 1 : 0;
+  const menu = useRef<HTMLDetailsElement>(null);
+  const closeMenu = () => menu.current?.removeAttribute("open");
+  useEffect(() => {
+    // The "…" menu closes on Escape and on any click outside it.
+    const close = (e: Event) => {
+      const m = menu.current;
+      if (!m?.open) return;
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== "Escape") return;
+        m.open = false;
+        m.querySelector("summary")?.focus();
+      } else if (!m.contains(e.target as Node)) m.open = false;
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, []);
+  const vaultButton = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (vault) dialog.current?.querySelector<HTMLElement>("input")?.focus();
+    else if (opened.current) vaultButton.current?.focus();
+    opened.current = vault;
+  }, [vault]);
+  const unlockForm = (
+    <>
+      <div className="field">
+        Fichier de coffre
+        <div className="filepick">
+          <label className="secondary filebutton">
+            <FolderOpen />
+            Choisir le coffre…
+            <input
+              type="file"
+              accept=".plivoile"
+              aria-label="Fichier de coffre"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+          </label>
+          <span className="sub">
+            {file ? file.name : "Aucun fichier choisi"}
+          </span>
+        </div>
+      </div>
+      <label className="field">
+        Phrase secrète
+        <input
+          autoComplete="off"
+          type="password"
+          placeholder="12 caractères minimum"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+      </label>
+    </>
+  );
   return (
     <div className={dark ? "app dark" : "app"}>
-      <nav>
-        <div className="logo">
+      <header className="top">
+        <div className="brand">
           <img src="/plivoile.svg" alt="" />
           Plivoile
         </div>
-        <div className="menu">
-          <h4>Documents</h4>
-          <button className={!back ? "current" : ""} onClick={() => nav(false)}>
-            <Shield />
+        <div className="segmented" role="group" aria-label="Sens">
+          <button aria-pressed={!back} onClick={() => nav(false)}>
             Protéger
           </button>
-          <button className={back ? "current" : ""} onClick={() => nav(true)}>
-            <Undo2 />
+          <button aria-pressed={back} onClick={() => nav(true)}>
             Restituer
           </button>
-          {import.meta.env.DEV && (
-            <button disabled={pending} onClick={() => setNlpPilot(true)}>
-              <Shield />
-              Révision NLP (pilote)
-            </button>
-          )}
-          {import.meta.env.DEV && (
-            <button disabled={pending} onClick={() => setPdfPilot(true)}>
-              <Shield />
-              Révision PDF (pilote)
-            </button>
-          )}
-          <h4>Mission locale</h4>
+        </div>
+        <ol className="steps" aria-label="Étapes">
+          {steps.map((step, i) => (
+            <li
+              key={step}
+              className={i < current ? "done" : undefined}
+              aria-current={i === current ? "step" : undefined}
+            >
+              <span className="n">{i < current ? <Check /> : i + 1}</span>
+              <span className="label">{step}</span>
+            </li>
+          ))}
+        </ol>
+        <div className="right">
+          <span
+            className="safe"
+            title="Aucun document ne quitte cet ordinateur"
+          >
+            <LockKeyhole />
+            <span>Traitement local</span>
+          </span>
           <button
+            ref={vaultButton}
+            className="secondary"
             onClick={() => {
               setVault(true);
               setNotice("");
@@ -173,56 +246,90 @@ function App() {
             <FolderLock />
             Coffre <span className="count">{known.length}</span>
           </button>
-          <button disabled={pending} onClick={() => setWorkspace(true)}>
-            <LockKeyhole />
-            Espace chiffré (pilote)
-          </button>
           <button
-            disabled={pending || !(job || known.length || draft)}
-            onClick={reset}
+            className="icon-button"
+            aria-label={dark ? "Thème clair" : "Thème sombre"}
+            onClick={() => {
+              setDark(!dark);
+              localStorage.setItem("theme", dark ? "light" : "dark");
+            }}
           >
-            <X />
-            Fermer la mission
+            {dark ? <Sun /> : <Moon />}
           </button>
+          <details className="menu" ref={menu}>
+            <summary aria-label="Plus d’options">
+              <MoreHorizontal />
+            </summary>
+            <div className="menu-list">
+              <button
+                disabled={pending || !(job || known.length || draft)}
+                onClick={() => {
+                  closeMenu();
+                  reset();
+                }}
+              >
+                <X />
+                Fermer la mission
+              </button>
+              <button
+                disabled={pending}
+                onClick={() => {
+                  closeMenu();
+                  setWorkspace(true);
+                }}
+              >
+                <LockKeyhole />
+                Espace chiffré (pilote)
+              </button>
+              {import.meta.env.DEV && (
+                <>
+                  <button
+                    disabled={pending}
+                    onClick={() => {
+                      closeMenu();
+                      setNlpPilot(true);
+                    }}
+                  >
+                    <ScanSearch />
+                    Révision NLP (pilote)
+                  </button>
+                  <button
+                    disabled={pending}
+                    onClick={() => {
+                      closeMenu();
+                      setPdfPilot(true);
+                    }}
+                  >
+                    <ScanSearch />
+                    Révision PDF (pilote)
+                  </button>
+                </>
+              )}
+              <hr />
+              <Updater
+                busy={
+                  !!job ||
+                  !!known.length ||
+                  !!draft ||
+                  vault ||
+                  workspace ||
+                  nlpPilot ||
+                  pending
+                }
+              />
+            </div>
+          </details>
         </div>
-        <Updater
-          busy={
-            !!job ||
-            !!known.length ||
-            !!draft ||
-            vault ||
-            workspace ||
-            nlpPilot ||
-            pending
-          }
-        />
-      </nav>
+      </header>
       <main>
-        <header>
-          <span>
-            <Monitor />
-            Cet ordinateur <b>/</b> {back ? "Restituer" : "Protéger"}
-          </span>
-          <div>
-            <span className="safe">
-              <LockKeyhole />
-              Traitement local
-            </span>
-            <button
-              aria-label="Changer le thème"
-              onClick={() => {
-                setDark(!dark);
-                localStorage.setItem("theme", dark ? "light" : "dark");
-              }}
-            >
-              {dark ? <Sun /> : <Moon />}
-            </button>
-          </div>
-        </header>
         {!vault && notice && (
           <div className="notice" role="status">
             {notice}
-            <button onClick={() => setNotice("")} aria-label="Fermer">
+            <button
+              className="icon-button"
+              onClick={() => setNotice("")}
+              aria-label="Fermer"
+            >
               <X />
             </button>
           </div>
@@ -230,6 +337,7 @@ function App() {
         {job ? (
           <Review
             job={job}
+            mission={known}
             onExit={() => {
               setJob(null);
               setNotice("");
@@ -245,24 +353,44 @@ function App() {
           />
         ) : (
           <div className="home">
-            <div className="intro">
-              <span className="kicker">
-                {back ? "Retour de l’IA" : "Préparation pour l’IA"}
-              </span>
-              <h1>{back ? "Restituer les valeurs" : "Protéger un document"}</h1>
+            <header>
+              <h1>
+                {back
+                  ? known.length
+                    ? "Importer la réponse de l’IA"
+                    : "Ouvrir le coffre de la mission"
+                  : "Protéger un document"}
+              </h1>
               <p>
                 {back
-                  ? "Utilisez les correspondances de la mission pour retrouver les valeurs originales."
-                  : "Préparez une copie pseudonymisée et vérifiez ce qui reste visible."}
+                  ? known.length
+                    ? "Plivoile replace les valeurs d’origine à la place de chaque marqueur connu."
+                    : "Le coffre contient les correspondances enregistrées avec la copie IA."
+                  : "Plivoile repère les données sensibles, vous montre ce que l’IA verra, puis enregistre la copie et son coffre."}
               </p>
-            </div>
+            </header>
             {back && !known.length ? (
-              <button className="primary" onClick={() => setVault(true)}>
-                <KeyRound />
-                Ouvrir un coffre
-              </button>
+              <form
+                className="unlock"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void attempt(handleVault);
+                }}
+              >
+                <h2>
+                  <KeyRound /> Coffre de mission
+                </h2>
+                {unlockForm}
+                {notice && <div role="alert">{notice}</div>}
+                <button
+                  className="primary full"
+                  disabled={pending || password.length < 12 || !file}
+                >
+                  Déverrouiller
+                </button>
+              </form>
             ) : (
-              <>
+              <div className="start">
                 <button
                   className={"drop " + (drag ? "drag" : "")}
                   disabled={pending}
@@ -278,16 +406,12 @@ function App() {
                     read(e.dataTransfer.files);
                   }}
                 >
-                  <span className="icon">
+                  <span className="glyph">
                     <FileUp />
                   </span>
-                  <strong>Déposez un fichier ici</strong>
-                  <span>
-                    ou <u>parcourez cet ordinateur</u>
-                  </span>
-                  <small>
-                    Word simple (.docx) · Texte UTF-8 (.txt) · 5 Mo max.
-                  </small>
+                  <strong>Déposez un fichier</strong>
+                  <span>ou parcourez cet ordinateur</span>
+                  <small>Word simple (.docx) · Texte UTF-8 (.txt) · 5 Mo</small>
                 </button>
                 <input
                   ref={picker}
@@ -300,22 +424,21 @@ function App() {
                     e.target.value = "";
                   }}
                 />
-                <div className="divider">ou</div>
-                <div className="editor">
+                <div className="paste">
                   <textarea
                     placeholder={
                       back
                         ? "Collez la réponse de votre assistant…"
-                        : "Collez un texte à protéger…"
+                        : "Ou collez un texte à protéger…"
                     }
                     value={draft}
                     aria-label="Texte"
                     maxLength={100001}
                     onChange={(e) => setDraft(e.target.value)}
                   />
-                  <div>
+                  <footer>
                     {back ? (
-                      <small>Marqueurs exacts uniquement</small>
+                      <small>Seuls les marqueurs exacts sont restitués.</small>
                     ) : (
                       <button onClick={() => setDraft(sample)}>
                         <FileText />
@@ -332,15 +455,15 @@ function App() {
                       {back ? "Vérifier" : "Analyser"}
                       <ArrowRight />
                     </button>
-                  </div>
+                  </footer>
                 </div>
-              </>
+              </div>
             )}
             <p className="info">
               <Shield />
-              Pilote sur données fictives. Détection partielle, relecture
-              indispensable. Les correspondances sont perdues à la fermeture
-              sans sauvegarde du coffre.
+              Pilote sur données fictives. La détection est partielle : relisez
+              toujours la copie. Sans coffre enregistré, les correspondances
+              sont perdues à la fermeture.
             </p>
           </div>
         )}
@@ -351,8 +474,30 @@ function App() {
         <WorkspaceVaultDialog onClose={() => setWorkspace(false)} />
       )}
       {vault && (
-        <div className="overlay">
+        <div
+          className="overlay"
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && !pending) closeVault();
+            if (e.key !== "Tab" || !dialog.current) return;
+            // Keep focus inside the modal dialog.
+            const items = [
+              ...dialog.current.querySelectorAll<HTMLElement>(
+                "button:not(:disabled), input:not(:disabled)",
+              ),
+            ];
+            const first = items[0];
+            const last = items.at(-1);
+            if (e.shiftKey && document.activeElement === first) {
+              e.preventDefault();
+              last?.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+              e.preventDefault();
+              first?.focus();
+            }
+          }}
+        >
           <div
+            ref={dialog}
             role="dialog"
             aria-modal="true"
             aria-label="Coffre de mission"
@@ -361,6 +506,7 @@ function App() {
             <div className="line">
               <h2>Coffre de mission</h2>
               <button
+                className="icon-button"
                 aria-label="Annuler"
                 disabled={pending}
                 onClick={closeVault}
@@ -369,27 +515,14 @@ function App() {
               </button>
             </div>
             <p>
-              {known.length} valeur(s) en mémoire. Le coffre contient la table
-              complète des correspondances. Ne le transmettez jamais à l’IA.
+              {known.length} valeur{known.length > 1 ? "s" : ""} en mémoire. Le
+              coffre contient la table complète des correspondances. Ne le
+              transmettez jamais à l’IA.
             </p>
-            <label>
-              Ouvrir un coffre existant
-              <input
-                type="file"
-                accept=".plivoile"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              />
-            </label>
-            <label>
-              Mot de passe · 12 caractères minimum
-              <input
-                autoComplete="off"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
-            <small>Sans ce mot de passe, aucune récupération possible.</small>
+            {unlockForm}
+            <small>
+              Sans cette phrase secrète, aucune récupération possible.
+            </small>
             {notice && <div role="alert">{notice}</div>}
             <button
               className="primary full"

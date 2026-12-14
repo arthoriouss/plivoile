@@ -1,5 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { detect, locate, makeEntry, restore, transform } from "./engine";
+import {
+  detect,
+  labels,
+  locate,
+  makeEntry,
+  restore,
+  suggest,
+  transform,
+} from "./engine";
 import { rewrite } from "./documents";
 import { seal, unlock } from "./vault";
 describe("Pseudonymisation locale", () => {
@@ -87,4 +95,33 @@ it("authentifie la sauvegarde et refuse les données modifiées", async () => {
   await expect(unlock(raw, pass + "!")).rejects.toThrow();
   raw[raw.length - 1] ^= 1;
   await expect(unlock(raw, pass)).rejects.toThrow();
+});
+describe("Aide à la vérification", () => {
+  it("numérote les libellés lisibles par type", () => {
+    const entries = [
+      makeEntry("Jean Martin", "PER"),
+      makeEntry("Orme SAS", "ORG"),
+      makeEntry("Léa Brume", "PER"),
+    ];
+    const names = labels(entries);
+    expect(entries.map((e) => names.get(e.token))).toEqual([
+      "Personne 1",
+      "Société 1",
+      "Personne 2",
+    ]);
+  });
+  it("suggère un nom propre non reconnu, hors début de phrase", () => {
+    const text =
+      "Note — Exercice 2026\nLa société Orme SAS est représentée par M. Jean Martin. Le contrat Horizon est renouvelé.";
+    expect(suggest(text, detect(text))).toEqual(["Horizon"]);
+  });
+  it("signale un nom partiel resté en clair et ignore les débuts de paragraphe", () => {
+    const text =
+      "Entité auditée : Brume SAS.\n\nNotre interlocuteur est M. Hugo Renard.\n\nMonsieur Renard confirme la cession.";
+    expect(suggest(text, detect(text))).toEqual(["Renard"]);
+  });
+  it("ne suggère rien de déjà protégé ni de banal", () => {
+    const h = makeEntry("Horizon");
+    expect(suggest("Le contrat Horizon. Selon Paris, rien.", [h])).toEqual([]);
+  });
 });

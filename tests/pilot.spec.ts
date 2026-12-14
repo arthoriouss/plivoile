@@ -4,15 +4,27 @@ import { readFile } from "node:fs/promises";
 import { word } from "../src/documents";
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
-async function download(page: Page, name: string) {
-  const downloading = page.waitForEvent("download");
+const secret = "douze lettres de test";
+async function download(page: Page, name: string, count = 1) {
+  const files: Promise<Buffer>[] = [];
+  const done = new Promise<void>((resolve) => {
+    const take = (d: import("@playwright/test").Download) => {
+      files.push(d.path().then((p) => readFile(p)));
+      if (files.length === count) {
+        page.off("download", take);
+        resolve();
+      }
+    };
+    page.on("download", take);
+  });
   await button(page, name).click();
-  return readFile(await (await downloading).path());
+  await done;
+  return Promise.all(files);
 }
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
-test("un aller-retour avec ajout manuel, sauvegarde puis réouverture", async ({
+test("un aller-retour avec ajout manuel, copie et coffre, puis réouverture", async ({
   page,
 }) => {
   const requests: string[] = [];
@@ -24,41 +36,62 @@ test("un aller-retour avec ajout manuel, sauvegarde puis réouverture", async ({
   await button(page, "Essayer un exemple").click();
   const original = await page.getByLabel("Texte", { exact: true }).inputValue();
   await button(page, "Analyser").click();
-  await expect(button(page, "Enregistrer la copie")).toBeDisabled();
+  const exportButton = button(page, "Exporter la copie et le coffre");
+  await expect(exportButton).toBeDisabled();
   await page.getByLabel("Valeur à protéger").fill("Horizon");
   await button(page, "Ajouter").click();
-  await button(page, "Copie IA").click();
+  await page.getByLabel("Phrase secrète du coffre").fill(secret);
+  await expect(exportButton).toBeEnabled();
   if (process.env.PLIVOILE_CAPTURE === "1")
     await page.screenshot({
       path: "docs/revision.png",
       animations: "disabled",
     });
-  await page.getByLabel(/J’ai vérifié/).check();
-  const copy = (await download(page, "Enregistrer la copie")).toString();
+  const [copyFile, vault] = await download(
+    page,
+    "Exporter la copie et le coffre",
+    2,
+  );
+  const copy = copyFile.toString();
   expect(copy).not.toMatch(/Jean Martin|Horizon|example\.org|Orme SAS/);
-  await page.getByRole("button", { name: /Coffre/ }).click();
-  await page.getByLabel(/Mot de passe/).fill("douze lettres de test");
-  const vault = await download(page, "Sauvegarder le coffre");
+  expect(copy).toMatch(/\[\[PER_[0-9A-F]{12}\]\]/);
+  expect(copy).not.toContain("Personne 1");
+  expect(vault.toString("latin1")).toMatch(/^PLIVOILE1/);
   await page.reload();
   await button(page, "Restituer").click();
-  await button(page, "Ouvrir un coffre").click();
   await page.locator('input[accept=".plivoile"]').setInputFiles({
     name: "mission.plivoile",
     mimeType: "application/octet-stream",
     buffer: vault,
   });
-  await page.getByLabel(/Mot de passe/).fill("douze lettres de test");
+  await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
   await button(page, "Déverrouiller").click();
   await page
     .getByLabel("Texte", { exact: true })
     .fill(copy + "\nConclusion proposée.");
   await button(page, "Vérifier").click();
-  await button(page, "Restitution").click();
-  await page.getByLabel(/J’ai vérifié/).check();
-  expect((await download(page, "Enregistrer la restitution")).toString()).toBe(
-    original + "\nConclusion proposée.",
-  );
+  const [restored] = await download(page, "Enregistrer la restitution");
+  expect(restored.toString()).toBe(original + "\nConclusion proposée.");
   expect(requests).toEqual([]);
+});
+test("une suggestion non tranchée et une phrase courte bloquent l’export", async ({
+  page,
+}) => {
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  const exportButton = button(page, "Exporter la copie et le coffre");
+  await expect(
+    page.getByText("« Horizon » est peut-être sensible"),
+  ).toBeVisible();
+  await page.keyboard.press("Control+Enter");
+  await expect(page.getByLabel("Protéger « Horizon »")).toBeFocused();
+  await page.getByLabel("Phrase secrète du coffre").fill(secret);
+  await expect(exportButton).toBeDisabled();
+  await button(page, "Laisser visible").click();
+  await expect(page.getByText("1 en clair")).toBeVisible();
+  await expect(exportButton).toBeEnabled();
+  await page.getByLabel("Phrase secrète du coffre").fill("trop court");
+  await expect(exportButton).toBeDisabled();
 });
 test("Word multi-fragments, métadonnées écartées et styles voisins conservés", async ({
   page,
@@ -80,15 +113,15 @@ test("Word multi-fragments, métadonnées écartées et styles voisins conservé
       buffer: Buffer.from(zipSync(parts)),
     });
   await load();
-  await button(page, "Copie IA").click();
-  await page.getByLabel(/J’ai vérifié/).check();
-  const out = unzipSync(await download(page, "Enregistrer la copie"));
+  await page.getByLabel("Phrase secrète du coffre").fill(secret);
+  const [docx] = await download(page, "Exporter la copie et le coffre", 2);
+  const out = unzipSync(docx);
   const xml = strFromU8(out["word/document.xml"]);
   expect(xml).toContain("[[PER_");
   expect(xml).not.toMatch(/Jean|Martin/);
   expect(xml).toContain("<w:i/>");
   expect(out["docProps/core.xml"]).toBeUndefined();
-  await button(page, "← Retour").click();
+  await button(page, "Retour").click();
   parts["word/media/image.png"] = new Uint8Array([0]);
   await load();
   await expect(page.getByRole("status")).toContainText("complexe");
@@ -96,7 +129,7 @@ test("Word multi-fragments, métadonnées écartées et styles voisins conservé
 test("un marqueur inconnu bloque la restitution", async ({ page }) => {
   await button(page, "Essayer un exemple").click();
   await button(page, "Analyser").click();
-  await button(page, "← Retour").click();
+  await button(page, "Retour").click();
   await button(page, "Restituer").click();
   await page.getByLabel("Texte", { exact: true }).fill("[[PER_000000000000]]");
   await button(page, "Vérifier").click();

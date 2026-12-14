@@ -13,12 +13,12 @@ Préparez une copie de travail pour un assistant IA, vérifiez les données qui 
 ## Premier essai en cinq minutes
 
 1. Installez Plivoile depuis la page des versions. Vérifiez le SHA-256 publié. Le pilote ne possède pas de certificat Authenticode. Respectez les règles d’installation de votre organisation.
-2. Choisissez **Protéger → Essayer un exemple → Analyser**. Lisez le texte original. Le contrat fictif Horizon illustre une information qu’une règle ne sait pas reconnaître.
-3. Ajoutez « Horizon » au moyen du champ de protection manuelle. Toutes les occurrences exactes sont traitées. Un décochage laisse la valeur correspondante visible dans cet export.
-4. Passez sur **Copie IA**. Relisez le texte complet, y compris les montants et dates. Validez et enregistrez la copie sous un nouveau nom.
-5. Ouvrez **Coffre** et sauvegardez les correspondances dans un fichier .plivoile protégé par une phrase secrète. Gardez-le hors de l’espace IA. La sauvegarde inclut les valeurs détectées de la mission, même celles décochées. Il n’y a pas de sauvegarde automatique.
-6. Simulez une réponse en ajoutant une conclusion à la copie. Dans **Restituer**, ouvrez le coffre si nécessaire et importez cette réponse. Contrôlez les identités replacées et enregistrez le résultat dans un emplacement confidentiel.
-7. Fermez la mission avant de changer de client. Le thème et le choix de recherche des mises à jour sont les seules préférences persistées par l’interface.
+2. Choisissez **Protéger → Essayer un exemple → Analyser**. L’original et la copie IA s’affichent côte à côte. Les valeurs protégées sont surlignées en indigo et remplacées à l’écran par des libellés lisibles (« Personne 1 », « Société 1 »). Le fichier exporté contient les marqueurs `[[…]]`.
+3. Plivoile signale « Horizon », un nom propre qu’aucune règle ne reconnaît. Choisissez **Protéger** ou **Laisser visible**. L’export reste bloqué tant qu’une suggestion n’est pas tranchée. Une valeur décochée reste visible en clair, surlignée en ambre. Une sélection dans l’original suivie de `P`, ou le champ d’ajout, protège toute autre valeur exacte.
+4. Relisez la copie complète, y compris les montants et dates. Saisissez une phrase secrète d’au moins 12 caractères, puis **Exporter la copie et le coffre**. Plivoile enregistre la copie sous un nouveau nom, puis le fichier `.plivoile` chiffré qui contient toutes les correspondances de la mission. Gardez-le hors de l’espace IA. Il n’y a pas de sauvegarde automatique.
+5. Simulez une réponse en ajoutant une conclusion à la copie.
+6. Dans **Restituer**, ouvrez le coffre et sa phrase secrète, puis importez la réponse. Contrôlez les identités replacées et enregistrez le résultat dans un emplacement confidentiel.
+7. Fermez la mission (menu « … ») avant de changer de client. Le thème et le choix de recherche des mises à jour sont les seules préférences persistées par l’interface.
 
 ## Ce que couvre le pilote
 
@@ -34,6 +34,10 @@ Préparez une copie de travail pour un assistant IA, vérifiez les données qui 
 **Limites Word.** L’aperçu montre le texte. Les styles nommés, la pagination, les dimensions, les numérotations et les propriétés personnalisées ne sont pas reproduits. De nombreuses structures complexes sont refusées, notamment les tableaux, images et en-têtes. La restitution ne fusionne pas les modifications dans le modèle original. Conserver ce dernier.
 
 PDF, Excel, OCR, détection linguistique française avancée, gestion multi-utilisateur et MCP restent hors de cette version.
+
+## Raccourcis
+
+Dans l’écran de vérification : `J` et `K` parcourent les valeurs, `Espace` protège ou laisse visible, une sélection suivie de `P` protège, `Ctrl+Entrée` exporte. Les deux thèmes se basculent depuis la barre supérieure. Le menu « … » regroupe la fermeture de la mission, l’espace chiffré expérimental et les mises à jour.
 
 ## Développement
 
