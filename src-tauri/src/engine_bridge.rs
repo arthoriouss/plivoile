@@ -10,7 +10,7 @@ const ERROR: &str = "Le moteur expérimental est indisponible.";
 const MAX_RESPONSE: u64 = 1_048_576;
 const SAMPLE: &str = "🧾 Mail : test@example.invalid";
 
-fn check_engine(interpreter: &Path) -> Result<bool, String> {
+fn check_engine(interpreter: &Path, timeout: Duration) -> Result<bool, String> {
     let entry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/sidecar_entry.py");
     let payload = serde_json::to_vec(&json!({
         "protocol_version": 1,
@@ -40,7 +40,7 @@ fn check_engine(interpreter: &Path) -> Result<bool, String> {
             if let Some(status) = child.try_wait().map_err(|_| ERROR)? {
                 break status;
             }
-            if started.elapsed() > Duration::from_secs(10) {
+            if started.elapsed() > timeout {
                 return Err(ERROR.into());
             }
             thread::sleep(Duration::from_millis(10));
@@ -84,7 +84,7 @@ pub async fn check_local_engine() -> Result<bool, String> {
     if !path.is_absolute() || !path.is_file() {
         return Err(ERROR.into());
     }
-    tauri::async_runtime::spawn_blocking(move || check_engine(&path))
+    tauri::async_runtime::spawn_blocking(move || check_engine(&path, Duration::from_secs(10)))
         .await
         .map_err(|_| ERROR)?
 }
@@ -103,6 +103,11 @@ mod tests {
         if std::env::var("PLIVOILE_TEST_SIDECAR").as_deref() != Ok("1") {
             return;
         }
-        assert_eq!(check_engine(Path::new("python")), Ok(true));
+        // Shared Windows CI runners can start Python slowly under build load.
+        // Keep the interactive timeout unchanged and never retry a failing test.
+        assert_eq!(
+            check_engine(Path::new("python"), Duration::from_secs(30)),
+            Ok(true)
+        );
     }
 }
