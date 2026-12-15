@@ -1,5 +1,7 @@
 import { strToU8, zipSync } from "fflate";
-import { maxOfficeFile, readDocx, type Office } from "./docx";
+import { readDocx } from "./docx";
+import { readXlsx } from "./xlsx";
+import { maxOfficeFile, type Office } from "./ooxml";
 const ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
 export type Run = {
@@ -8,7 +10,7 @@ export type Run = {
   italic?: boolean;
   underline?: boolean;
 };
-export type Source = { text: string; office?: Office & { format: "docx" } };
+export type Source = { text: string; office?: Office };
 export function plain(text: string): Source {
   if (!text.trim() || text.length > 100000 || text.includes("\0"))
     throw Error("Texte vide, invalide ou supérieur à 100 000 caractères.");
@@ -23,12 +25,19 @@ export async function readSource(file: File): Promise<Source> {
       ),
     );
   }
-  if (/\.docx$/i.test(file.name)) {
+  const office = /\.docx$/i.test(file.name)
+    ? readDocx
+    : /\.xlsx$/i.test(file.name)
+      ? readXlsx
+      : null;
+  if (office) {
     if (file.size > maxOfficeFile) throw Error("Le fichier dépasse 20 Mo.");
-    const office = readDocx(new Uint8Array(await file.arrayBuffer()));
-    return { text: office.text, office: { ...office, format: "docx" } };
+    const read = office(new Uint8Array(await file.arrayBuffer()));
+    return { text: read.text, office: read };
   }
-  throw Error("Formats pris en charge : Word (.docx) et texte (.txt).");
+  throw Error(
+    "Formats pris en charge : Word (.docx), Excel (.xlsx) et texte (.txt).",
+  );
 }
 
 // Minimal Word documents, generated in memory for samples and tests.

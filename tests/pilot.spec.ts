@@ -111,7 +111,7 @@ test("Word modifié en place, images confirmées, puis restitué dans le même d
   parts["word/media/image1.png"] = new Uint8Array([
     137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0, 73, 69, 78, 68, 0, 0, 0, 0,
   ]);
-  const input = page.locator('input[accept=".txt,.docx"]');
+  const input = page.locator('input[accept=".txt,.docx,.xlsx"]');
   await input.setInputFiles({
     name: "original.docx",
     mimeType: "application/octet-stream",
@@ -168,12 +168,89 @@ test("un Word avec modifications suivies est refusé avec une explication", asyn
       '<w:ins w:id="1" w:author="Relecteur"><w:r><w:t>ajout</w:t></w:r></w:ins><w:r>',
     ),
   );
-  await page.locator('input[accept=".txt,.docx"]').setInputFiles({
+  await page.locator('input[accept=".txt,.docx,.xlsx"]').setInputFiles({
     name: "suivi.docx",
     mimeType: "application/octet-stream",
     buffer: Buffer.from(zipSync(parts)),
   });
   await expect(page.getByText(/modifications suivies/)).toBeVisible();
+});
+test("Excel modifié en place puis restitué dans le même classeur", async ({
+  page,
+}) => {
+  const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const S = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+  const R =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const rel = (id: string, type: string, target: string) =>
+    `<Relationship Id="${id}" Type="${R}/${type}" Target="${target}"/>`;
+  const rels = (...items: string[]) =>
+    head +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    items.join("") +
+    "</Relationships>";
+  const parts = {
+    "[Content_Types].xml":
+      head +
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/></Types>',
+    "_rels/.rels": rels(rel("rId1", "officeDocument", "xl/workbook.xml")),
+    "xl/_rels/workbook.xml.rels": rels(
+      rel("rId1", "worksheet", "worksheets/sheet1.xml"),
+      rel("rId2", "sharedStrings", "sharedStrings.xml"),
+    ),
+    "xl/workbook.xml":
+      head +
+      `<workbook ${S} xmlns:r="${R}"><sheets><sheet name="Mandats" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    "xl/sharedStrings.xml":
+      head +
+      `<sst ${S} count="2" uniqueCount="2"><si><t>Mandataire</t></si><si><r><rPr><b/></rPr><t xml:space="preserve">M. Jean Martin</t></r></si></sst>`,
+    "xl/worksheets/sheet1.xml":
+      head +
+      `<worksheet ${S}><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1"><f>SUM(1,2)</f><v>3</v></c></row></sheetData></worksheet>`,
+  };
+  const input = page.locator('input[accept=".txt,.docx,.xlsx"]');
+  await input.setInputFiles({
+    name: "classeur.xlsx",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from(
+      zipSync(
+        Object.fromEntries(
+          Object.entries(parts).map(([k, v]) => [k, strToU8(v)]),
+        ),
+      ),
+    ),
+  });
+  await page.getByLabel("Phrase secrète du coffre").fill(secret);
+  const [xlsx, vault] = await download(
+    page,
+    "Exporter la copie et le coffre",
+    2,
+  );
+  const out = unzipSync(xlsx);
+  const shared = strFromU8(out["xl/sharedStrings.xml"]);
+  expect(shared).toMatch(/\[\[PER_[0-9A-F]{12}\]\]/);
+  expect(shared).not.toMatch(/Jean|Martin/);
+  expect(strFromU8(out["xl/worksheets/sheet1.xml"])).toContain(
+    "<f>SUM(1,2)</f><v>3</v>",
+  );
+  await page.reload();
+  await button(page, "Restituer").click();
+  await page.locator('input[accept=".plivoile"]').setInputFiles({
+    name: "mission.plivoile",
+    mimeType: "application/octet-stream",
+    buffer: vault,
+  });
+  await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
+  await button(page, "Déverrouiller").click();
+  await input.setInputFiles({
+    name: "reponse.xlsx",
+    mimeType: "application/octet-stream",
+    buffer: xlsx,
+  });
+  const [restored] = await download(page, "Enregistrer la restitution");
+  expect(strFromU8(unzipSync(restored)["xl/sharedStrings.xml"])).toContain(
+    '<rPr><b/></rPr><t xml:space="preserve">M. Jean Martin</t>',
+  );
 });
 test("un marqueur inconnu bloque la restitution", async ({ page }) => {
   await button(page, "Essayer un exemple").click();
