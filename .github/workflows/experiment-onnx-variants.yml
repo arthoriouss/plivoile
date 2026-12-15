@@ -1,0 +1,87 @@
+name: "Expérience · GLiNER FP16 and INT8 against FP32"
+# Smaller graphs for the installer. A variant is a candidate only with exact
+# parity against FP32 on every suite. Uploads synthetic reports only, never
+# a graph or weights.
+on:
+  pull_request:
+    paths:
+      - "engine/src/plivoile_engine/onnx_variants.py"
+      - "engine/tests/test_onnx_variants.py"
+      - ".github/workflows/experiment-onnx-variants.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  variants:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: engine
+        shell: pwsh
+    env:
+      PYTHONPATH: src
+      PYTHONUTF8: "1"
+      UV_PYTHON_DOWNLOADS: never
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv==0.10.0
+      - run: uv venv
+      - run: >-
+          uv pip compile --generate-hashes --only-binary :all:
+          --index https://download.pytorch.org/whl/cpu
+          experiments/requirements-onnx.in -o experiments/requirements-onnx-resolved.txt
+      - run: >-
+          uv pip sync --require-hashes --only-binary :all:
+          --index https://download.pytorch.org/whl/cpu
+          experiments/requirements-onnx-resolved.txt
+      - run: uv run --no-sync --offline python -m unittest tests.test_onnx_variants
+      - run: uv run --no-sync --offline python experiments/prepare_gliner.py --directory "$env:RUNNER_TEMP/gliner-source"
+      - name: Export FP32 and convert
+        env:
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          uv run --no-sync --offline python -m plivoile_engine.onnx_fp32_validation --source "$env:RUNNER_TEMP/gliner-source" --target "$env:RUNNER_TEMP/gliner-fp32" --mode export
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($variant in @("fp16", "int8")) {
+            uv run --no-sync --offline python -m plivoile_engine.onnx_variants --mode convert --variant $variant --fp32 "$env:RUNNER_TEMP/gliner-fp32" --target "$env:RUNNER_TEMP/gliner-$variant"
+            if ($LASTEXITCODE -ne 0) { "Conversion to $variant failed." >> $env:GITHUB_STEP_SUMMARY }
+          }
+      - name: Measure each variant in a fresh process
+        env:
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          $reports = @()
+          foreach ($suite in @("core", "long-context", "extension-a")) {
+            foreach ($variant in @("fp32", "fp16", "int8")) {
+              $target = "$env:RUNNER_TEMP/gliner-$variant"
+              if (-not (Test-Path "$target/model.onnx")) { continue }
+              $output = "experiments/ppb-variant-$suite-$variant.json"
+              uv run --no-sync --offline python -m plivoile_engine.onnx_variants --mode measure --variant $variant --target $target --suite $suite --output $output
+              if ($LASTEXITCODE -ne 0) { "Measure of $variant on $suite failed." >> $env:GITHUB_STEP_SUMMARY; continue }
+              $reports += $output
+            }
+          }
+          uv run --no-sync --offline python -m plivoile_engine.onnx_variants --mode summary --output experiments/ppb-variant-summary.md --reports @reports
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "## GLiNER graph variants (Windows, PPB holdouts)" >> $env:GITHUB_STEP_SUMMARY
+          "" >> $env:GITHUB_STEP_SUMMARY
+          Get-Content experiments/ppb-variant-summary.md >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: onnx-variant-reports
+          path: |
+            engine/experiments/requirements-onnx-resolved.txt
+            engine/experiments/ppb-variant-*.json
+            engine/experiments/ppb-variant-summary.md
