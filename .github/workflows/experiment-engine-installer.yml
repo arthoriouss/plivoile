@@ -80,15 +80,39 @@ jobs:
         run: |
           npx tauri build --bundles nsis --config src-tauri/tauri.engine.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Install, check and measure
+      - name: Measure the installer
         run: |
           $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
           $stage = Get-ChildItem engine-stage -Recurse -File
+          $bytes = ($stage | Measure-Object Length -Sum).Sum
+          $free = (Get-PSDrive C).Free
+          @(
+            '## Installer with local engine',
+            '',
+            '| Measure | Value |',
+            '| --- | --- |',
+            ('| Installer | {0:N0} MB |' -f ($setup.Length / 1MB)),
+            ('| Staged engine | {0:N0} MB ({1:N0} bytes), {2} files |' -f ($bytes / 1MB), $bytes, $stage.Count),
+            ('| Free space on C: before install | {0:N0} MB |' -f ($free / 1MB))
+          ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
+      - name: Install and run the installed engine
+        run: |
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
           $installed = Join-Path $env:LOCALAPPDATA 'Plivoile'
           $started = Get-Date
           $process = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
-          if ($process.ExitCode -ne 0) { throw "Installer exit code $($process.ExitCode)" }
-          $install = (Get-Date) - $started
+          $seconds = [int]((Get-Date) - $started).TotalSeconds
+          if ($process.ExitCode -ne 0) {
+            # Where extraction stopped: file names come from public packages.
+            $files = @(Get-ChildItem $installed -Recurse -File -ErrorAction SilentlyContinue)
+            $done = ($files | Measure-Object Length -Sum).Sum
+            @(
+              "| Silent install | failed with exit code $($process.ExitCode) after $seconds s |",
+              ('| Installed before failure | {0:N0} bytes, {1} files |' -f $done, $files.Count),
+              ('| Free space on C: after failure | {0:N0} MB |' -f ((Get-PSDrive C).Free / 1MB))
+            ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
+            throw "Installer exit code $($process.ExitCode)"
+          }
           $engine = Join-Path $installed 'engine'
           if (-not (Test-Path (Join-Path $installed 'plivoile.exe'))) { throw 'Application missing' }
           if (-not (Test-Path (Join-Path $engine 'engine-manifest.json'))) { throw 'Engine missing' }
@@ -97,17 +121,10 @@ jobs:
           $log = cargo test --release --locked --manifest-path src-tauri/Cargo.toml staged_release_engine -- --nocapture --test-threads 1
           if ($LASTEXITCODE -ne 0) { $log; exit $LASTEXITCODE }
           $timing = ($log | Select-String '^engine verify_ms=').Line
-          $installedSize = (Get-ChildItem $installed -Recurse -File | Measure-Object Length -Sum).Sum
-          $mb = { param($bytes) '{0:N0} MB' -f ($bytes / 1MB) }
+          $size = (Get-ChildItem $installed -Recurse -File | Measure-Object Length -Sum).Sum
           @(
-            '## Installer with local engine',
-            '',
-            '| Measure | Value |',
-            '| --- | --- |',
-            "| Installer | $(& $mb $setup.Length) |",
-            "| Staged engine | $(& $mb ($stage | Measure-Object Length -Sum).Sum), $($stage.Count) files |",
-            "| Installed application | $(& $mb $installedSize) |",
-            "| Silent install | $([int]$install.TotalSeconds) s |",
+            "| Silent install | $seconds s |",
+            ('| Installed application | {0:N0} MB |' -f ($size / 1MB)),
             "| Installed engine | $timing |"
           ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
