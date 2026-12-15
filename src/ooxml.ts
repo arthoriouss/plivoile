@@ -197,8 +197,9 @@ export function rewrite(segments: Segment[], spans: Span[], edits: Edit[]) {
 
 // ---------------------------------------------------------------------------
 // Attributes that carry people or links. Authors become neutral; alternative
-// texts and local paths are emptied; field instructions and external links
-// are pseudonymized. With `all`, every attribute value is pseudonymized
+// texts and local paths are emptied; field instructions, external links and
+// the text shown for a hyperlink are pseudonymized. With `all`, every
+// attribute value is pseudonymized
 // (pivot caches, tables: their values mirror cell contents).
 function attributeEdits(
   xml: string,
@@ -218,7 +219,12 @@ function attributeEdits(
       const name = local(a.name);
       let value: string | null = null;
       if (a.name === "xmlns" || a.name.startsWith("xmlns:")) continue;
-      if (name === "author" || name === "userName" || name === "displayName")
+      // A table's displayName is its name in formulas: only a person's goes.
+      if (
+        name === "author" ||
+        name === "userName" ||
+        (name === "displayName" && element === "person")
+      )
         value = "Auteur";
       else if (name === "initials") value = "A";
       else if (name === "userId" || name === "providerId") value = "";
@@ -231,7 +237,8 @@ function attributeEdits(
       else if (
         all ||
         name === "instr" ||
-        (rels && external && name === "Target")
+        (rels && external && name === "Target") ||
+        (element === "hyperlink" && (name === "display" || name === "tooltip"))
       )
         value = replaceValues(a.value, spans);
       if (value !== null && value !== a.value)

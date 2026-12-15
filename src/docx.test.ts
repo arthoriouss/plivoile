@@ -278,6 +278,90 @@ describe("Word modifié en place", () => {
     ]);
     expect(() => stripImage("x.png", strToU8("faux"))).toThrow(/image/);
   });
+  // The structures Word writes for a long note: sections with their own
+  // headers, footnotes and endnotes, content controls, hyperlinks, simple
+  // fields, numbered lists and the glossary of a content control.
+  const notes = (kind: "footnote" | "endnote", text: string) =>
+    `<w:${kind}s ${W}><w:${kind} w:type="separator" w:id="-1">${p("<w:r><w:separator/></w:r>")}</w:${kind}><w:${kind} w:id="1">${p(`<w:r><w:${kind}Ref/></w:r>`, r(text))}</w:${kind}></w:${kind}s>`;
+  const long = pack({
+    "word/document.xml": doc(
+      p(
+        r("Mission menée pour Ateliers Vauclair"),
+        '<w:r><w:footnoteReference w:id="1"/></w:r>',
+      ) +
+        `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>${r("Point soulevé par Camille Bérard")}<w:r><w:endnoteReference w:id="1"/></w:r></w:p>` +
+        `<w:sdt><w:sdtPr><w:alias w:val="Signataire"/><w:text/></w:sdtPr><w:sdtContent>${p(r("Camille "), r("Bérard", "<w:i/>"))}</w:sdtContent></w:sdt>` +
+        p(
+          '<w:hyperlink r:id="rId9" w:history="1">',
+          r("c.berard@vauclair.example", '<w:rStyle w:val="Lien"/>'),
+          "</w:hyperlink>",
+        ) +
+        p(
+          `<w:fldSimple w:instr=" AUTHOR \\* MERGEFORMAT ">${r("Camille Bérard")}</w:fldSimple>`,
+        ) +
+        `<w:p><w:pPr><w:sectPr><w:headerReference w:type="first" r:id="rId2"/><w:titlePg/></w:sectPr></w:pPr>${r("Fin de la première section")}</w:p>` +
+        p(r("Annexe paysage")),
+    ).replace(
+      "<w:document ",
+      '<w:document xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ',
+    ),
+    "word/header1.xml": `<w:hdr ${W}>${p(r("Ateliers Vauclair – confidentiel"))}</w:hdr>`,
+    "word/header2.xml": `<w:hdr ${W}>${p(r("Note de Camille Bérard"))}</w:hdr>`,
+    "word/footnotes.xml": notes("footnote", "Selon Camille Bérard, gérante."),
+    "word/endnotes.xml": notes("endnote", "Chiffres d’Ateliers Vauclair."),
+    "word/numbering.xml": `<w:numbering ${W}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`,
+    "word/glossary/document.xml": `<w:glossaryDocument ${W}><w:docParts><w:docPart>${p(r("Ateliers Vauclair"))}</w:docPart></w:docParts></w:glossaryDocument>`,
+    "word/_rels/document.xml.rels": `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="mailto:c.berard@vauclair.example" TargetMode="External"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"/></Relationships>`,
+  });
+
+  it("traite un document long : sections, notes, contrôles de contenu, liens et champs", async () => {
+    const office = readDocx(long);
+    expect(office.text.split("\n")).toEqual([
+      "Mission menée pour Ateliers Vauclair",
+      "Point soulevé par Camille Bérard",
+      "Camille Bérard",
+      "c.berard@vauclair.example",
+      "Camille Bérard",
+      "Fin de la première section",
+      "Annexe paysage",
+      "Ateliers Vauclair – confidentiel",
+      "Note de Camille Bérard",
+      "",
+      "Selon Camille Bérard, gérante.",
+      "",
+      "Chiffres d’Ateliers Vauclair.",
+    ]);
+    const entries = [person, firm, mail];
+    const { out } = protect(long);
+    const files = await open(out.blob);
+    for (const [name, bytes] of Object.entries(files))
+      for (const e of entries)
+        expect(strFromU8(bytes), name).not.toContain(e.value);
+    const body = text(files, "word/document.xml");
+    expect(body).toContain('w:instr=" AUTHOR \\* MERGEFORMAT "');
+    expect(body).toContain('<w:hyperlink r:id="rId9" w:history="1">');
+    expect(body).toContain('<w:numId w:val="1"/>');
+    expect(body).toContain('<w:headerReference w:type="first" r:id="rId2"/>');
+    expect(text(files, "word/glossary/document.xml")).toContain(firm.token);
+    expect(text(files, "word/footnotes.xml")).toContain(
+      '<w:footnote w:type="separator" w:id="-1">',
+    );
+
+    const back = readDocx(new Uint8Array(await out.blob.arrayBuffer()));
+    const restored = back.write((t) => restore(t, entries, false), []);
+    expect(restored.text).toBe(office.text);
+    const again = await open(restored.blob);
+    const original = unzipSync(long);
+    for (const name of [
+      "word/header1.xml",
+      "word/header2.xml",
+      "word/footnotes.xml",
+      "word/endnotes.xml",
+      "word/glossary/document.xml",
+      "word/_rels/document.xml.rels",
+    ])
+      expect(text(again, name), name).toBe(strFromU8(original[name]));
+  });
 });
 
 function chunk(type: string, data: number[]) {
