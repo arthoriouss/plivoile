@@ -58,6 +58,33 @@ describe("Pseudonymisation locale", () => {
       "Le contrat Horizon, voir export_2024120115.csv",
     );
   });
+  it("reconnaît les blocs d’adresse d’un avis ou d’un courrier", () => {
+    const text =
+      "Cabinet Recette\nPour le compte de SCI Les Tilleuls (démo)\nBérénice Lefèvre\n12 rue des Tilleuls\n68100 Mulhouse\nAvis d’échéance N° 2026-000003\nPour le compte de Indivision Roche\nAntoine Petit\n5 rue d’Alsace, 68000 Colmar\nen indiquant la référence\n2026-000036.";
+    expect(detect(text).map((e) => e.kind + " " + e.value)).toEqual([
+      "ORG Cabinet Recette",
+      "ORG SCI Les Tilleuls",
+      "ORG Indivision Roche",
+      "ADR 12 rue des Tilleuls",
+      "ADR 5 rue d’Alsace, 68000 Colmar",
+      "LOC 68100 Mulhouse",
+      "LOC 68000 Colmar",
+      "REF 2026-000003",
+      "REF 2026-000036",
+      "PER Bérénice Lefèvre",
+      "PER Antoine Petit",
+    ]);
+  });
+  it("laisse visibles les montants, dates et intitulés proches", () => {
+    const text =
+      "Total : 12000 EUR au 14/12/2026.\nN° SIRET de l’entité.\nRéférence : voir annexe.\nLe Conseil Supérieur\nde l’Ordre.";
+    expect(detect(text)).toEqual([]);
+  });
+  it("écarte une détection qui chevauche une valeur déjà relue", () => {
+    const known = makeEntry("Siège : 12", "LIBRE");
+    const entries = detect("Siège : 12 rue des Lilas, Ville Fictive.", [known]);
+    expect(entries).toEqual([known]);
+  });
   it("refuse un chevauchement partiel", () => {
     expect(() => locate("ABCD", [makeEntry("AB"), makeEntry("BCD")])).toThrow();
   });

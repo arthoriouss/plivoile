@@ -1,5 +1,24 @@
 export type Entry = { value: string; token: string; kind: string };
 export type Span = { start: number; end: number; entry: Entry };
+const cap = "[A-ZÀ-ÖØ-Þ][\\p{L}'’-]*";
+// Small words inside a name: "rue de la Gare", "SCI Les Tilleuls d’Alsace".
+const link = "(?:de|du|des|la|le|les|d['’]|l['’]|aux|au|et|sur|en)";
+const either = (words: string) =>
+  words
+    .split("|")
+    .map((w) => "[" + w[0].toUpperCase() + w[0] + "]" + w.slice(1))
+    .join("|");
+const streets = either(
+  "rue|avenue|boulevard|bd|place|chemin|allée|impasse|quai|route|cours|square|passage|sentier|résidence|faubourg",
+);
+// A legal form or a collective name before the name itself.
+const forms =
+  "SCI|SNC|SCP|SCM|SELARL|SARL|SASU|SAS|EURL|GAEC|Indivision|Association|Cabinet|Société";
+// A name alone on the line before a street address: the addressee.
+const addressee = new RegExp(
+  `(?<=^|\\n)${cap}(?: ${cap}){1,2}(?=\\n\\d{1,4}(?: ?(?:bis|ter))?,? (?:${streets}) )`,
+  "gu",
+);
 const rules: [string, RegExp][] = [
   ["EMAIL", /[\w.%+-]+@[\w.-]+\.[a-z]{2,}/giu],
   ["IBAN", /\bFR\d{2}(?:[ \u00a0]?[A-Z0-9]){23}\b/gi],
@@ -14,6 +33,25 @@ const rules: [string, RegExp][] = [
   [
     "PER",
     /(?<=(?:Mme|M\.|Monsieur|Madame) )[A-ZÀ-ÖØ-Þ][\p{L}'’-]+ [A-ZÀ-ÖØ-Þ][\p{L}'’-]+/gu,
+  ], // Below: structures of letters and notices. Each stays on one line.
+  ["ORG", new RegExp(`\\b(?:${forms})(?: (?:${link} ?)*${cap}){1,4}`, "gu")],
+  [
+    "ADR",
+    new RegExp(
+      `\\b\\d{1,4}(?: ?(?:bis|ter))?,? (?:${streets}) (?:${link} ?)*${cap}(?: (?:${link} ?)*${cap}){0,3}(?:, (?:\\d{5} )?${cap}(?: ${cap}){0,2})?`,
+      "gu",
+    ),
+  ],
+  [
+    "LOC",
+    new RegExp(
+      `(?<![\\d.,])\\b\\d{5} (?!EUR\\b|Euros?\\b)${cap}(?: ${cap})?`,
+      "gu",
+    ),
+  ],
+  [
+    "REF",
+    /(?<=\b(?:N°|n°|Réf\.?|[Rr]éférence)[^\S\n]*:?\s*)(?=[A-Z0-9/-]*\d)[A-Z0-9][A-Z0-9/-]{3,}[A-Z0-9]/gu,
   ],
 ];
 export function makeEntry(value: string, kind = "LIBRE"): Entry {
@@ -36,9 +74,35 @@ export function detect(text: string, known: Entry[] = []): Entry[] {
       if (found.size > 500)
         throw Error("Plus de 500 valeurs distinctes. Découpez le document.");
     }
+  for (const [value] of text.matchAll(addressee))
+    if (![...found.keys()].some((v) => v.includes(value)))
+      found.set(value, found.get(value) ?? makeEntry(value, "PER"));
   const entries = [...found.values()];
   for (const alias of aliases(text, entries)) entries.push(alias);
-  return entries.filter((e) => text.includes(e.value));
+  return separate(
+    text,
+    entries.filter((e) => text.includes(e.value)),
+    known,
+  );
+}
+// Rules may find two values that partly overlap, which no copy can show.
+// The values already reviewed win, then the earlier rules.
+function separate(text: string, entries: Entry[], known: Entry[]) {
+  try {
+    locate(text, entries);
+    return entries;
+  } catch {
+    const kept = entries.filter((e) => known.includes(e));
+    for (const e of entries)
+      if (!kept.includes(e))
+        try {
+          locate(text, [...kept, e]);
+          kept.push(e);
+        } catch {
+          // Left to the reviewer: the overlapping value stays visible.
+        }
+    return entries.filter((e) => kept.includes(e));
+  }
 }
 
 // Titles before a name: kept in the text, outside the protected value.

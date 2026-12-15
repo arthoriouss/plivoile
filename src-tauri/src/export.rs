@@ -6,6 +6,7 @@ fn allowed(name: &str) -> bool {
         name,
         "copie.docx"
             | "copie.xlsx"
+            | "copie.pdf"
             | "copie.txt"
             | "restitution.docx"
             | "restitution.txt"
@@ -59,6 +60,7 @@ mod tests {
     fn only_known_export_names() {
         assert!(allowed("copie.docx"));
         assert!(allowed("copie.xlsx"));
+        assert!(allowed("copie.pdf"));
         assert!(allowed("espace.plivoile"));
         assert!(allowed("restitution.xlsx"));
         assert!(!allowed("copie.xlsm"));

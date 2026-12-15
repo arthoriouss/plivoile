@@ -291,7 +291,7 @@ function App() {
         <label className="field">
           {phraseOptional ? "Phrase secrète (facultative)" : "Phrase secrète"}
           <input
-            autoComplete="off"
+            autoComplete={file ? "off" : "new-password"}
             type="password"
             placeholder={
               phraseOptional
@@ -305,6 +305,11 @@ function App() {
       )}
       {file && fileNeedsPhrase === false && (
         <small>Coffre lié à cet ordinateur : aucune phrase secrète.</small>
+      )}
+      {file && fileNeedsPhrase && (
+        <small>
+          Coffre chiffré par une phrase secrète : saisissez celle de l’export.
+        </small>
       )}
     </>
   );
@@ -534,8 +539,8 @@ function App() {
                   <strong>Déposez un fichier</strong>
                   <span>ou parcourez cet ordinateur</span>
                   <small>
-                    Word (.docx) · Excel (.xlsx) · 20 Mo · Texte UTF-8 (.txt) ·
-                    5 Mo
+                    PDF · Word (.docx) · Excel (.xlsx) · 20 Mo · Texte UTF-8
+                    (.txt) · 5 Mo
                   </small>
                 </button>
                 <input
@@ -543,7 +548,7 @@ function App() {
                   type="file"
                   aria-label="Document"
                   hidden
-                  accept=".txt,.docx,.xlsx"
+                  accept=".txt,.docx,.xlsx,.pdf"
                   onChange={(e) => {
                     if (e.target.files?.length) read(e.target.files);
                     e.target.value = "";

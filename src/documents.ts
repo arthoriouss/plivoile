@@ -35,8 +35,14 @@ export async function readSource(file: File): Promise<Source> {
     const read = office(new Uint8Array(await file.arrayBuffer()));
     return { text: read.text, office: read };
   }
+  if (/\.pdf$/i.test(file.name)) {
+    if (file.size > maxOfficeFile) throw Error("Le fichier dépasse 20 Mo.");
+    const { readPdf } = await import("./pdfRead");
+    const read = await readPdf(new Uint8Array(await file.arrayBuffer()));
+    return { text: read.text, office: read };
+  }
   throw Error(
-    "Formats pris en charge : Word (.docx), Excel (.xlsx) et texte (.txt).",
+    "Formats pris en charge : PDF, Word (.docx), Excel (.xlsx) et texte (.txt).",
   );
 }
 

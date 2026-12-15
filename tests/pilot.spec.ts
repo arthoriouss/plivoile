@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { zipSync, strToU8, unzipSync, strFromU8 } from "fflate";
+import { zipSync, strToU8, unzipSync, unzlibSync, strFromU8 } from "fflate";
 import { readFile } from "node:fs/promises";
 import { word } from "../src/documents";
 const button = (page: Page, name: string) =>
@@ -111,7 +111,7 @@ test("Word modifié en place, images confirmées, puis restitué dans le même d
   parts["word/media/image1.png"] = new Uint8Array([
     137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0, 73, 69, 78, 68, 0, 0, 0, 0,
   ]);
-  const input = page.locator('input[accept=".txt,.docx,.xlsx"]');
+  const input = page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]');
   await input.setInputFiles({
     name: "original.docx",
     mimeType: "application/octet-stream",
@@ -168,7 +168,7 @@ test("un Word avec modifications suivies est refusé avec une explication", asyn
       '<w:ins w:id="1" w:author="Relecteur"><w:r><w:t>ajout</w:t></w:r></w:ins><w:r>',
     ),
   );
-  await page.locator('input[accept=".txt,.docx,.xlsx"]').setInputFiles({
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
     name: "suivi.docx",
     mimeType: "application/octet-stream",
     buffer: Buffer.from(zipSync(parts)),
@@ -208,7 +208,7 @@ test("Excel modifié en place puis restitué dans le même classeur", async ({
       head +
       `<worksheet ${S}><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1"><f>SUM(1,2)</f><v>3</v></c></row></sheetData></worksheet>`,
   };
-  const input = page.locator('input[accept=".txt,.docx,.xlsx"]');
+  const input = page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]');
   await input.setInputFiles({
     name: "classeur.xlsx",
     mimeType: "application/octet-stream",
@@ -251,6 +251,101 @@ test("Excel modifié en place puis restitué dans le même classeur", async ({
   expect(strFromU8(unzipSync(restored)["xl/sharedStrings.xml"])).toContain(
     '<rPr><b/></rPr><t xml:space="preserve">M. Jean Martin</t>',
   );
+});
+// Fictional one-page PDF written by hand: two lines of Helvetica text.
+function simplePdf(lines: string[]) {
+  const content = lines
+    .map((l, i) => `BT /F1 14 Tf 72 ${760 - 24 * i} Td (${l}) Tj ET`)
+    .join("\n");
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+  ];
+  let out = "%PDF-1.4\n";
+  const offsets = objects.map((body, i) => {
+    const at = out.length;
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return at;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const at of offsets) out += String(at).padStart(10, "0") + " 00000 n \n";
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, "latin1");
+}
+// Text layer of a copy: inflate each content stream, decode its hex strings.
+function layer(pdf: Buffer) {
+  const raw = pdf.toString("latin1");
+  let text = "";
+  for (const m of raw.matchAll(/\/FlateDecode >>\nstream\n/g)) {
+    const start = m.index + m[0].length;
+    const end = raw.indexOf("\nendstream", start);
+    const content = strFromU8(unzlibSync(pdf.subarray(start, end)));
+    for (const h of content.matchAll(/<([0-9a-f]*)> Tj/g))
+      // Readers may cut a line into several runs: join them as they do.
+      text += Buffer.from(h[1], "hex").toString("latin1");
+  }
+  return text;
+}
+test("PDF : copie avec codes puis restitution", async ({ page }) => {
+  test.setTimeout(120000);
+  const input = page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]');
+  await input.setInputFiles({
+    name: "lettre.pdf",
+    mimeType: "application/pdf",
+    buffer: simplePdf([
+      "Mandataire : M. Jean Martin",
+      "Objet : revue annuelle",
+    ]),
+  });
+  // The dev server serves pdf.js slowly on first use.
+  await expect(page.getByLabel("Phrase secrète du coffre")).toBeVisible({
+    timeout: 30000,
+  });
+  await page.getByLabel("Phrase secrète du coffre").fill(secret);
+  await expect(page.locator("#export-blockers")).toContainText(
+    "vérification du PDF",
+  );
+  await page.locator("#images-ok").check();
+  const [pdf, vault] = await download(
+    page,
+    "Exporter la copie et le coffre",
+    2,
+  );
+  expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+  expect(pdf.toString("latin1")).not.toMatch(/Jean|Martin/);
+  const copy = layer(pdf);
+  expect(copy).toMatch(/\[\[PER_[0-9A-F]{12}\]\]/);
+  expect(copy).toContain("revue annuelle");
+  expect(copy).not.toMatch(/Jean|Martin/);
+  await page.reload();
+  await button(page, "Restituer").click();
+  await page.locator('input[accept=".plivoile"]').setInputFiles({
+    name: "mission.plivoile",
+    mimeType: "application/octet-stream",
+    buffer: vault,
+  });
+  await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
+  await button(page, "Déverrouiller").click();
+  await input.setInputFiles({
+    name: "reponse.pdf",
+    mimeType: "application/pdf",
+    buffer: pdf,
+  });
+  const [restored] = await download(page, "Enregistrer la restitution");
+  expect(layer(restored)).toContain("M. Jean Martin");
+});
+test("PDF protégé ou numérisé : refus explicite", async ({ page }) => {
+  const input = page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]');
+  await input.setInputFiles({
+    name: "abime.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4\nrien\n%%EOF\n"),
+  });
+  await expect(page.getByRole("status")).toContainText("PDF illisible");
 });
 test("un marqueur inconnu bloque la restitution", async ({ page }) => {
   await button(page, "Essayer un exemple").click();
