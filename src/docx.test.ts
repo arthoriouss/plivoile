@@ -1,7 +1,8 @@
 // Fictional Word packages, generated in memory: no file from a real client.
 import { describe, expect, it } from "vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { decode, readDocx, stripImage } from "./docx";
+import { readDocx } from "./docx";
+import { decode, stripImage } from "./ooxml";
 import { locate, makeEntry, restore, transform } from "./engine";
 
 const W =

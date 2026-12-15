@@ -579,11 +579,22 @@ export function Review({
           {source.office && (
             <small>
               <Info />
-              {back
-                ? "Restitution dans le document Word renvoyé : sa mise en page est conservée."
-                : "Mise en page, tableaux, en-têtes et pieds de page conservés. Auteurs, propriétés et métadonnées des images sont retirés."}
+              {source.office.format === "xlsx"
+                ? back
+                  ? "Restitution dans le classeur renvoyé : formules, mises en forme et feuilles sont conservées. Un nombre protégé revient sous forme de texte."
+                  : "Formules, mises en forme et feuilles conservées ; seuls les textes entre guillemets des formules changent. Auteurs, propriétés et métadonnées des images sont retirés."
+                : back
+                  ? "Restitution dans le document Word renvoyé : sa mise en page est conservée."
+                  : "Mise en page, tableaux, en-têtes et pieds de page conservés. Auteurs, propriétés et métadonnées des images sont retirés."}
             </small>
           )}
+          {!back &&
+            source.office?.notes.map((note) => (
+              <small key={note}>
+                <Info />
+                {note}
+              </small>
+            ))}
           {!back && (
             <>
               <label className="field">

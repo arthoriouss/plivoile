@@ -534,7 +534,8 @@ function App() {
                   <strong>Déposez un fichier</strong>
                   <span>ou parcourez cet ordinateur</span>
                   <small>
-                    Word (.docx) · 20 Mo · Texte UTF-8 (.txt) · 5 Mo
+                    Word (.docx) · Excel (.xlsx) · 20 Mo · Texte UTF-8 (.txt) ·
+                    5 Mo
                   </small>
                 </button>
                 <input
@@ -542,7 +543,7 @@ function App() {
                   type="file"
                   aria-label="Document"
                   hidden
-                  accept=".txt,.docx"
+                  accept=".txt,.docx,.xlsx"
                   onChange={(e) => {
                     if (e.target.files?.length) read(e.target.files);
                     e.target.value = "";
