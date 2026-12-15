@@ -15,6 +15,14 @@ from .onnx_fp32_validation import compare, measure
 VARIANTS = ("fp16", "int8")
 
 
+def companions(fp32_dir, target):
+    """Copy everything exported beside the graph, including the tokenizer with
+    the GLiNER special tokens: without it every variant detects nothing."""
+    for item in fp32_dir.iterdir():
+        if item.name != "model.onnx" and item.is_file():
+            shutil.copyfile(item, target / item.name)
+
+
 def convert(fp32_dir, target, variant):
     if variant not in VARIANTS:
         raise ValueError("Unsupported variant.")
@@ -36,7 +44,7 @@ def convert(fp32_dir, target, variant):
         from onnxruntime.quantization import QuantType, quantize_dynamic
 
         quantize_dynamic(str(source), str(graph), weight_type=QuantType.QInt8)
-    shutil.copyfile(fp32_dir / "gliner_config.json", target / "gliner_config.json")
+    companions(fp32_dir, target)
     if not graph.is_file():
         raise RuntimeError("Missing converted graph.")
 
