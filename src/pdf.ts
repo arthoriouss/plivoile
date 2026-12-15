@@ -17,6 +17,11 @@ export type Piece = { text: string; item?: number };
  */
 export function remap(pieces: Piece[], spans: Span[]) {
   const texts = new Map<number, string>();
+  /** Per run: which characters change, and into what. */
+  const edits = new Map<
+    number,
+    { start: number; end: number; text: string }[]
+  >();
   let pos = 0,
     i = 0,
     result = "";
@@ -31,21 +36,27 @@ export function remap(pieces: Piece[], spans: Span[]) {
         pos = end;
         break;
       }
-      if (piece.item === undefined)
+      const item =
+        piece.item ??
         fail(
           "Une valeur protégée est coupée par un saut de ligne dans le PDF : sélectionnez-la sans.",
         );
+      const from = Math.max(pos, span.start) - begin;
+      const token = pos <= span.start ? span.entry.token : "";
       if (pos <= span.start)
         text +=
           piece.text.slice(pos - begin, span.start - begin) + span.entry.token;
       pos = Math.min(end, span.end);
+      const list = edits.get(item) ?? [];
+      list.push({ start: from, end: pos - begin, text: token });
+      edits.set(item, list);
       if (pos === span.end) i++;
     }
     result += text;
     if (piece.item !== undefined && text !== piece.text)
       texts.set(piece.item, text);
   }
-  return { texts, text: result };
+  return { texts, text: result, edits };
 }
 
 // ---------------------------------------------------------------------------
@@ -54,9 +65,10 @@ export function remap(pieces: Piece[], spans: Span[]) {
 // the blank space after the run allows it. Otherwise the box takes in the next
 // runs of the same line, which are drawn again after it, instead of the new
 // text spilling over them; only then is the text narrowed, down to 55 %. A
-// much shorter text takes them in as well, so that the line closes up. The invisible layer of a redrawn run is written word by
-// word where each word is drawn: reading the copy back then gives each code
-// at its place in the image, so a restoration covers exactly that code.
+// much shorter text takes them in as well, so that the line closes up. The
+// invisible layer of a redrawn run is written word by word where each word is
+// drawn: reading the copy back then gives each code at its place in the
+// image, so a restoration covers exactly that code.
 
 /** A text run as pdf.js reads it, in page space. */
 export type Run = {

@@ -11,7 +11,12 @@ export const maxText = 100000;
 
 /** Spans to replace in a piece of text: protection or restoration. */
 export type Spans = (text: string) => Span[];
-export type Written = { blob: Blob; text: string };
+export type Written = {
+  blob: Blob;
+  text: string;
+  /** How the copy was made, when the user should know it. */
+  note?: string;
+};
 export type Office = {
   format: "docx" | "xlsx" | "pdf";
   text: string;
