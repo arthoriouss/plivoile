@@ -65,7 +65,10 @@ manifest check. On a reviewed checkout, build an unsigned test installer:
 ```
 
 The script resolves hash-pinned dependencies, downloads the GLiNER weights,
-exports the ONNX graph and stages the engine. It then runs the release engine
+exports the ONNX graph, converts it to FP16 and stages the engine. The FP16
+graph is half the size of FP32 with the same candidates on the PPB holdouts,
+except for one reviewed span boundary (see
+[ONNX_VARIANTS.md](experiments/ONNX_VARIANTS.md)). It then runs the release engine
 path on the staged folder (`staged_release_engine`, which also re-verifies
 the folder after analysis) and builds the installer with the manifest digest
 embedded. It publishes nothing.

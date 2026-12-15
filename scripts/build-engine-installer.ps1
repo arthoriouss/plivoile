@@ -39,7 +39,8 @@ try {
         $env:HF_HUB_OFFLINE = '1'
         $env:TRANSFORMERS_OFFLINE = '1'
         Invoke-Step 'Export ONNX' { & $py -m plivoile_engine.onnx_fp32_validation --source (Join-Path $work 'gliner-source') --target (Join-Path $work 'gliner-onnx') --mode export }
-        Invoke-Step 'Stage engine' { & $py experiments/stage_windows_engine.py --destination $stage --source-model (Join-Path $work 'gliner-source') --graph (Join-Path $work 'gliner-onnx') }
+        Invoke-Step 'Convert to FP16' { & $py -m plivoile_engine.onnx_variants --mode convert --variant fp16 --fp32 (Join-Path $work 'gliner-onnx') --target (Join-Path $work 'gliner-fp16') }
+        Invoke-Step 'Stage engine' { & $py experiments/stage_windows_engine.py --destination $stage --source-model (Join-Path $work 'gliner-source') --graph (Join-Path $work 'gliner-fp16') }
     } finally {
         Pop-Location
         Remove-Item Env:\HF_HUB_OFFLINE, Env:\TRANSFORMERS_OFFLINE -ErrorAction SilentlyContinue

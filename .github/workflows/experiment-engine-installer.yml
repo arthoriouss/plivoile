@@ -11,6 +11,7 @@ on:
       - "src-tauri/src/engine_manifest.rs"
       - "src-tauri/src/hybrid_host.rs"
       - "engine/experiments/stage_windows_engine.py"
+      - "engine/src/plivoile_engine/onnx_variants.py"
       - "engine/src/plivoile_engine/staging_manifest.py"
       - ".github/workflows/experiment-engine-installer.yml"
   workflow_dispatch:
@@ -61,9 +62,12 @@ jobs:
           $env:HF_HUB_OFFLINE = "1"; $env:TRANSFORMERS_OFFLINE = "1"
           uv run --no-sync --offline python -m plivoile_engine.onnx_fp32_validation --source "$env:RUNNER_TEMP/gliner-source" --target "$env:RUNNER_TEMP/gliner-onnx" --mode export
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          uv run --no-sync --offline python experiments/stage_windows_engine.py --destination "$env:GITHUB_WORKSPACE/engine-stage" --source-model "$env:RUNNER_TEMP/gliner-source" --graph "$env:RUNNER_TEMP/gliner-onnx"
+          # Ship the FP16 graph: same candidates as FP32 on the PPB holdouts at half the size.
+          uv run --no-sync --offline python -m plivoile_engine.onnx_variants --mode convert --variant fp16 --fp32 "$env:RUNNER_TEMP/gliner-onnx" --target "$env:RUNNER_TEMP/gliner-fp16"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Remove-Item -Recurse -Force "$env:RUNNER_TEMP/gliner-source", "$env:RUNNER_TEMP/gliner-onnx"
+          uv run --no-sync --offline python experiments/stage_windows_engine.py --destination "$env:GITHUB_WORKSPACE/engine-stage" --source-model "$env:RUNNER_TEMP/gliner-source" --graph "$env:RUNNER_TEMP/gliner-fp16"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item -Recurse -Force "$env:RUNNER_TEMP/gliner-source", "$env:RUNNER_TEMP/gliner-onnx", "$env:RUNNER_TEMP/gliner-fp16"
           $anchor = (Get-FileHash "$env:GITHUB_WORKSPACE/engine-stage/engine-manifest.json" -Algorithm SHA256).Hash.ToLowerInvariant()
           "PLIVOILE_ENGINE_MANIFEST_SHA256=$anchor" >> $env:GITHUB_ENV
       # The Rust crate embeds the built frontend.
