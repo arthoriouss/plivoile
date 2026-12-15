@@ -10,6 +10,21 @@ import sysconfig
 from plivoile_engine.staging_manifest import write_manifest, verify_manifest
 
 
+RUNTIME_FILES = {"python.exe", "pythonw.exe", "license.txt"}
+# C++ headers, CMake files and import libraries serve native extension builds,
+# never the interpreter at run time. Licenses stay in the dist-info folders.
+BUILD_ONLY_DIRS = {"include", "share"}
+
+
+def build_only(directory, names):
+    ignored = {n for n in names if n == "__pycache__"}
+    if Path(directory).name == "torch":
+        ignored |= {n for n in names if n in BUILD_ONLY_DIRS}
+    if Path(directory).parent.name == "torch" or Path(directory).name == "lib":
+        ignored |= {n for n in names if n.lower().endswith(".lib")}
+    return ignored
+
+
 def stage(destination, source_model, graph):
     if sys.platform != "win32" or sys.prefix == sys.base_prefix:
         raise RuntimeError("Run in a trusted Windows virtual environment.")
@@ -18,14 +33,17 @@ def stage(destination, source_model, graph):
     runtime = destination / "runtime"
     runtime.mkdir()
     base = Path(sys.base_prefix)
+    # Interpreter, its DLLs and license only: the base folder of a CI Python
+    # may also hold its own setup program.
     for path in base.iterdir():
-        if path.is_file() and path.suffix.lower() in {".exe", ".dll", ".txt"}:
+        name = path.name.lower()
+        if path.is_file() and (name in RUNTIME_FILES or name.endswith(".dll")):
             shutil.copy2(path, runtime / path.name)
     shutil.copytree(base / "DLLs", runtime / "DLLs")
     shutil.copytree(base / "Lib", runtime / "Lib",
                     ignore=shutil.ignore_patterns("site-packages", "__pycache__", "test", "tests"))
     shutil.copytree(Path(sysconfig.get_path("purelib")), runtime / "Lib" / "site-packages",
-                    ignore=shutil.ignore_patterns("__pycache__"))
+                    ignore=build_only)
     engine = Path(__file__).resolve().parents[1]
     shutil.copytree(engine / "src", destination / "src",
                     ignore=shutil.ignore_patterns("__pycache__"))

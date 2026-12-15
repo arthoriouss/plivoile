@@ -22,6 +22,8 @@ coverage/
 .DS_Store
 .venv/
 __pycache__/
+# Staged local engine for installer builds: runtime and model weights.
+/engine-stage/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/

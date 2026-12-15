@@ -70,4 +70,5 @@ Scripts et dépendances dans [engine/experiments](../experiments/README.md).
 - [Plivoile OCR benchmark pilot](experiments/OCR_PILOT.md)
 - [GLiNER FP32 validation](experiments/ONNX_FP32_VALIDATION.md)
 - [GLiNER ONNX quantization pilot](experiments/ONNX_PILOT.md)
+- [GLiNER FP16 and INT8 graphs against FP32](experiments/ONNX_VARIANTS.md)
 - [Real PP-OCRv6 experiment](experiments/PADDLE_REAL.md)
