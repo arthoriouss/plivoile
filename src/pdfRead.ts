@@ -14,11 +14,17 @@ import {
   type OutPage,
   type Piece,
 } from "./pdf";
+import { editPdf, strip, Unsupported, type Edit, type Family } from "./pdfEdit";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 const maxPages = 50;
 const maxCopy = 24_000_000;
 const maxPixels = 16_000_000;
+// 216 dpi keeps small figures sharp; long documents stay at 144 dpi so that
+// the copy fits under its size limit.
+const sharp = 3,
+  plain = 2,
+  longDoc = 15;
 
 type Page = { page: PDFPageProxy; items: TextItem[]; first: number };
 
@@ -105,29 +111,123 @@ export async function readPdf(data: Uint8Array): Promise<Office> {
       (doc.numPages > 1 ? "les " + doc.numPages + " pages" : "la page") +
       " du PDF : aucune donnée à protéger n’y figure en image, en signature ou en dessin.",
     async write(spans, protect) {
-      const { texts, text: next } = remap(pieces, spans(text));
+      const { texts, text: next, edits } = remap(pieces, spans(text));
       for (const value of protect)
         for (const t of [...texts.values(), next])
           if (value && t.includes(value))
             fail(
               "Une valeur protégée subsiste dans le texte du PDF : export bloqué. Signalez ce cas.",
             );
+      const kept = await faithful(data, pages, texts, edits, protect);
+      if (kept)
+        return {
+          blob: new Blob([new Uint8Array(kept)], { type: "application/pdf" }),
+          text: next,
+          note: "Pages d’origine gardées : seul le texte des valeurs a changé.",
+        };
       const out: OutPage[] = [];
-      for (const p of pages) out.push(await render(p, texts));
+      const most = pages.length > longDoc ? plain : sharp;
+      for (const p of pages) out.push(await render(p, texts, most));
       const bytes = writePdf(out);
       if (bytes.length > maxCopy)
         fail("Copie PDF de plus de 24 Mo : découpez le PDF.");
       return {
         blob: new Blob([new Uint8Array(bytes)], { type: "application/pdf" }),
         text: next,
+        note: "Ce PDF ne se modifie pas directement : ses pages sont devenues des images.",
       };
     },
   };
 }
 
-async function render(p: Page, texts: Map<number, string>): Promise<OutPage> {
+/**
+ * The copy that keeps the pages of the original, or undefined when this PDF
+ * cannot be edited in place. It is read back before use: its text must be the
+ * expected one, and no protected value may remain.
+ */
+async function faithful(
+  data: Uint8Array,
+  pages: Page[],
+  texts: Map<number, string>,
+  edits: Map<number, { start: number; end: number; text: string }[]>,
+  protect: string[],
+): Promise<Uint8Array | undefined> {
+  let bytes: Uint8Array;
+  try {
+    bytes = editPdf(
+      data,
+      pages.map((p) => p.items.map((i) => i.str)),
+      pages.map((p) =>
+        p.items.flatMap((_, i): Edit[] =>
+          (edits.get(p.first + i) ?? []).map((e) => ({ item: i, ...e })),
+        ),
+      ),
+      measurer(),
+    );
+  } catch (e) {
+    if (e instanceof Unsupported) return undefined;
+    throw e;
+  }
+  if (bytes.length > maxCopy) return undefined;
+  const task = pdfjs.getDocument({
+    data: bytes.slice(),
+    enableXfa: false,
+    stopAtErrors: true,
+    verbosity: 0,
+  });
+  try {
+    const doc = await task.promise;
+    if (doc.numPages !== pages.length) return undefined;
+    for (const [n, p] of pages.entries()) {
+      const page = await doc.getPage(n + 1);
+      const content = await page.getTextContent();
+      const read = strip(
+        content.items.map((i) => ("str" in i ? i.str : "")).join(""),
+      );
+      const expected = p.items
+        .map((item, i) => texts.get(p.first + i) ?? item.str)
+        .join("");
+      if (read !== strip(expected)) return undefined;
+      for (const value of protect)
+        if (strip(value) && read.includes(strip(value))) return undefined;
+    }
+  } catch {
+    return undefined;
+  } finally {
+    void task.destroy();
+  }
+  return bytes;
+}
+
+/** Widths in em, with the fonts that share the metrics of the PDF ones. */
+function measurer() {
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!ctx) return fail("Rendu du PDF impossible sur ce poste.");
+  const families: Record<Family, string> = {
+    sans: "Arial, Helvetica, sans-serif",
+    serif: '"Times New Roman", Times, serif',
+    mono: '"Courier New", Courier, monospace',
+  };
+  return (text: string, style: number, family: Family) => {
+    ctx.font =
+      (style & 2 ? "italic " : "") +
+      (style & 1 ? "bold " : "") +
+      "100px " +
+      families[family];
+    return ctx.measureText(text).width / 100;
+  };
+}
+
+async function render(
+  p: Page,
+  texts: Map<number, string>,
+  most: number,
+): Promise<OutPage> {
   const base = p.page.getViewport({ scale: 1 });
-  const scale = Math.min(2, Math.sqrt(maxPixels / (base.width * base.height)));
+  const scale = Math.min(
+    most,
+    Math.sqrt(maxPixels / (base.width * base.height)),
+  );
   const viewport = p.page.getViewport({ scale });
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(viewport.width);
@@ -197,7 +297,7 @@ async function render(p: Page, texts: Map<number, string>): Promise<OutPage> {
   }
 
   const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", 0.85),
+    canvas.toBlob(resolve, "image/jpeg", 0.92),
   );
   if (!blob) return fail("Rendu du PDF impossible sur ce poste.");
   const jpeg = new Uint8Array(await blob.arrayBuffer());

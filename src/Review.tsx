@@ -255,14 +255,18 @@ export function Review({
       const after = noted
         ? ""
         : " L’historique n’a pas pu noter ce fichier ; le coffre de la mission est bien enregistré.";
+      const how = written?.note ? " " + written.note : "";
       if (back)
         return onMessage(
-          "Restitution enregistrée. Conservez-la hors de l’espace IA." + after,
+          "Restitution enregistrée. Conservez-la hors de l’espace IA." +
+            how +
+            after,
         );
       onMessage(
         (kept
           ? "Copie IA enregistrée. Son coffre est gardé dans l’historique de cet ordinateur : restituez depuis l’onglet Historique."
           : "Copie IA enregistrée. Hors application de bureau, l’historique ne dure que cette session : exportez le coffre avant de fermer.") +
+          how +
           after,
       );
     } catch (err) {
@@ -586,8 +590,8 @@ export function Review({
               <Info />
               {source.office.format === "pdf"
                 ? back
-                  ? "Restitution dans le PDF renvoyé : chaque code est recouvert par sa valeur d’origine."
-                  : "Chaque page devient une image où les valeurs protégées sont recouvertes par leur code, avec une couche de texte pour l’IA. Ouvrez la copie et vérifiez chaque page avant de la partager."
+                  ? "Restitution dans le PDF renvoyé : chaque code est remplacé par sa valeur d’origine."
+                  : "Les pages d’origine sont gardées et chaque valeur protégée est remplacée par son code dans le texte. Si le PDF ne s’y prête pas, chaque page devient une image avec une couche de texte pour l’IA. Ouvrez la copie et vérifiez chaque page avant de la partager."
                 : source.office.format === "xlsx"
                   ? back
                     ? "Restitution dans le classeur renvoyé : formules, mises en forme et feuilles sont conservées. Un nombre protégé revient sous forme de texte."

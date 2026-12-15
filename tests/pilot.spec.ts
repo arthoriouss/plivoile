@@ -290,7 +290,8 @@ function simplePdf(lines: string[]) {
   out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(out, "latin1");
 }
-// Text layer of a copy: inflate each content stream, decode its hex strings.
+// Text of a copy: inflate each content stream, decode its strings in order.
+// Enough for the one-byte fonts of these fictional files.
 function layer(pdf: Buffer) {
   const raw = pdf.toString("latin1");
   let text = "";
@@ -298,9 +299,12 @@ function layer(pdf: Buffer) {
     const start = m.index + m[0].length;
     const end = raw.indexOf("\nendstream", start);
     const content = strFromU8(unzlibSync(pdf.subarray(start, end)));
-    for (const h of content.matchAll(/<([0-9a-f]*)> Tj/g))
-      // Readers may cut a line into several runs: join them as they do.
-      text += Buffer.from(h[1], "hex").toString("latin1");
+    // Readers may cut a line into several runs: join them as they do.
+    for (const s of content.matchAll(/<([0-9a-fA-F]*)>|\(((?:\\.|[^\\)])*)\)/g))
+      text +=
+        s[1] !== undefined
+          ? Buffer.from(s[1], "hex").toString("latin1")
+          : s[2].replace(/\\(.)/g, "$1");
   }
   return text;
 }
@@ -325,6 +329,10 @@ test("PDF : copie avec codes puis restitution", async ({ page }) => {
   );
   await page.locator("#images-ok").check();
   const [pdf] = await download(page, "Exporter la copie");
+  // A plain page is edited in place, not turned into an image.
+  await expect(page.getByRole("status")).toContainText(
+    "Pages d’origine gardées",
+  );
   const vault = await exportVault(page);
   expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
   expect(pdf.toString("latin1")).not.toMatch(/Jean|Martin/);
