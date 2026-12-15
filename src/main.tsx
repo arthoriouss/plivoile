@@ -19,8 +19,11 @@ import {
 import { detect, type Entry } from "./engine";
 import {
   analyzeHybrid,
+  cancelHybrid,
   engineExpected,
   hybridPossible,
+  warmEngine,
+  type Engine,
   mergeCandidates,
 } from "./hybrid";
 import { plain, readSource, type Source } from "./documents";
@@ -50,6 +53,7 @@ function App() {
   const [pdfPilot, setPdfPilot] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [pending, setPending] = useState(false);
+  const [engine, setEngine] = useState<Engine>("absent");
   const [drag, setDrag] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   // Latest values for the hybrid analysis that resolves after a render.
@@ -58,6 +62,19 @@ function App() {
   useEffect(() => {
     latest.current = { job, known };
   });
+  // Load the local engine at launch: its model takes about half a minute.
+  const warming = useRef<Promise<void> | undefined>(undefined);
+  function warm() {
+    warming.current ??= (async () => {
+      if (!(await engineExpected())) return;
+      setEngine("warming");
+      setEngine(await warmEngine());
+      warming.current = undefined;
+    })();
+  }
+  useEffect(() => {
+    if (hybridPossible()) warm();
+  }, []);
   function nav(mode: boolean) {
     if (
       job &&
@@ -112,6 +129,14 @@ function App() {
     const added = merged.entries.filter((e) => !known.includes(e));
     setKnown([...known, ...added]);
     setJob({ ...job, ...merged, analysis: "complete" });
+  }
+  // The rules stay; the worker is killed, then loaded again for later.
+  function cancelDeep() {
+    const { job } = latest.current;
+    if (!job || job.analysis !== "pending") return;
+    run.current++;
+    setJob({ ...job, analysis: "cancelled" });
+    void cancelHybrid().then(warm);
   }
   async function attempt(action: () => void | Promise<void>) {
     if (pending) return;
@@ -386,6 +411,7 @@ function App() {
               setNotice("");
             }}
             onMessage={setNotice}
+            onCancel={cancelDeep}
             onAdd={(e) => {
               if (known.length >= 500)
                 return setNotice("Limite de la mission atteinte.");
@@ -411,6 +437,18 @@ function App() {
                     : "Le coffre contient les correspondances enregistrées avec la copie IA."
                   : "Plivoile repère les données sensibles, vous montre ce que l’IA verra, puis enregistre la copie et son coffre."}
               </p>
+              {!back && (engine === "warming" || engine === "failed") && (
+                <p
+                  className={
+                    "analysis " + (engine === "warming" ? "pending" : "partial")
+                  }
+                  role="status"
+                >
+                  {engine === "warming"
+                    ? "Préparation du moteur local…"
+                    : "Moteur local indisponible : l’analyse se limitera aux règles, avec une relecture confirmée."}
+                </p>
+              )}
             </header>
             {back && !known.length ? (
               <form

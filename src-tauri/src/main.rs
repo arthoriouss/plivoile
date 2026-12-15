@@ -15,16 +15,25 @@ fn main() {
         engine_bridge::check_local_engine,
         hybrid_host::local_engine_expected,
         hybrid_host::analyze_local,
+        hybrid_host::warm_local_engine,
+        hybrid_host::cancel_local_analysis,
         pdf_pilot::analyze_pdf_pilot
     ]);
     #[cfg(not(debug_assertions))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         export::save_copy,
         hybrid_host::local_engine_expected,
-        hybrid_host::analyze_local
+        hybrid_host::analyze_local,
+        hybrid_host::warm_local_engine,
+        hybrid_host::cancel_local_analysis
     ]);
     builder
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .run(tauri::generate_context!())
-        .expect("Impossible de démarrer Plivoile");
+        .build(tauri::generate_context!())
+        .expect("Impossible de démarrer Plivoile")
+        .run(|_, event| {
+            if let tauri::RunEvent::Exit = event {
+                hybrid_host::shutdown();
+            }
+        });
 }

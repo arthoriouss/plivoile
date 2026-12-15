@@ -3,8 +3,14 @@ import { makeEntry, type Entry } from "./engine";
 import { reviewCandidates, type Candidate } from "./nlpReview";
 
 // rules: the hybrid engine is not part of this build; pending: running;
-// complete: its candidates are merged; partial: it failed, rules only.
-export type Analysis = "rules" | "pending" | "complete" | "partial";
+// complete: its candidates are merged; partial: it failed, rules only;
+// cancelled: the user stopped it, rules only.
+export type Analysis =
+  "rules" | "pending" | "complete" | "partial" | "cancelled";
+
+// The local engine before any document: absent from this build, loading
+// its model, ready, or unable to start.
+export type Engine = "absent" | "warming" | "ready" | "failed";
 
 // Only the desktop app can host the local engine.
 export const hybridPossible = () => isTauri();
@@ -19,6 +25,20 @@ export function engineExpected() {
     () => true,
   );
   return expected;
+}
+
+/** Start and load the local engine, so the first document does not wait. */
+export async function warmEngine(): Promise<Engine> {
+  if (!(await engineExpected())) return "absent";
+  return invoke("warm_local_engine").then(
+    () => "ready",
+    () => "failed",
+  );
+}
+
+/** Stop the running analysis; its worker is killed and must warm again. */
+export async function cancelHybrid() {
+  await invoke("cancel_local_analysis").catch(() => undefined);
 }
 
 export async function analyzeHybrid(text: string): Promise<Candidate[]> {
