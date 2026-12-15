@@ -285,7 +285,8 @@ function layer(pdf: Buffer) {
     const end = raw.indexOf("\nendstream", start);
     const content = strFromU8(unzlibSync(pdf.subarray(start, end)));
     for (const h of content.matchAll(/<([0-9a-f]*)> Tj/g))
-      text += Buffer.from(h[1], "hex").toString("latin1") + "\n";
+      // Readers may cut a line into several runs: join them as they do.
+      text += Buffer.from(h[1], "hex").toString("latin1");
   }
   return text;
 }

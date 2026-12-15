@@ -252,15 +252,17 @@ export function Review({
         return onMessage(
           "Restitution enregistrée. Conservez-la hors de l’espace IA.",
         );
-      const sealed =
-        secret || !here
-          ? await seal(mission, secret)
-          : await sealHere(mission, here);
+      const phrase = !!secret || !here;
+      const sealed = phrase
+        ? await seal(mission, secret)
+        : await sealHere(mission, here);
       const vault = await save(sealed, "mission.plivoile");
       setSecret("");
       onMessage(
         vault
-          ? "Copie IA et coffre enregistrés. Gardez le coffre hors de l’espace IA."
+          ? phrase
+            ? "Copie IA et coffre enregistrés. Le coffre est chiffré par la phrase secrète saisie : elle sera demandée pour restituer. Gardez-le hors de l’espace IA."
+            : "Copie IA et coffre enregistrés. Le coffre s’ouvre sur cet ordinateur sans phrase secrète. Gardez-le hors de l’espace IA."
           : "Copie enregistrée, coffre non enregistré. Sauvegardez-le depuis le menu avant de fermer la mission.",
       );
     } catch (err) {
@@ -611,7 +613,7 @@ export function Review({
                 <input
                   ref={secretField}
                   type="password"
-                  autoComplete="off"
+                  autoComplete="new-password"
                   placeholder={
                     here
                       ? "Pour restituer sur un autre poste"

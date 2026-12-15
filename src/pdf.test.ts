@@ -17,7 +17,8 @@ async function textOf(bytes: Uint8Array) {
   const out: string[] = [];
   for (let n = 1; n <= doc.numPages; n++) {
     const content = await (await doc.getPage(n)).getTextContent();
-    out.push(content.items.map((i) => ("str" in i ? i.str : "")).join("|"));
+    // Runs are joined as the import joins them.
+    out.push(content.items.map((i) => ("str" in i ? i.str : "")).join(""));
   }
   return out;
 }
@@ -81,8 +82,13 @@ describe("writePdf", () => {
           {
             matrix: [12, 0, 0, 12, 50, 800],
             text: "Client : [[PER_0123456789AB]]",
+            width: 0,
           },
-          { matrix: [12, 0, 0, 12, 50, 780], text: "Montant : 1 250 €" },
+          {
+            matrix: [12, 0, 0, 12, 50, 780],
+            text: "Montant : 1 250 €",
+            width: 9,
+          },
         ],
       },
       { width: 595, height: 842, jpeg, pixels: [1, 1], texts: [] },
@@ -108,7 +114,7 @@ describe("writePdf", () => {
         height: 100,
         jpeg,
         pixels: [1, 1],
-        texts: [{ matrix: [1, 0, 0, 1, 0, 0], text: "secret" }],
+        texts: [{ matrix: [1, 0, 0, 1, 0, 0], text: "secret", width: 0 }],
       },
     ]);
     const raw = new TextDecoder("latin1").decode(bytes);
@@ -116,6 +122,35 @@ describe("writePdf", () => {
     const start = raw.indexOf("stream\n") + 7;
     const content = unzlibSync(bytes.slice(start, raw.indexOf("\nendstream")));
     expect(new TextDecoder().decode(content)).toContain("<736563726574> Tj");
+  });
+  it("fits a long code into its short value, even at the page edge", async () => {
+    // "Montant", 12 pt, ends 5 pt before the right edge: unfitted, its
+    // code would run 100 pt past the page and lose its end.
+    const bytes = writePdf([
+      {
+        width: 595,
+        height: 842,
+        jpeg,
+        pixels: [1, 1],
+        texts: [
+          { matrix: [12, 0, 0, 12, 40, 700], text: "Désignation", width: 5.7 },
+          {
+            matrix: [12, 0, 0, 12, 540, 700],
+            text: "[[LIBRE_D480BE6BEC4A]]",
+            width: 4.2,
+          },
+        ],
+      },
+    ]);
+    const [page] = await textOf(bytes);
+    expect(page).toContain("[[LIBRE_D480BE6BEC4A]]");
+    const raw = new TextDecoder("latin1").decode(bytes);
+    const start = raw.indexOf("stream\n") + 7;
+    const content = unzlibSync(bytes.slice(start, raw.indexOf("\nendstream")));
+    // 12 × 4.2 / (0.6 × 22 glyphs)
+    expect(new TextDecoder().decode(content)).toContain(
+      "3.8182 0 0 12 540 700 Tm",
+    );
   });
   it("refuses a broken geometry", () => {
     expect(() =>

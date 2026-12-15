@@ -181,6 +181,8 @@ async function render(p: Page, texts: Map<number, string>): Promise<OutPage> {
     texts: p.items.map((item, i) => ({
       matrix: pdfjs.Util.transform(flip, item.transform) as Matrix,
       text: texts.get(p.first + i) ?? item.str,
+      width:
+        item.width / (Math.hypot(item.transform[0], item.transform[1]) || 1),
     })),
   };
 }

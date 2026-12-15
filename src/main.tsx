@@ -291,7 +291,7 @@ function App() {
         <label className="field">
           {phraseOptional ? "Phrase secrète (facultative)" : "Phrase secrète"}
           <input
-            autoComplete="off"
+            autoComplete={file ? "off" : "new-password"}
             type="password"
             placeholder={
               phraseOptional
@@ -305,6 +305,11 @@ function App() {
       )}
       {file && fileNeedsPhrase === false && (
         <small>Coffre lié à cet ordinateur : aucune phrase secrète.</small>
+      )}
+      {file && fileNeedsPhrase && (
+        <small>
+          Coffre chiffré par une phrase secrète : saisissez celle de l’export.
+        </small>
       )}
     </>
   );

@@ -49,8 +49,11 @@ export function remap(pieces: Piece[], spans: Span[]) {
 }
 
 // ---------------------------------------------------------------------------
-// The invisible text layer uses Helvetica with WinAnsi encoding, which
-// covers French. Other characters become "?" in the layer only.
+// The invisible text layer uses Courier with WinAnsi encoding, which covers
+// French. Other characters become "?" in the layer only. Courier glyphs are
+// all 0.6 em wide, so each run can be fitted exactly into the width of the
+// run it replaces: a code longer than its value then never spills past its
+// neighbours or the page edge, where readers drop or split it.
 const special: Record<string, number> = {
   "€": 0x80,
   "‚": 0x82,
@@ -109,7 +112,8 @@ export type OutPage = {
   jpeg: Uint8Array;
   pixels: [number, number];
   /** Text runs of the invisible layer, in page space (y up). */
-  texts: { matrix: Matrix; text: string }[];
+  /** `width`: width of the original run in text space units, 0 if unknown. */
+  texts: { matrix: Matrix; text: string; width: number }[];
 };
 
 /** A minimal PDF 1.7: pages, images, one standard font, nothing else. */
@@ -141,18 +145,25 @@ export function writePdf(pages: OutPage[]): Uint8Array {
   object(2, `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`);
   object(
     3,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>",
   );
   pages.forEach((page, i) => {
     const id = first + 3 * i;
     const w = num(page.width),
       h = num(page.height);
     const lines = [`q ${w} 0 0 ${h} 0 0 cm /Im0 Do Q`, "BT 3 Tr /F1 1 Tf"];
-    for (const t of page.texts)
-      if (t.text)
-        lines.push(
-          t.matrix.map(num).join(" ") + " Tm " + hex(winAnsi(t.text)) + " Tj",
-        );
+    for (const t of page.texts) {
+      const bytes = winAnsi(t.text);
+      if (!bytes.length) continue;
+      const [a, b, c, d, e, f] = t.matrix;
+      const fit = t.width > 0 ? t.width / (0.6 * bytes.length) : 1;
+      lines.push(
+        [a * fit, b * fit, c, d, e, f].map(num).join(" ") +
+          " Tm " +
+          hex(bytes) +
+          " Tj",
+      );
+    }
     lines.push("ET");
     const content = zlibSync(enc.encode(lines.join("\n")));
     object(
