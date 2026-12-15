@@ -313,6 +313,7 @@ test("PDF : copie avec codes puis restitution", async ({ page }) => {
     buffer: simplePdf([
       "Mandataire : M. Jean Martin",
       "Objet : revue annuelle",
+      "Paiement par virement pour M. Jean Martin, en indiquant la reference",
     ]),
   });
   // The dev server serves pdf.js slowly on first use.
@@ -346,7 +347,10 @@ test("PDF : copie avec codes puis restitution", async ({ page }) => {
     buffer: pdf,
   });
   const [restored] = await download(page, "Enregistrer la restitution");
-  expect(layer(restored)).toContain("M. Jean Martin");
+  // The value comes back in the line, and the words after it whole.
+  expect(layer(restored)).toContain(
+    "Paiement par virement pour M. Jean Martin, en indiquant la reference",
+  );
 });
 test("PDF protégé ou numérisé : refus explicite", async ({ page }) => {
   const input = page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]');

@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { unzlibSync } from "fflate";
 import { locate, restore, type Entry } from "./engine";
-import { remap, winAnsi, writePdf, type Piece } from "./pdf";
+import {
+  layoutPage,
+  remap,
+  winAnsi,
+  writePdf,
+  type Piece,
+  type Run,
+} from "./pdf";
 
 const entries: Entry[] = [
   { value: "Jean Martin", kind: "PER", token: "[[PER_0123456789AB]]" },
@@ -12,6 +19,11 @@ const pieces = (...parts: (string | null)[]): Piece[] =>
   parts.map((text, i) => (text === null ? { text: "\n" } : { text, item: i }));
 const join = (p: Piece[]) => p.map((x) => x.text).join("");
 
+async function runsOf(bytes: Uint8Array): Promise<Run[]> {
+  const doc = await getDocument({ data: bytes.slice(), verbosity: 0 }).promise;
+  const content = await (await doc.getPage(1)).getTextContent();
+  return content.items.filter((i) => "str" in i) as Run[];
+}
 async function textOf(bytes: Uint8Array) {
   const doc = await getDocument({ data: bytes.slice(), verbosity: 0 }).promise;
   const out: string[] = [];
@@ -156,5 +168,108 @@ describe("writePdf", () => {
     expect(() =>
       writePdf([{ width: NaN, height: 1, jpeg, pixels: [1, 1], texts: [] }]),
     ).toThrow(/PDF/);
+  });
+});
+
+describe("layoutPage", () => {
+  // Every glyph is half an em wide; text is 10 pt.
+  const measure = (s: string) => s.length / 2;
+  const run = (str: string, x: number, hasEOL = false): Run => ({
+    str,
+    transform: [10, 0, 0, 10, x, 700],
+    width: str.length * 5,
+    hasEOL,
+  });
+  const value = "Bérénice Lefèvre-Duplantier de la Roche-Vauclair";
+  const code = "[[PER_0123456789AB]]";
+  const line = (v: string) =>
+    "Virement de " + v + ", en indiquant la référence";
+  const page = (texts: ReturnType<typeof layoutPage>["texts"]) =>
+    writePdf([
+      {
+        width: 595,
+        height: 842,
+        jpeg,
+        pixels: [1, 1],
+        texts: texts.map((t) => ({ ...t, matrix: t.transform })),
+      },
+    ]);
+
+  it("puts each word of a redrawn run where it is drawn", () => {
+    const { covers, texts } = layoutPage(
+      [run(line(value), 50, true)],
+      () => line(code),
+      measure,
+    );
+    expect(covers).toHaveLength(1);
+    expect(covers[0]).toMatchObject({ text: line(code), scale: 1 });
+    const word = texts.find((t) => t.text.startsWith(code))!;
+    // "Virement de " is 12 glyphs: 6 em, 60 pt.
+    expect(word.transform[4]).toBe(110);
+    // The code, its comma and the space: 22 glyphs.
+    expect(word.width).toBe(11);
+    expect(texts.map((t) => t.text).join("")).toBe(line(code));
+  });
+
+  it("restores a code from the copy exactly where the copy drew it", async () => {
+    const copy = layoutPage(
+      [run(line(value), 50, true)],
+      () => line(code),
+      measure,
+    );
+    const drawn = copy.texts.find((t) => t.text.startsWith(code))!;
+    const runs = await runsOf(page(copy.texts));
+    const back = layoutPage(
+      runs,
+      (i) =>
+        runs[i].str.includes(code)
+          ? runs[i].str.replace(code, value)
+          : undefined,
+      measure,
+    );
+    expect(back.covers).toHaveLength(1);
+    const cover = back.covers[0];
+    // Same start, in em of the text height, whatever the stretched Courier.
+    expect(cover.transform[4]).toBeCloseTo(drawn.transform[4], 2);
+    expect(cover.transform[0]).toBeCloseTo(10, 2);
+    // The longer value takes in the words after it instead of covering them
+    // half: the restored line reads whole.
+    expect(cover.text.startsWith(value + ", ")).toBe(true);
+    expect(cover.box).toBeGreaterThanOrEqual(drawn.width);
+    expect(back.texts.map((t) => t.text).join("")).toBe(line(value));
+  });
+
+  it("stops at a wide gap and at the end of the line", () => {
+    const runs = [
+      run("[[PER_0123456789AB]]", 50),
+      run("Total", 400, true),
+      run("Suite", 50),
+    ];
+    const { covers, texts } = layoutPage(
+      runs,
+      (i) => (i === 0 ? "Bérénice Lefèvre-Duplantier de la Roche" : undefined),
+      measure,
+    );
+    expect(covers).toHaveLength(1);
+    expect(covers[0].text).toBe("Bérénice Lefèvre-Duplantier de la Roche");
+    expect(texts.map((t) => t.text)).toContain("Total");
+    expect(texts.map((t) => t.text)).toContain("Suite");
+  });
+
+  it("narrows the text rather than crossing the page edge", () => {
+    const { covers } = layoutPage(
+      [run("Lyon", 540, true)],
+      () => "[[LOC_0123456789AC]]",
+      measure,
+      (t) => (595 - t[4]) / 10,
+    );
+    expect(covers[0].box).toBeCloseTo(5.5);
+    expect(covers[0].scale).toBeCloseTo(5.5 / 10);
+  });
+
+  it("refuses vertical text", () => {
+    expect(() =>
+      layoutPage([{ ...run("Lyon", 50), dir: "ttb" }], () => "x", measure),
+    ).toThrow(/verticalement/);
   });
 });

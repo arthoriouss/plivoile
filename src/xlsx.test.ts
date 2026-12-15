@@ -98,14 +98,18 @@ const rich = pack({
       '<row r="3"><c r="A3" t="inlineStr"><is>' +
       t("Contact : Camille Bérard") +
       '</is></c><c r="B3" t="str"><f>CONCATENATE("Ateliers Vauclair"," SAS")</f><v>Ateliers Vauclair SAS</v></c></row>',
-    "<headerFooter><oddHeader>&amp;LAteliers Vauclair</oddHeader></headerFooter>",
+    '<hyperlinks><hyperlink ref="A3" r:id="rId5" display="Contact : Camille Bérard" tooltip="Écrire à Camille Bérard"/></hyperlinks>' +
+      "<headerFooter><oddHeader>&amp;LAteliers Vauclair</oddHeader></headerFooter>",
   ),
   "xl/comments1.xml":
     head +
     `<comments ${S}><authors><author>Camille Bérard</author></authors><commentList><comment ref="A1" authorId="0"><text>${run("Voir Ateliers Vauclair")}</text></comment></commentList></comments>`,
+  "xl/persons/person.xml":
+    head +
+    `<personList ${S}><person displayName="Camille Bérard" id="{0D7E2C1A-0000-4000-8000-000000000001}" userId="c.berard@vauclair.example" providerId="AD"/></personList>`,
   "xl/tables/table1.xml":
     head +
-    `<table ${S} id="1" name="T" displayName="T" ref="A1:B2"><tableColumns count="2"><tableColumn id="1" name="Client"/><tableColumn id="2" name="Camille Bérard"/></tableColumns></table>`,
+    `<table ${S} id="1" name="Ventes" displayName="Ventes" ref="A1:B2"><tableColumns count="2"><tableColumn id="1" name="Client"/><tableColumn id="2" name="Camille Bérard"/></tableColumns></table>`,
 });
 
 describe("Excel modifié en place", () => {
@@ -138,8 +142,15 @@ describe("Excel modifié en place", () => {
     expect(strFromU8(files["xl/comments1.xml"])).toContain(
       "<author>Auteur</author>",
     );
-    expect(strFromU8(files["xl/tables/table1.xml"])).toContain(
-      `name="${person.token}"`,
+    const table = strFromU8(files["xl/tables/table1.xml"]);
+    expect(table).toContain(`name="${person.token}"`);
+    // The table's name is used by formulas: it stays.
+    expect(table).toContain('displayName="Ventes"');
+    expect(sheet1).toContain(
+      `display="Contact : ${person.token}" tooltip="Écrire à ${person.token}"`,
+    );
+    expect(strFromU8(files["xl/persons/person.xml"])).toContain(
+      '<person displayName="Auteur" id="{0D7E2C1A-0000-4000-8000-000000000001}" userId="" providerId=""/>',
     );
     for (const [name, bytes] of Object.entries(files)) {
       const content = strFromU8(bytes);
@@ -154,8 +165,10 @@ describe("Excel modifié en place", () => {
     const original = readXlsx(rich).text;
     expect(back.text).toBe(original);
     const files = await open(back.blob);
-    expect(strFromU8(files["xl/worksheets/sheet1.xml"])).toContain(
-      'CONCATENATE("Ateliers Vauclair"," SAS")',
+    const sheet1 = strFromU8(files["xl/worksheets/sheet1.xml"]);
+    expect(sheet1).toContain('CONCATENATE("Ateliers Vauclair"," SAS")');
+    expect(sheet1).toContain(
+      'display="Contact : Camille Bérard" tooltip="Écrire à Camille Bérard"',
     );
   });
 

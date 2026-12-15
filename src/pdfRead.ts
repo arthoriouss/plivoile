@@ -6,7 +6,14 @@ import type { PDFPageProxy } from "pdfjs-dist";
 import type { TextItem } from "pdfjs-dist/types/src/display/api";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { fail, maxText, type Office } from "./ooxml";
-import { remap, writePdf, type Matrix, type OutPage, type Piece } from "./pdf";
+import {
+  layoutPage,
+  remap,
+  writePdf,
+  type Matrix,
+  type OutPage,
+  type Piece,
+} from "./pdf";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 const maxPages = 50;
@@ -136,30 +143,31 @@ async function render(p: Page, texts: Map<number, string>): Promise<OutPage> {
     annotationMode: pdfjs.AnnotationMode.DISABLE,
   }).promise;
 
-  // Covers: the whole run is hidden, then its new text is written on it.
-  p.items.forEach((item, i) => {
-    const next = texts.get(p.first + i);
-    if (next === undefined) return;
-    if (item.dir === "ttb")
-      fail(
-        "Une valeur protégée est écrite verticalement dans le PDF : ce cas n’est pas encore pris en charge.",
-      );
-    const m = pdfjs.Util.transform(viewport.transform, item.transform);
-    const size = Math.hypot(item.transform[0], item.transform[1]) || 1;
-    const width = item.width / size;
-    const font = 100;
+  // Covers: the changed runs are hidden, then their new text is written.
+  const font = 100;
+  ctx.font = font + "px Arial, Helvetica, sans-serif";
+  const { covers, texts: layer } = layoutPage(
+    p.items,
+    (i) => texts.get(p.first + i),
+    (text) => ctx.measureText(text).width / font,
+    (t) => {
+      // Pixels to the right edge, over the pixels of one em across.
+      const m = pdfjs.Util.transform(viewport.transform, t);
+      const em = Math.hypot(m[0], m[1]);
+      return m[1] === 0 && m[0] > 0 ? (canvas.width - m[4]) / em : Infinity;
+    },
+  );
+  for (const c of covers) {
+    const m = pdfjs.Util.transform(viewport.transform, c.transform);
     ctx.save();
     ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
-    ctx.font = font + "px Arial, Helvetica, sans-serif";
-    const needed = (ctx.measureText(next).width / font) * 0.55;
-    const box = Math.max(width, needed);
     ctx.fillStyle = "#eceff3";
-    ctx.fillRect(-0.15, -0.35, box + 0.3, 1.5);
+    ctx.fillRect(-0.15, -0.35, c.box + 0.3, 1.5);
     ctx.fillStyle = "#1d2733";
-    ctx.scale(1 / font, -1 / font);
-    ctx.fillText(next, 0, 0, box * font);
+    ctx.scale(c.scale / font, -1 / font);
+    ctx.fillText(c.text, 0, 0);
     ctx.restore();
-  });
+  }
 
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob(resolve, "image/jpeg", 0.85),
@@ -178,11 +186,10 @@ async function render(p: Page, texts: Map<number, string>): Promise<OutPage> {
     height: base.height,
     jpeg,
     pixels: [Math.ceil(viewport.width), Math.ceil(viewport.height)],
-    texts: p.items.map((item, i) => ({
-      matrix: pdfjs.Util.transform(flip, item.transform) as Matrix,
-      text: texts.get(p.first + i) ?? item.str,
-      width:
-        item.width / (Math.hypot(item.transform[0], item.transform[1]) || 1),
+    texts: layer.map((t) => ({
+      matrix: pdfjs.Util.transform(flip, t.transform) as Matrix,
+      text: t.text,
+      width: t.width,
     })),
   };
 }
