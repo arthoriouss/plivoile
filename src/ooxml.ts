@@ -13,10 +13,16 @@ export const maxText = 100000;
 export type Spans = (text: string) => Span[];
 export type Written = { blob: Blob; text: string };
 export type Office = {
-  format: "docx" | "xlsx";
+  format: "docx" | "xlsx" | "pdf";
   text: string;
   images: number;
   notes: string[];
+  /** Confirmation asked before export, instead of the image one. */
+  check?: string;
+  write: (spans: Spans, protect: string[]) => Written | Promise<Written>;
+};
+/** Word and Excel copies are written at once. */
+export type OfficeNow = Omit<Office, "write"> & {
   write: (spans: Spans, protect: string[]) => Written;
 };
 

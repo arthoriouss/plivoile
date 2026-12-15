@@ -133,7 +133,8 @@ export function Review({
   const [busy, setBusy] = useState(false);
   const [partialOk, setPartialOk] = useState(false);
   const [imagesOk, setImagesOk] = useState(false);
-  const images = back ? 0 : (source.office?.images ?? 0);
+  const check = back ? undefined : source.office?.check;
+  const images = back ? 0 : check ? 1 : (source.office?.images ?? 0);
   const list = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const secretField = useRef<HTMLInputElement>(null);
@@ -204,7 +205,9 @@ export function Review({
       "Analyse partielle : confirmez votre relecture complète du document.",
     images > 0 &&
       !imagesOk &&
-      "Images non analysées : confirmez qu’elles ne contiennent aucune donnée à protéger.",
+      (check
+        ? "Pages non analysées en image : confirmez votre vérification du PDF."
+        : "Images non analysées : confirmez qu’elles ne contiennent aucune donnée à protéger."),
     hints.length === 1 &&
       "Protégez ou laissez visible la suggestion « " + hints[0] + " ».",
     hints.length > 1 &&
@@ -236,7 +239,7 @@ export function Review({
       const text = transform(source.text, spans);
       const stem = back ? "restitution" : "copie";
       const office = source.office;
-      const written = office?.write(
+      const written = await office?.write(
         (part) => (back ? restore(part, entries, false) : locate(part, active)),
         back ? [] : active.map((e) => e.value),
       );
@@ -579,13 +582,17 @@ export function Review({
           {source.office && (
             <small>
               <Info />
-              {source.office.format === "xlsx"
+              {source.office.format === "pdf"
                 ? back
-                  ? "Restitution dans le classeur renvoyé : formules, mises en forme et feuilles sont conservées. Un nombre protégé revient sous forme de texte."
-                  : "Formules, mises en forme et feuilles conservées ; seuls les textes entre guillemets des formules changent. Auteurs, propriétés et métadonnées des images sont retirés."
-                : back
-                  ? "Restitution dans le document Word renvoyé : sa mise en page est conservée."
-                  : "Mise en page, tableaux, en-têtes et pieds de page conservés. Auteurs, propriétés et métadonnées des images sont retirés."}
+                  ? "Restitution dans le PDF renvoyé : chaque code est recouvert par sa valeur d’origine."
+                  : "Chaque page devient une image où les valeurs protégées sont recouvertes par leur code, avec une couche de texte pour l’IA. Ouvrez la copie et vérifiez chaque page avant de la partager."
+                : source.office.format === "xlsx"
+                  ? back
+                    ? "Restitution dans le classeur renvoyé : formules, mises en forme et feuilles sont conservées. Un nombre protégé revient sous forme de texte."
+                    : "Formules, mises en forme et feuilles conservées ; seuls les textes entre guillemets des formules changent. Auteurs, propriétés et métadonnées des images sont retirés."
+                  : back
+                    ? "Restitution dans le document Word renvoyé : sa mise en page est conservée."
+                    : "Mise en page, tableaux, en-têtes et pieds de page conservés. Auteurs, propriétés et métadonnées des images sont retirés."}
             </small>
           )}
           {!back &&
@@ -651,11 +658,11 @@ export function Review({
                 checked={imagesOk}
                 onChange={(e) => setImagesOk(e.target.checked)}
               />
-              {images > 1
-                ? "J’ai vérifié les " + images + " images du document"
-                : "J’ai vérifié l’image du document"}{" "}
-              : aucune ne montre de donnée à protéger (signature, logo client,
-              capture).
+              {check ??
+                (images > 1
+                  ? "J’ai vérifié les " + images + " images du document"
+                  : "J’ai vérifié l’image du document") +
+                  " : aucune ne montre de donnée à protéger (signature, logo client, capture)."}
             </label>
           )}
           {!!reasons.length && !problem && (

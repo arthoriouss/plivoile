@@ -15,7 +15,7 @@ import {
   textEdit,
   writePackage,
   type Edit,
-  type Office,
+  type OfficeNow,
   type Segment,
   type Spans,
   type Tag,
@@ -147,7 +147,7 @@ const rank = (name: string) =>
     /comments/,
   ].findIndex((r) => r.test(name));
 
-export function readDocx(data: Uint8Array): Office {
+export function readDocx(data: Uint8Array): OfficeNow {
   const pkg = openPackage(data, "Document Word", "word/document.xml", refused);
   const order = [...pkg.parts.keys()]
     .filter((n) => bodyPart.test(n))

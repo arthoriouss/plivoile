@@ -21,7 +21,7 @@ import {
   textEdit,
   writePackage,
   type Edit,
-  type Office,
+  type OfficeNow,
   type Package,
   type Segment,
   type Spans,
@@ -265,7 +265,7 @@ function workbook(pkg: Package) {
   return { main, sheets, names, shared };
 }
 
-export function readXlsx(data: Uint8Array): Office {
+export function readXlsx(data: Uint8Array): OfficeNow {
   const pkg = openPackage(data, "Classeur Excel", "xl/workbook.xml", refused);
   const book = workbook(pkg);
   const sheets = book.sheets.map((s) =>
