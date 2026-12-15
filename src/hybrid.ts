@@ -1,5 +1,12 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { makeEntry, type Entry } from "./engine";
+import {
+  aliases,
+  civility,
+  fullNameOf,
+  makeEntry,
+  surnameEntry,
+  type Entry,
+} from "./engine";
 import { reviewCandidates, type Candidate } from "./nlpReview";
 
 // rules: the hybrid engine is not part of this build; pending: running;
@@ -63,6 +70,28 @@ function occurrences(text: string, value: string) {
 const crossing = ([a, b]: [number, number], [c, d]: [number, number]) =>
   a < d && c < b && !(a <= c && d <= b) && !(c <= a && b <= d);
 
+// A field label is not a value: "IBAN" alone, or the "SIREN " before one.
+const fieldLabel =
+  /^(?:IBAN|BIC|SWIFT|SIRET|SIREN|TVA|RCS|NIR|N°|Tél\.?|Téléphone|E-?mail|Courriel)$/iu;
+const leadingLabel =
+  /^(?:IBAN|BIC|SIRET|SIREN|TVA|RCS|NIR|N°|Tél\.?|Téléphone)\s*:?\s+/iu;
+const numeric = new Set(["IBAN", "SIRET", "SIREN", "TVA", "TEL", "NIR"]);
+
+/** The part of a candidate worth protecting, or null for a bare label. */
+export function trimCandidate(text: string, c: Candidate): Candidate | null {
+  let start = c.start;
+  const value = () => text.slice(start, c.end);
+  const label = numeric.has(c.kind) ? leadingLabel : null;
+  const prefix =
+    (label && label.exec(value())) ??
+    (c.kind === "PER" ? civility.exec(value()) : null);
+  if (prefix) start += prefix[0].length;
+  const rest = value();
+  if (fieldLabel.test(rest)) return null;
+  if (numeric.has(c.kind) && (rest.match(/\d/g)?.length ?? 0) < 2) return null;
+  return { ...c, start };
+}
+
 export type Merge = { entries: Entry[]; hints: string[]; dropped: number };
 
 /** Add hybrid candidates to the rule entries of one document. */
@@ -85,7 +114,9 @@ export function mergeCandidates(
       y.end - y.start - (x.end - x.start) ||
       x.start - y.start,
   );
-  for (const candidate of ordered) {
+  for (const found of ordered) {
+    const candidate = trimCandidate(text, found);
+    if (!candidate) continue;
     const value = text.slice(candidate.start, candidate.end);
     if (
       !value.trim() ||
@@ -108,8 +139,24 @@ export function mergeCandidates(
       continue;
     }
     const known = mission.find((e) => e.value === value);
-    result.push(known ?? makeEntry(value, candidate.kind));
+    // A surname alone shares the marker code of its one full name.
+    const full =
+      candidate.kind === "PER" && !value.includes(" ")
+        ? fullNameOf([...mission, ...result], value)
+        : undefined;
+    result.push(
+      known ?? (full ? surnameEntry(full) : makeEntry(value, candidate.kind)),
+    );
     values.add(value);
+    taken.push(...spans);
+  }
+  // Full names found by the engine also cover "Mme Vasseur" further on.
+  for (const alias of aliases(text, [...mission, ...result])) {
+    if (values.has(alias.value) || result.length >= limit) continue;
+    const spans = occurrences(text, alias.value);
+    if (spans.some((s) => taken.some((t) => crossing(s, t)))) continue;
+    result.push(mission.find((e) => e.value === alias.value) ?? alias);
+    values.add(alias.value);
     taken.push(...spans);
   }
   return {

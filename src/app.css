@@ -560,7 +560,7 @@ main {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.filebutton {
+.filepick .filebutton {
   position: relative;
   display: inline-flex;
   align-items: center;

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod device_key;
 #[cfg(any(debug_assertions, test))]
 mod engine_bridge;
 mod engine_manifest;
@@ -12,6 +13,7 @@ fn main() {
     #[cfg(debug_assertions)]
     let builder = builder.invoke_handler(tauri::generate_handler![
         export::save_copy,
+        device_key::device_vault_key,
         engine_bridge::check_local_engine,
         hybrid_host::local_engine_expected,
         hybrid_host::analyze_local,
@@ -22,6 +24,7 @@ fn main() {
     #[cfg(not(debug_assertions))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         export::save_copy,
+        device_key::device_vault_key,
         hybrid_host::local_engine_expected,
         hybrid_host::analyze_local,
         hybrid_host::warm_local_engine,
