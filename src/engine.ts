@@ -26,9 +26,14 @@ const rules: [string, RegExp][] = [
   ["SIRET", /\b\d{3} ?\d{3} ?\d{3} ?\d{5}\b/g],
   ["SIREN", /\b\d{3} ?\d{3} ?\d{3}\b/g],
   ["TEL", /(?<!\d)(?:\+33[ .-]?|0)[1-9](?:[ .-]?\d{2}){4}(?!\d)/g],
+  // A name before its legal form, small words included: "Brasserie des
+  // Tilleuls SAS". `detect` trims a leading common word.
   [
     "ORG",
-    /\b[A-ZÀ-ÖØ-Þ][\p{L}'’-]*(?: [A-ZÀ-ÖØ-Þ][\p{L}'’-]*){0,2} (?:SASU|SARL|SA|SAS|EURL|SCI)\b/gu,
+    new RegExp(
+      `\\b${cap}(?: (?:(?:des|du|de la|d['’]|et) ?)?${cap}){0,3} (?:SASU|SARL|SA|SAS|EURL|SCI)\\b`,
+      "gu",
+    ),
   ],
   [
     "PER",
@@ -63,7 +68,8 @@ export function detect(text: string, known: Entry[] = []): Entry[] {
     throw Error("Le texte contient déjà des marqueurs. Utilisez Restituer.");
   const found = new Map(known.map((e) => [e.value, e]));
   for (const [kind, re] of rules)
-    for (const [value] of text.matchAll(re)) {
+    for (let [value] of text.matchAll(re)) {
+      if (kind === "ORG") value = trimLead(value);
       // Prefer a previously reviewed company name over a longer heuristic match.
       if (
         kind === "ORG" &&
@@ -84,6 +90,17 @@ export function detect(text: string, known: Entry[] = []): Entry[] {
     entries.filter((e) => text.includes(e.value)),
     known,
   );
+}
+// "Note de Brume SAS": the common word and its link are not the name.
+function trimLead(value: string) {
+  const words = value.split(" ");
+  let i = 0;
+  while (i < words.length - 2 && ordinary.has(words[i])) {
+    i++;
+    while (i < words.length - 2 && /^(?:des|du|de|la|d['’]|et)$/.test(words[i]))
+      i++;
+  }
+  return words.slice(i).join(" ");
 }
 // Rules may find two values that partly overlap, which no copy can show.
 // The values already reviewed win, then the earlier rules.
@@ -280,13 +297,21 @@ export function suggest(text: string, entries: Entry[]) {
       i = text.indexOf(e.value, i + 1)
     )
       covered.push([i, i + e.value.length]);
-  const re =
-    /(?<![\p{L}\d'’-])[A-ZÀ-ÖØ-Þ][\p{Ll}'’-]{2,}(?: [A-ZÀ-ÖØ-Þ][\p{Ll}'’-]{2,})*/gu;
+  // A word may be compound: "Marchetti-Rousseau", "Jean-Baptiste".
+  const word = "[A-ZÀ-ÖØ-Þ][\\p{Ll}'’]{2,}(?:-[A-ZÀ-ÖØ-Þ]?[\\p{Ll}'’]+)*";
+  const re = new RegExp(`(?<![\\p{L}\\d'’-])${word}(?: ${word})*`, "gu");
   for (const m of text.matchAll(re)) {
     const before = text.slice(0, m.index);
     let words = m[0].split(" ");
     // A sentence's first word is capitalised anyway: judge only the next ones.
-    if (/(^|[\n.!?:;—–•(«"])\s*$/.test(before)) words = words.slice(1);
+    // After a colon, two capitalised words are rather a name: "Contact :
+    // Margaux Villeneuve", unlike a table heading such as "Désignation Montant".
+    const colon = /:\s*$/.test(before) && words.length > 1;
+    if (
+      /(^|[\n.!?:;—–•(«"])\s*$/.test(before) &&
+      (!colon || ordinary.has(words[0]))
+    )
+      words = words.slice(1);
     words = words.filter((w) => !ordinary.has(w));
     if (!words.length) continue;
     const value = words.join(" ");

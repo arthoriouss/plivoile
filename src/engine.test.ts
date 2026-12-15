@@ -173,6 +173,30 @@ describe("Aide à la vérification", () => {
     expect(detect(text).map((e) => e.value)).not.toContain("Renard");
     expect(suggest(text, detect(text))).toEqual(["Renard"]);
   });
+  it("garde les noms composés et le prénom après deux-points", () => {
+    const text =
+      "Note — Exercice 2026\nDésignation Montant\nPréparée par Hélène Marchetti-Rousseau, expert-comptable.\nContact comptable : Margaux Villeneuve\nLe dossier Saint-Aubin avance.";
+    // A heading at the start of a line keeps only its second word.
+    expect(suggest(text, detect(text))).toEqual([
+      "Montant",
+      "Hélène Marchetti-Rousseau",
+      "Margaux Villeneuve",
+      "Saint-Aubin",
+    ]);
+  });
+  it("ne garde pas un mot banal en tête de phrase ni un tiret final", () => {
+    const text = "Objet : Contrat Orme.\nMonsieur Renard-. Selon Paris, rien.";
+    expect(suggest(text, [])).toEqual(["Orme", "Renard"]);
+  });
+  it("reconnaît une société dont le nom contient des petits mots", () => {
+    const text =
+      "Note de Brume SAS.\nLe bail de la Brasserie des Tilleuls SAS est signé avec Vins d’Alsace et Fils SARL.";
+    const values = detect(text).map((e) => e.value);
+    expect(values).toContain("Brume SAS");
+    expect(values).toContain("Brasserie des Tilleuls SAS");
+    expect(values).toContain("Vins d’Alsace et Fils SARL");
+    expect(values).not.toContain("Note de Brume SAS");
+  });
   it("ne suggère rien de déjà protégé ni de banal", () => {
     const h = makeEntry("Horizon");
     expect(suggest("Le contrat Horizon. Selon Paris, rien.", [h])).toEqual([]);

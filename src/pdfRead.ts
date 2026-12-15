@@ -143,27 +143,54 @@ async function render(p: Page, texts: Map<number, string>): Promise<OutPage> {
     annotationMode: pdfjs.AnnotationMode.DISABLE,
   }).promise;
 
-  // Covers: the changed runs are hidden, then their new text is written.
+  // Covers: the changed runs are hidden under the colour of the page around
+  // them, then their new text is written in the colour and weight of the
+  // text it replaces. All the covers come first, so that none hides the
+  // descenders of a line written just above it.
   const font = 100;
-  ctx.font = font + "px Arial, Helvetica, sans-serif";
+  const fontOf = (style: number) =>
+    (style & 2 ? "italic " : "") +
+    (style & 1 ? "bold " : "") +
+    font +
+    "px Arial, Helvetica, sans-serif";
+  const runs = p.items.map((item) => ({
+    ...item,
+    style: styleOf(p.page, item.fontName),
+  }));
+  const pixels = new Pixels(ctx, viewport.transform);
   const { covers, texts: layer } = layoutPage(
-    p.items,
+    runs,
     (i) => texts.get(p.first + i),
-    (text) => ctx.measureText(text).width / font,
+    (text, style) => {
+      ctx.font = fontOf(style);
+      return ctx.measureText(text).width / font;
+    },
     (t) => {
       // Pixels to the right edge, over the pixels of one em across.
       const m = pdfjs.Util.transform(viewport.transform, t);
       const em = Math.hypot(m[0], m[1]);
       return m[1] === 0 && m[0] > 0 ? (canvas.width - m[4]) / em : Infinity;
     },
+    (t, from) => pixels.clear(t, from),
   );
-  for (const c of covers) {
+  const painted = covers.map((c) => {
+    const back = pixels.background(c.transform, c.box);
+    return { c, back, ink: pixels.ink(c.transform, c.reach, back) };
+  });
+  for (const { c, back } of painted) {
     const m = pdfjs.Util.transform(viewport.transform, c.transform);
     ctx.save();
     ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
-    ctx.fillStyle = "#eceff3";
-    ctx.fillRect(-0.15, -0.35, c.box + 0.3, 1.5);
-    ctx.fillStyle = "#1d2733";
+    ctx.fillStyle = rgb(back);
+    ctx.fillRect(-pad, low, c.box + 2 * pad + tail, high - low);
+    ctx.restore();
+  }
+  for (const { c, ink } of painted) {
+    const m = pdfjs.Util.transform(viewport.transform, c.transform);
+    ctx.save();
+    ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    ctx.font = fontOf(c.style);
+    ctx.fillStyle = rgb(ink);
     ctx.scale(c.scale / font, -1 / font);
     ctx.fillText(c.text, 0, 0);
     ctx.restore();
@@ -190,6 +217,156 @@ async function render(p: Page, texts: Map<number, string>): Promise<OutPage> {
       matrix: pdfjs.Util.transform(flip, t.transform) as Matrix,
       text: t.text,
       width: t.width,
+      style: t.style,
     })),
   };
+}
+
+// Bold or italic, as the PDF's font says: 1 bold, 2 italic.
+function styleOf(page: PDFPageProxy, name: string) {
+  try {
+    if (!page.commonObjs.has(name)) return 0;
+    const f = page.commonObjs.get(name) as {
+      name?: string;
+      bold?: boolean;
+      black?: boolean;
+      italic?: boolean;
+    };
+    const n = f.name ?? "";
+    return (
+      (f.bold || f.black || /bold|black|heavy|semibold|demi/i.test(n) ? 1 : 0) |
+      (f.italic || /italic|oblique/i.test(n) ? 2 : 0)
+    );
+  } catch {
+    return 0;
+  }
+}
+
+// A cover, in em of its run: a little wider than the run, from below the
+// descenders to above the accents, short of the lines above and below.
+const pad = 0.15,
+  tail = 0.3,
+  low = -0.25,
+  high = 0.95;
+type Rgb = [number, number, number];
+const rgb = (c: Rgb) => `rgb(${c.map(Math.round).join(",")})`;
+const far = (c: Rgb, d: Uint8ClampedArray, i: number) =>
+  Math.max(
+    Math.abs(d[i] - c[0]),
+    Math.abs(d[i + 1] - c[1]),
+    Math.abs(d[i + 2] - c[2]),
+  );
+const white: Rgb = [255, 255, 255];
+
+/** The page as rendered, before any cover. */
+class Pixels {
+  private ctx: CanvasRenderingContext2D;
+  private view: number[];
+  constructor(ctx: CanvasRenderingContext2D, view: number[]) {
+    this.ctx = ctx;
+    this.view = view;
+  }
+  /** Pixel bounds of a rectangle in em of a run, clamped to the canvas. */
+  private bounds(t: Matrix, x0: number, x1: number, y0: number, y1: number) {
+    const m = pdfjs.Util.transform(this.view, t);
+    const xs: number[] = [],
+      ys: number[] = [];
+    for (const [x, y] of [
+      [x0, y0],
+      [x1, y0],
+      [x0, y1],
+      [x1, y1],
+    ]) {
+      xs.push(m[0] * x + m[2] * y + m[4]);
+      ys.push(m[1] * x + m[3] * y + m[5]);
+    }
+    const { width, height } = this.ctx.canvas;
+    const left = Math.max(0, Math.floor(Math.min(...xs)));
+    const top = Math.max(0, Math.floor(Math.min(...ys)));
+    const right = Math.min(width, Math.ceil(Math.max(...xs)));
+    const bottom = Math.min(height, Math.ceil(Math.max(...ys)));
+    return { left, top, w: right - left, h: bottom - top, m };
+  }
+  /** Most frequent colour just around a cover: the page behind the text. */
+  background(t: Matrix, box: number): Rgb {
+    const b = this.bounds(t, -pad, box + pad + tail, low, high);
+    const ring = 3;
+    const left = Math.max(0, b.left - ring),
+      top = Math.max(0, b.top - ring);
+    const w = Math.min(this.ctx.canvas.width, b.left + b.w + ring) - left;
+    const h = Math.min(this.ctx.canvas.height, b.top + b.h + ring) - top;
+    if (w <= 0 || h <= 0) return white;
+    const d = this.ctx.getImageData(left, top, w, h).data;
+    // The most frequent shade, then its most frequent exact colour: an
+    // average would tint a white page with the noise of a JPEG.
+    const shades = new Map<number, number>();
+    const exact = new Map<number, number>();
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const px = left + x,
+          py = top + y;
+        if (
+          px >= b.left &&
+          px < b.left + b.w &&
+          py >= b.top &&
+          py < b.top + b.h
+        )
+          continue;
+        const i = (y * w + x) * 4;
+        const key = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+        exact.set(key, (exact.get(key) ?? 0) + 1);
+        const shade = key & 0xf8f8f8;
+        shades.set(shade, (shades.get(shade) ?? 0) + 1);
+      }
+    let shade = -1;
+    for (const [k, n] of shades)
+      if (shade < 0 || n > shades.get(shade)!) shade = k;
+    let best = -1;
+    for (const [k, n] of exact)
+      if ((k & 0xf8f8f8) === shade && (best < 0 || n > exact.get(best)!))
+        best = k;
+    return best < 0 ? white : [best >> 16, (best >> 8) & 255, best & 255];
+  }
+  /** Colour of the text a cover replaces: its strongest pixels. */
+  ink(t: Matrix, reach: number, back: Rgb): Rgb {
+    const fallback: Rgb =
+      back[0] + back[1] + back[2] > 384 ? [29, 39, 51] : white;
+    const b = this.bounds(t, 0, reach, -0.2, 0.75);
+    if (b.w <= 0 || b.h <= 0) return fallback;
+    const d = this.ctx.getImageData(b.left, b.top, b.w, b.h).data;
+    let most = 0;
+    for (let i = 0; i < d.length; i += 4)
+      most = Math.max(most, far(back, d, i));
+    if (most < 64) return fallback;
+    const sum = [0, 0, 0];
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4)
+      if (far(back, d, i) >= most * 0.85) {
+        sum[0] += d[i];
+        sum[1] += d[i + 1];
+        sum[2] += d[i + 2];
+        n++;
+      }
+    return [sum[0] / n, sum[1] / n, sum[2] / n];
+  }
+  /** How far in em the line stays blank after `from`, short of the next
+   * text by a cover's margin. Only for text written left to right. */
+  clear(t: Matrix, from: number) {
+    const m = pdfjs.Util.transform(this.view, t);
+    if (m[1] !== 0 || m[2] !== 0 || m[0] <= 0 || m[3] >= 0) return from;
+    const back = this.background(t, from);
+    // Past the run's own last glyph, which may reach a little beyond it.
+    const b = this.bounds(t, from + pad + tail, 1e6, low, high);
+    if (b.w <= 0 || b.h <= 0) return from;
+    const d = this.ctx.getImageData(b.left, b.top, b.w, b.h).data;
+    let end = b.w;
+    for (let x = 0; x < b.w && end === b.w; x++)
+      for (let y = 0; y < b.h; y++)
+        if (far(back, d, (y * b.w + x) * 4) > 48) {
+          end = x;
+          break;
+        }
+    const limit = (b.left + end - m[4]) / m[0] - pad - tail - 0.1;
+    return Math.max(from, limit);
+  }
 }

@@ -267,6 +267,74 @@ describe("layoutPage", () => {
     expect(covers[0].scale).toBeCloseTo(5.5 / 10);
   });
 
+  it("draws a code at full width over the blank space after its run", () => {
+    // "Lyon" is 2 em; the page is blank for 20 em after it.
+    const { covers } = layoutPage(
+      [run("Lyon", 50, true)],
+      () => "[[LOC_0123456789AC]]",
+      measure,
+      () => Infinity,
+      () => 22,
+    );
+    expect(covers[0]).toMatchObject({ box: 10, scale: 1 });
+  });
+
+  it("narrows a code when text follows closely, never below 55 %", () => {
+    const { covers } = layoutPage(
+      [run("Lyon", 50, true)],
+      () => "[[LOC_0123456789AC]]",
+      measure,
+      () => Infinity,
+      () => 4,
+    );
+    expect(covers[0].box).toBeCloseTo(5.5);
+    expect(covers[0].scale).toBeCloseTo(0.55);
+  });
+
+  it("restores a value at its natural width, not that of its code", () => {
+    // A copy narrowed the code to the 6 em of the value it replaced.
+    const code12 = { ...run("[[REF_0123456789AB]].", 50, true), width: 60 };
+    const { covers } = layoutPage([code12], () => "2026-000003.", measure);
+    expect(covers[0].scale).toBe(1);
+  });
+
+  it("closes the gap a shorter value leaves, within one font style", () => {
+    const runs = [run("[[ORG_0123456789AB]] ", 50), run("(démo)", 155, true)];
+    const back = layoutPage(
+      runs,
+      (i) => (i === 0 ? "SCI Orme " : undefined),
+      measure,
+    );
+    expect(back.covers[0].text).toBe("SCI Orme (démo)");
+    const bold = layoutPage(
+      [runs[0], { ...runs[1], style: 1 }],
+      (i) => (i === 0 ? "SCI Orme " : undefined),
+      measure,
+    );
+    expect(bold.covers[0].text).toBe("SCI Orme ");
+    expect(bold.texts.find((t) => t.text === "(démo)")?.style).toBe(1);
+  });
+
+  it("keeps bold and italic in the invisible layer", async () => {
+    const pdf = writePdf([
+      {
+        width: 595,
+        height: 842,
+        jpeg,
+        pixels: [1, 1],
+        texts: [
+          { matrix: [10, 0, 0, 10, 50, 700], text: "Gras", width: 0, style: 1 },
+          { matrix: [10, 0, 0, 10, 50, 680], text: "Droit", width: 0 },
+        ],
+      },
+    ]);
+    const raw = new TextDecoder("latin1").decode(pdf);
+    expect(raw).toContain("/BaseFont /Courier-Bold");
+    expect(raw).toContain("/BaseFont /Courier-BoldOblique");
+    const read = (await runsOf(pdf)).map((r) => r.str).filter(Boolean);
+    expect(read).toEqual(["Gras", "Droit"]);
+  });
+
   it("refuses vertical text", () => {
     expect(() =>
       layoutPage([{ ...run("Lyon", 50), dir: "ttb" }], () => "x", measure),
