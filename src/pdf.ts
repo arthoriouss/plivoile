@@ -50,10 +50,11 @@ export function remap(pieces: Piece[], spans: Span[]) {
 
 // ---------------------------------------------------------------------------
 // Page layout of the copy. A run whose text changes is hidden under a box and
-// its new text is drawn on it in a standard font, narrowed down to 55 % when
-// it is longer. When even that does not fit, the box takes in the next runs
-// of the same line, which are drawn again after it, instead of the new text
-// spilling over them. The invisible layer of a redrawn run is written word by
+// its new text is drawn on it in a standard font, at its natural width when
+// the blank space after the run allows it. Otherwise the box takes in the next
+// runs of the same line, which are drawn again after it, instead of the new
+// text spilling over them; only then is the text narrowed, down to 55 %. A
+// much shorter text takes them in as well, so that the line closes up. The invisible layer of a redrawn run is written word by
 // word where each word is drawn: reading the copy back then gives each code
 // at its place in the image, so a restoration covers exactly that code.
 
@@ -64,6 +65,8 @@ export type Run = {
   width: number;
   hasEOL: boolean;
   dir?: string;
+  /** Font style: 1 bold, 2 italic, 3 both. */
+  style?: number;
 };
 /** A box to paint, in the space of its run's transform (1 unit = 1 em). */
 export type Cover = {
@@ -72,9 +75,18 @@ export type Cover = {
   text: string;
   /** Horizontal factor applied to the text as measured. */
   scale: number;
+  style: number;
+  /** Width in em of the run as first drawn, before it took in others. */
+  reach: number;
 };
 /** Text layer entry, in page space; `width` in units of the transform. */
-export type LayerText = { transform: Matrix; text: string; width: number };
+export type LayerText = {
+  transform: Matrix;
+  text: string;
+  width: number;
+  style?: number;
+};
+const isCode = /\[\[[A-Z]+_[0-9A-Z]+\]\]/;
 
 const narrowest = 0.55;
 const near = (a: number, b: number, size: number) =>
@@ -90,14 +102,17 @@ function upright(t: number[]): [Matrix, number] {
 
 /**
  * Covers and text layer of a page. `next(i)` is the new text of run i, or
- * undefined when it is kept; `measure` gives a text width in em; `room`, the
- * space in em from a run's start to the page edge, which no text crosses.
+ * undefined when it is kept; `measure` gives a text width in em in a font
+ * style; `room`, the space in em from a run's start to the page edge, which no
+ * text crosses; `clear(t, from)`, how far in em from that start the page stays
+ * blank after `from`, `from` when unknown.
  */
 export function layoutPage(
   runs: Run[],
   next: (i: number) => string | undefined,
-  measure: (text: string) => number,
+  measure: (text: string, style: number) => number,
   room: (transform: Matrix) => number = () => Infinity,
+  clear: (transform: Matrix, from: number) => number = (_, from) => from,
 ) {
   const covers: Cover[] = [];
   const texts: LayerText[] = [];
@@ -112,23 +127,33 @@ export function layoutPage(
         transform: t as Matrix,
         text: run.str,
         width: run.width / across,
+        style: run.style,
       });
       return;
     }
+    const style = run.style ?? 0;
+    const width = (s: string) => measure(s, style);
     const [t, size] = upright(run.transform);
     if (run.dir === "ttb")
       fail(
         "Une valeur protégée est écrite verticalement dans le PDF : ce cas n’est pas encore pris en charge.",
       );
     let reach = run.width / size;
+    const first = reach;
     const flat = t[1] === 0 && t[2] === 0 && t[0] > 0;
+    // Too long, the text takes in the next runs rather than cover them; much
+    // shorter, it takes them in too, to close the gap it would leave.
+    const long = () => width(text!) > Math.max(reach, clear(t, reach));
+    const short = () => reach - width(text!) > 1;
     for (
       let j = i + 1, last = run;
-      flat && !last.hasEOL && measure(text) * narrowest > reach;
+      flat && !last.hasEOL && (long() || short());
       j++
     ) {
       const r = runs[j];
       if (!r) break;
+      // Only to close a gap: never redraw another font style for that.
+      if (!long() && (r.style ?? 0) !== style) break;
       const [u] = upright(r.transform);
       if (
         u[1] !== 0 ||
@@ -147,16 +172,21 @@ export function layoutPage(
       taken.add(j);
       last = r;
     }
-    // Text as narrow as the run it replaces was drawn, so that a restored
-    // line keeps the width of the copy, and a copy that of a narrow font.
-    const before = measure(run.str);
-    const drawn = run.str.trim() && before > 0 ? run.width / size / before : 1;
-    const natural = measure(text);
-    const box = Math.max(reach, Math.min(natural * narrowest, room(t)));
+    // Text as narrow as the run it replaces, when that run is in a narrow
+    // font. A code of a copy was narrowed to fit: its value is not.
+    const before = width(run.str);
+    const drawn =
+      run.str.trim() && before > 0 && !isCode.test(run.str)
+        ? run.width / size / before
+        : 1;
+    const natural = width(text);
+    let box = Math.max(reach, Math.min(natural, clear(t, reach)));
+    if (natural * narrowest > box)
+      box = Math.max(box, Math.min(natural * narrowest, room(t)));
     const scale = Math.min(1, Math.max(narrowest, drawn), box / natural || 1);
-    covers.push({ transform: t, box, text, scale });
+    covers.push({ transform: t, box, text, scale, style, reach: first });
     for (const word of text.matchAll(/\S+\s*/g)) {
-      const offset = measure(text.slice(0, word.index)) * scale;
+      const offset = width(text.slice(0, word.index)) * scale;
       texts.push({
         transform: [
           t[0],
@@ -167,7 +197,8 @@ export function layoutPage(
           t[5] + offset * t[1],
         ],
         text: word[0],
-        width: measure(word[0]) * scale,
+        width: width(word[0]) * scale,
+        style,
       });
     }
   });
@@ -238,11 +269,18 @@ export type OutPage = {
   jpeg: Uint8Array;
   pixels: [number, number];
   /** Text runs of the invisible layer, in page space (y up). */
-  /** `width`: width of the original run in text space units, 0 if unknown. */
-  texts: { matrix: Matrix; text: string; width: number }[];
+  /** `width`: width of the original run in text space units, 0 if unknown;
+   * `style`: 1 bold, 2 italic, 3 both, kept for a restoration. */
+  texts: { matrix: Matrix; text: string; width: number; style?: number }[];
 };
+const courier = [
+  "Courier",
+  "Courier-Bold",
+  "Courier-Oblique",
+  "Courier-BoldOblique",
+];
 
-/** A minimal PDF 1.7: pages, images, one standard font, nothing else. */
+/** A minimal PDF 1.7: pages, images, the standard Courier fonts, nothing else. */
 export function writePdf(pages: OutPage[]): Uint8Array {
   const chunks: Uint8Array[] = [];
   const offsets: number[] = [];
@@ -265,22 +303,29 @@ export function writePdf(pages: OutPage[]): Uint8Array {
   };
   push("%PDF-1.7\n");
   push(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
-  const first = 4;
+  const first = 3 + courier.length;
   const kids = pages.map((_, i) => first + 3 * i + " 0 R").join(" ");
   object(1, "<< /Type /Catalog /Pages 2 0 R >>");
   object(2, `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`);
-  object(
-    3,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>",
+  courier.forEach((name, i) =>
+    object(
+      3 + i,
+      `<< /Type /Font /Subtype /Type1 /BaseFont /${name} /Encoding /WinAnsiEncoding >>`,
+    ),
   );
+  const fonts = courier.map((_, i) => `/F${i + 1} ${3 + i} 0 R`).join(" ");
   pages.forEach((page, i) => {
     const id = first + 3 * i;
     const w = num(page.width),
       h = num(page.height);
     const lines = [`q ${w} 0 0 ${h} 0 0 cm /Im0 Do Q`, "BT 3 Tr /F1 1 Tf"];
+    let style = 0;
     for (const t of page.texts) {
       const bytes = winAnsi(t.text);
       if (!bytes.length) continue;
+      const next = (t.style ?? 0) & 3;
+      if (next !== style) lines.push(`/F${next + 1} 1 Tf`);
+      style = next;
       const [a, b, c, d, e, f] = t.matrix;
       const fit = t.width > 0 ? t.width / (0.6 * bytes.length) : 1;
       lines.push(
@@ -294,7 +339,7 @@ export function writePdf(pages: OutPage[]): Uint8Array {
     const content = zlibSync(enc.encode(lines.join("\n")));
     object(
       id,
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /Font << /F1 3 0 R >> /XObject << /Im0 ${id + 2} 0 R >> >> /Contents ${id + 1} 0 R >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /Font << ${fonts} >> /XObject << /Im0 ${id + 2} 0 R >> >> /Contents ${id + 1} 0 R >>`,
     );
     object(
       id + 1,
