@@ -7,6 +7,7 @@ import {
   FileUp,
   FolderLock,
   FolderOpen,
+  History as HistoryIcon,
   KeyRound,
   LockKeyhole,
   Moon,
@@ -29,6 +30,14 @@ import {
 import { plain, readSource, type Source } from "./documents";
 import { deviceKey, needsPassphrase, seal, sealHere, unlock } from "./vault";
 import { save } from "./storage";
+import {
+  history,
+  newMissionId,
+  type History,
+  type Mission,
+  type MissionEvent,
+} from "./history";
+import { HistoryView } from "./HistoryView";
 import { Review, type Job } from "./Review";
 import { Updater } from "./Updater";
 import { WorkspaceVaultDialog } from "./WorkspaceVaultDialog";
@@ -42,6 +51,15 @@ function App() {
     () => localStorage.getItem("theme") === "dark",
   );
   const [back, setBack] = useState(false);
+  const [page, setPage] = useState<"work" | "history">("work");
+  // The mission as last saved to the history; null until its first export.
+  const mission = useRef<Mission | null>(null);
+  const [missionId, setMissionId] = useState<string | null>(null);
+  const [store, setStore] = useState<History | null>(null);
+  const [saves, setSaves] = useState(0);
+  // Vault export: a passphrase only when asked for, or off this computer.
+  const [protect, setProtect] = useState(false);
+  const [exportOf, setExportOf] = useState<Mission | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [known, setKnown] = useState<Entry[]>([]);
   const [draft, setDraft] = useState("");
@@ -79,6 +97,7 @@ function App() {
   useEffect(() => {
     if (hybridPossible()) warm();
     void deviceKey().then(setHere);
+    void history().then(setStore);
   }, []);
   function nav(mode: boolean) {
     if (
@@ -90,8 +109,61 @@ function App() {
       return;
     setJob(null);
     setBack(mode);
+    setPage("work");
     setNotice("");
     setDraft("");
+  }
+  function showHistory() {
+    if (
+      job &&
+      !confirm(
+        "Quitter la révision en cours ? Les correspondances restent en mémoire.",
+      )
+    )
+      return;
+    setJob(null);
+    setPage("history");
+    setNotice("");
+  }
+  // Mappings not yet in the history: lost if the mission is closed.
+  const unsaved = known.length !== (mission.current?.entries.length ?? 0);
+  async function record(event?: Omit<MissionEvent, "at">) {
+    const store = await history();
+    const now = Date.now();
+    const base = mission.current ?? {
+      id: newMissionId(),
+      created: now,
+      updated: now,
+      entries: [],
+      events: [],
+    };
+    const next: Mission = {
+      ...base,
+      updated: now,
+      entries: latest.current.known,
+      events: event ? [...base.events, { ...event, at: now }] : base.events,
+    };
+    await store.save(next);
+    mission.current = next;
+    setMissionId(next.id);
+    setSaves((n) => n + 1);
+  }
+  function openMission(m: Mission) {
+    if (
+      (job || (unsaved && mission.current?.id !== m.id)) &&
+      !confirm(
+        "Ouvrir cette mission ? La révision en cours et les correspondances non enregistrées seront fermées.",
+      )
+    )
+      return;
+    mission.current = m;
+    setMissionId(m.id);
+    setKnown(m.entries);
+    setJob(null);
+    setDraft("");
+    setBack(true);
+    setPage("work");
+    setNotice("Mission ouverte. Importez la réponse de l’IA à restituer.");
   }
   function start(source: Source, name: string) {
     if (back && !known.length)
@@ -164,6 +236,8 @@ function App() {
   function closeVault() {
     setVault(false);
     setPassword("");
+    setProtect(false);
+    setExportOf(null);
     choose(null);
   }
   function choose(next: File | null) {
@@ -179,20 +253,22 @@ function App() {
   }
   // A passphrase is asked only for a vault sealed with one, or to save a
   // vault that must open on another computer.
-  const phraseShown = file ? fileNeedsPhrase !== false : true;
-  const phraseOptional = !file && !!here;
+  const withPhrase = protect || !here;
+  const sealing = exportOf?.entries ?? known;
   const vaultReady = file
     ? fileNeedsPhrase === false || password.length >= 12
-    : password
-      ? password.length >= 12
-      : !!here;
+    : !withPhrase || password.length >= 12;
   function reset() {
     if (
       !confirm(
-        "Effacer la mission en mémoire ? Les correspondances non sauvegardées seront perdues.",
+        unsaved
+          ? "Effacer la mission en mémoire ? Les correspondances non enregistrées seront perdues."
+          : "Fermer la mission ? Elle reste disponible dans l’historique.",
       )
     )
       return;
+    mission.current = null;
+    setMissionId(null);
     setKnown([]);
     setJob(null);
     setDraft("");
@@ -215,22 +291,26 @@ function App() {
         )
       )
         return;
+      // A new mission in the history, from its first restitution.
+      mission.current = null;
+      setMissionId(null);
       setKnown(next);
       setJob(null);
       setDraft("");
       setBack(true);
+      setPage("work");
       setNotice("Coffre ouvert. Importez le livrable à restaurer.");
     } else {
-      if (!known.length) throw Error("Sélectionnez un coffre existant.");
+      if (!sealing.length) throw Error("Sélectionnez un coffre existant.");
       const sealed =
-        password || !here
-          ? await seal(known, password)
-          : await sealHere(known, here);
+        withPhrase || !here
+          ? await seal(sealing, password)
+          : await sealHere(sealing, here);
       if (!(await save(sealed, "mission.plivoile"))) return;
       setNotice(
-        password || !here
-          ? "Coffre chiffré enregistré. Conservez-le à part de la copie IA."
-          : "Coffre enregistré pour cet ordinateur. Conservez-le à part de la copie IA.",
+        withPhrase
+          ? "Coffre chiffré par la phrase secrète enregistré : elle sera demandée pour l’ouvrir. Conservez-le à part de la copie IA."
+          : "Coffre enregistré pour cet ordinateur, sans phrase secrète. Conservez-le à part de la copie IA.",
       );
     }
     closeVault();
@@ -267,7 +347,7 @@ function App() {
     else if (opened.current) vaultButton.current?.focus();
     opened.current = vault;
   }, [vault]);
-  const unlockForm = (
+  const openForm = (
     <>
       <div className="field">
         Fichier de coffre
@@ -287,17 +367,13 @@ function App() {
           </span>
         </div>
       </div>
-      {phraseShown && (
+      {file && fileNeedsPhrase !== false && (
         <label className="field">
-          {phraseOptional ? "Phrase secrète (facultative)" : "Phrase secrète"}
+          Phrase secrète
           <input
-            autoComplete={file ? "off" : "new-password"}
+            autoComplete="off"
             type="password"
-            placeholder={
-              phraseOptional
-                ? "Pour ouvrir le coffre sur un autre poste"
-                : "12 caractères minimum"
-            }
+            placeholder="Celle saisie à l’export du coffre"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
@@ -313,6 +389,42 @@ function App() {
       )}
     </>
   );
+  const saveForm = (
+    <>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={withPhrase}
+          disabled={!here}
+          onChange={(e) => {
+            setProtect(e.target.checked);
+            if (!e.target.checked) setPassword("");
+          }}
+        />
+        Protéger par une phrase secrète
+      </label>
+      {withPhrase && (
+        <label className="field">
+          Phrase secrète
+          <input
+            autoComplete="new-password"
+            type="password"
+            placeholder="12 caractères minimum"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+      )}
+      <small>
+        {withPhrase
+          ? (here
+              ? ""
+              : "Hors application de bureau, une phrase secrète est obligatoire. ") +
+            "Le coffre s’ouvrira sur n’importe quel poste avec cette phrase. Sans elle, aucune récupération possible."
+          : "Sans phrase secrète, le coffre ne s’ouvre que sur cet ordinateur, avec votre session Windows."}
+      </small>
+    </>
+  );
   return (
     <div className={dark ? "app dark" : "app"}>
       <header className="top">
@@ -320,15 +432,25 @@ function App() {
           <img src="/plivoile.svg" alt="" />
           Plivoile
         </div>
-        <div className="segmented" role="group" aria-label="Sens">
-          <button aria-pressed={!back} onClick={() => nav(false)}>
+        <div className="segmented" role="group" aria-label="Vue">
+          <button
+            aria-pressed={page === "work" && !back}
+            onClick={() => nav(false)}
+          >
             Protéger
           </button>
-          <button aria-pressed={back} onClick={() => nav(true)}>
+          <button
+            aria-pressed={page === "work" && back}
+            onClick={() => nav(true)}
+          >
             Restituer
           </button>
+          <button aria-pressed={page === "history"} onClick={showHistory}>
+            <HistoryIcon />
+            Historique
+          </button>
         </div>
-        <ol className="steps" aria-label="Étapes">
+        <ol className="steps" aria-label="Étapes" hidden={page === "history"}>
           {steps.map((step, i) => (
             <li
               key={step}
@@ -447,11 +569,29 @@ function App() {
             </button>
           </div>
         )}
-        {job ? (
+        {page === "history" ? (
+          <HistoryView
+            store={store}
+            current={missionId}
+            version={saves}
+            onRestore={openMission}
+            onExport={(m) => {
+              setExportOf(m);
+              setVault(true);
+              setNotice("");
+            }}
+            onDeleted={(id) => {
+              if (mission.current?.id !== id) return;
+              mission.current = null;
+              setMissionId(null);
+            }}
+          />
+        ) : job ? (
           <Review
             job={job}
             mission={known}
-            here={here}
+            record={record}
+            kept={store?.persistent !== false}
             onExit={() => {
               setJob(null);
               setNotice("");
@@ -480,7 +620,7 @@ function App() {
                 {back
                   ? known.length
                     ? "Plivoile replace les valeurs d’origine à la place de chaque marqueur connu."
-                    : "Le coffre contient les correspondances enregistrées avec la copie IA."
+                    : "Choisissez la mission dans l’historique, ou ouvrez un coffre exporté."
                   : "Plivoile repère les données sensibles, vous montre ce que l’IA verra, puis enregistre la copie et son coffre."}
               </p>
               {!back && (engine === "warming" || engine === "failed") && (
@@ -504,10 +644,18 @@ function App() {
                   void attempt(handleVault);
                 }}
               >
+                <button
+                  type="button"
+                  className="secondary full"
+                  onClick={showHistory}
+                >
+                  <HistoryIcon />
+                  Choisir une mission dans l’historique
+                </button>
                 <h2>
-                  <KeyRound /> Coffre de mission
+                  <KeyRound /> Coffre exporté
                 </h2>
-                {unlockForm}
+                {openForm}
                 {notice && <div role="alert">{notice}</div>}
                 <button
                   className="primary full"
@@ -592,8 +740,8 @@ function App() {
             <p className="info">
               <Shield />
               Pilote sur données fictives. La détection est partielle : relisez
-              toujours la copie. Sans coffre enregistré, les correspondances
-              sont perdues à la fermeture.
+              toujours la copie. Une mission et son coffre sont gardés dans
+              l’historique dès sa première copie exportée.
             </p>
           </div>
         )}
@@ -630,11 +778,11 @@ function App() {
             ref={dialog}
             role="dialog"
             aria-modal="true"
-            aria-label="Coffre de mission"
+            aria-label={exportOf ? "Exporter le coffre" : "Coffre de mission"}
             className="modal"
           >
             <div className="line">
-              <h2>Coffre de mission</h2>
+              <h2>{exportOf ? "Exporter le coffre" : "Coffre de mission"}</h2>
               <button
                 className="icon-button"
                 aria-label="Annuler"
@@ -645,22 +793,17 @@ function App() {
               </button>
             </div>
             <p>
-              {known.length} valeur{known.length > 1 ? "s" : ""} en mémoire. Le
+              {sealing.length} valeur{sealing.length > 1 ? "s" : ""}{" "}
+              {exportOf ? "dans le coffre de cette mission" : "en mémoire"}. Le
               coffre contient la table complète des correspondances. Ne le
               transmettez jamais à l’IA.
             </p>
-            {unlockForm}
-            {!file && (
-              <small>
-                {phraseOptional
-                  ? "Sans phrase secrète, le coffre ne s’ouvre que sur cet ordinateur, avec votre session Windows. Avec une phrase d’au moins 12 caractères, il s’ouvre sur n’importe quel poste."
-                  : "Sans cette phrase secrète, aucune récupération possible."}
-              </small>
-            )}
+            {!exportOf && openForm}
+            {!file && !!sealing.length && saveForm}
             {notice && <div role="alert">{notice}</div>}
             <button
               className="primary full"
-              disabled={pending || !vaultReady || (!file && !known.length)}
+              disabled={pending || !vaultReady || (!file && !sealing.length)}
               onClick={() => attempt(handleVault)}
             >
               {file ? "Déverrouiller" : "Sauvegarder le coffre"}

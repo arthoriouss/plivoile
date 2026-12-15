@@ -6,6 +6,7 @@ mod engine_bridge;
 mod engine_manifest;
 mod export;
 mod hybrid_host;
+mod missions;
 #[cfg(any(debug_assertions, test))]
 mod pdf_pilot;
 fn main() {
@@ -14,6 +15,9 @@ fn main() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         export::save_copy,
         device_key::device_vault_key,
+        missions::missions_list,
+        missions::mission_save,
+        missions::mission_delete,
         engine_bridge::check_local_engine,
         hybrid_host::local_engine_expected,
         hybrid_host::analyze_local,
@@ -25,6 +29,9 @@ fn main() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         export::save_copy,
         device_key::device_vault_key,
+        missions::missions_list,
+        missions::mission_save,
+        missions::mission_delete,
         hybrid_host::local_engine_expected,
         hybrid_host::analyze_local,
         hybrid_host::warm_local_engine,

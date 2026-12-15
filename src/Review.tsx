@@ -27,7 +27,7 @@ import {
 } from "./engine";
 import type { Source } from "./documents";
 import { save } from "./storage";
-import { seal, sealHere } from "./vault";
+import type { MissionEvent } from "./history";
 import type { Analysis } from "./hybrid";
 
 export type Job = {
@@ -44,8 +44,10 @@ export type Job = {
 type Props = {
   job: Job;
   mission: Entry[];
-  // This computer's vault key; without it, a passphrase is required.
-  here: CryptoKey | null;
+  // Saves the mission to the history, with the export once it is written.
+  record: (event?: Omit<MissionEvent, "at">) => Promise<void>;
+  // False when the history only lasts for this session.
+  kept: boolean;
   onExit: () => void;
   onAdd: (entry: Entry) => void;
   onMessage: (m: string) => void;
@@ -115,11 +117,12 @@ function Sheet({
 export function Review({
   job,
   mission,
+  record,
+  kept,
   onExit,
   onAdd,
   onMessage,
   onCancel,
-  here,
 }: Props) {
   const { source, entries, back, analysis } = job;
   // Without the engine, the rules alone need a confirmed full reading.
@@ -129,7 +132,6 @@ export function Review({
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [manual, setManual] = useState("");
   const [picked, setPicked] = useState("");
-  const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [partialOk, setPartialOk] = useState(false);
   const [imagesOk, setImagesOk] = useState(false);
@@ -137,7 +139,6 @@ export function Review({
   const images = back ? 0 : check ? 1 : (source.office?.images ?? 0);
   const list = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
-  const secretField = useRef<HTMLInputElement>(null);
   useEffect(() => root.current?.focus(), []);
   const names = useMemo(() => labels(mission), [mission]);
   // Recompute the document only when what is protected changes, never on
@@ -212,12 +213,6 @@ export function Review({
       "Protégez ou laissez visible la suggestion « " + hints[0] + " ».",
     hints.length > 1 &&
       "Protégez ou laissez visibles les " + hints.length + " suggestions.",
-    !back &&
-      (here ? secret.length > 0 : true) &&
-      secret.length < 12 &&
-      (here
-        ? "Complétez la phrase secrète (12 caractères minimum) ou videz le champ."
-        : "Saisissez une phrase secrète d’au moins 12 caractères."),
   ].filter((r): r is string => !!r);
   const blocked = !!problem || reasons.length > 0;
 
@@ -228,8 +223,6 @@ export function Review({
       root.current?.querySelector<HTMLElement>("#images-ok")?.focus();
     else if (hints.length)
       list.current?.querySelector<HTMLElement>(".suggestion button")?.focus();
-    else if (!back && (secret || !here) && secret.length < 12)
-      secretField.current?.focus();
   }
   async function exportCopy() {
     if (busy) return;
@@ -247,23 +240,30 @@ export function Review({
         throw Error("Écart entre le texte et le document. Export bloqué.");
       const blob =
         written?.blob ?? new Blob([text], { type: "text/plain;charset=utf-8" });
-      if (!(await save(blob, stem + "." + (office?.format ?? "txt")))) return;
+      // The mappings are kept before the copy leaves: never a copy whose
+      // codes cannot be restored.
+      await record();
+      const format = office?.format ?? "txt";
+      if (!(await save(blob, stem + "." + format))) return;
+      const action = back ? "restitution" : "copie";
+      let noted = true;
+      try {
+        await record({ action, name: job.name, format, values: spans.length });
+      } catch {
+        noted = false;
+      }
+      const after = noted
+        ? ""
+        : " L’historique n’a pas pu noter ce fichier ; le coffre de la mission est bien enregistré.";
       if (back)
         return onMessage(
-          "Restitution enregistrée. Conservez-la hors de l’espace IA.",
+          "Restitution enregistrée. Conservez-la hors de l’espace IA." + after,
         );
-      const phrase = !!secret || !here;
-      const sealed = phrase
-        ? await seal(mission, secret)
-        : await sealHere(mission, here);
-      const vault = await save(sealed, "mission.plivoile");
-      setSecret("");
       onMessage(
-        vault
-          ? phrase
-            ? "Copie IA et coffre enregistrés. Le coffre est chiffré par la phrase secrète saisie : elle sera demandée pour restituer. Gardez-le hors de l’espace IA."
-            : "Copie IA et coffre enregistrés. Le coffre s’ouvre sur cet ordinateur sans phrase secrète. Gardez-le hors de l’espace IA."
-          : "Copie enregistrée, coffre non enregistré. Sauvegardez-le depuis le menu avant de fermer la mission.",
+        (kept
+          ? "Copie IA enregistrée. Son coffre est gardé dans l’historique de cet ordinateur : restituez depuis l’onglet Historique."
+          : "Copie IA enregistrée. Hors application de bureau, l’historique ne dure que cette session : exportez le coffre avant de fermer.") +
+          after,
       );
     } catch (err) {
       onMessage(err instanceof Error ? err.message : String(err));
@@ -605,31 +605,12 @@ export function Review({
               </small>
             ))}
           {!back && (
-            <>
-              <label className="field">
-                {here
-                  ? "Phrase secrète du coffre (facultative)"
-                  : "Phrase secrète du coffre"}
-                <input
-                  ref={secretField}
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder={
-                    here
-                      ? "Pour restituer sur un autre poste"
-                      : "12 caractères minimum"
-                  }
-                  value={secret}
-                  onChange={(e) => setSecret(e.target.value)}
-                />
-              </label>
-              <small>
-                <ShieldCheck />
-                {here
-                  ? "Le coffre est enregistré avec la copie. Sans phrase secrète, il ne s’ouvre que sur cet ordinateur, avec votre session Windows."
-                  : "Le coffre est enregistré avec la copie. Sans lui et sa phrase secrète, la restitution est impossible."}
-              </small>
-            </>
+            <small>
+              <ShieldCheck />
+              {kept
+                ? "Le coffre de la mission est gardé dans l’historique, chiffré pour votre session Windows. Pour restituer sur un autre poste, exportez-le depuis l’historique."
+                : "Hors application de bureau, le coffre n’est gardé que pendant cette session : exportez-le depuis le bouton Coffre."}
+            </small>
           )}
           {!back && !!job.dropped && (
             <small>
@@ -681,9 +662,7 @@ export function Review({
             onClick={exportCopy}
           >
             <ArrowDownToLine />
-            {back
-              ? "Enregistrer la restitution"
-              : "Exporter la copie et le coffre"}
+            {back ? "Enregistrer la restitution" : "Exporter la copie"}
           </button>
           {!back && (
             <small>
