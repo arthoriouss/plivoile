@@ -49,6 +49,132 @@ export function remap(pieces: Piece[], spans: Span[]) {
 }
 
 // ---------------------------------------------------------------------------
+// Page layout of the copy. A run whose text changes is hidden under a box and
+// its new text is drawn on it in a standard font, narrowed down to 55 % when
+// it is longer. When even that does not fit, the box takes in the next runs
+// of the same line, which are drawn again after it, instead of the new text
+// spilling over them. The invisible layer of a redrawn run is written word by
+// word where each word is drawn: reading the copy back then gives each code
+// at its place in the image, so a restoration covers exactly that code.
+
+/** A text run as pdf.js reads it, in page space. */
+export type Run = {
+  str: string;
+  transform: number[];
+  width: number;
+  hasEOL: boolean;
+  dir?: string;
+};
+/** A box to paint, in the space of its run's transform (1 unit = 1 em). */
+export type Cover = {
+  transform: Matrix;
+  box: number;
+  text: string;
+  /** Horizontal factor applied to the text as measured. */
+  scale: number;
+};
+/** Text layer entry, in page space; `width` in units of the transform. */
+export type LayerText = { transform: Matrix; text: string; width: number };
+
+const narrowest = 0.55;
+const near = (a: number, b: number, size: number) =>
+  Math.abs(a - b) <= 0.01 * size;
+/** The transform with 1 em across as well as up: the copy's invisible text
+ * is stretched across, and other PDFs may scale text horizontally. */
+function upright(t: number[]): [Matrix, number] {
+  const across = Math.hypot(t[0], t[1]);
+  const up = Math.hypot(t[2], t[3]) || across || 1;
+  const k = up / (across || up);
+  return [[t[0] * k, t[1] * k, t[2], t[3], t[4], t[5]], up];
+}
+
+/**
+ * Covers and text layer of a page. `next(i)` is the new text of run i, or
+ * undefined when it is kept; `measure` gives a text width in em; `room`, the
+ * space in em from a run's start to the page edge, which no text crosses.
+ */
+export function layoutPage(
+  runs: Run[],
+  next: (i: number) => string | undefined,
+  measure: (text: string) => number,
+  room: (transform: Matrix) => number = () => Infinity,
+) {
+  const covers: Cover[] = [];
+  const texts: LayerText[] = [];
+  const taken = new Set<number>();
+  runs.forEach((run, i) => {
+    if (taken.has(i)) return;
+    let text = next(i);
+    if (text === undefined) {
+      const t = run.transform;
+      const across = Math.hypot(t[0], t[1]) || 1;
+      texts.push({
+        transform: t as Matrix,
+        text: run.str,
+        width: run.width / across,
+      });
+      return;
+    }
+    const [t, size] = upright(run.transform);
+    if (run.dir === "ttb")
+      fail(
+        "Une valeur protégée est écrite verticalement dans le PDF : ce cas n’est pas encore pris en charge.",
+      );
+    let reach = run.width / size;
+    const flat = t[1] === 0 && t[2] === 0 && t[0] > 0;
+    for (
+      let j = i + 1, last = run;
+      flat && !last.hasEOL && measure(text) * narrowest > reach;
+      j++
+    ) {
+      const r = runs[j];
+      if (!r) break;
+      const [u] = upright(r.transform);
+      if (
+        u[1] !== 0 ||
+        u[2] !== 0 ||
+        !near(u[0], t[0], size) ||
+        !near(u[3], t[3], size) ||
+        !near(u[5], t[5], size)
+      )
+        break;
+      const start = (u[4] - t[4]) / size;
+      // A wide gap is another column or a tab stop: stop there.
+      if (start < reach - 0.5 || start - reach > 1.5) break;
+      if (r.dir === "ttb") break;
+      reach = start + r.width / size;
+      text += next(j) ?? r.str;
+      taken.add(j);
+      last = r;
+    }
+    // Text as narrow as the run it replaces was drawn, so that a restored
+    // line keeps the width of the copy, and a copy that of a narrow font.
+    const before = measure(run.str);
+    const drawn = run.str.trim() && before > 0 ? run.width / size / before : 1;
+    const natural = measure(text);
+    const box = Math.max(reach, Math.min(natural * narrowest, room(t)));
+    const scale = Math.min(1, Math.max(narrowest, drawn), box / natural || 1);
+    covers.push({ transform: t, box, text, scale });
+    for (const word of text.matchAll(/\S+\s*/g)) {
+      const offset = measure(text.slice(0, word.index)) * scale;
+      texts.push({
+        transform: [
+          t[0],
+          t[1],
+          t[2],
+          t[3],
+          t[4] + offset * t[0],
+          t[5] + offset * t[1],
+        ],
+        text: word[0],
+        width: measure(word[0]) * scale,
+      });
+    }
+  });
+  return { covers, texts };
+}
+
+// ---------------------------------------------------------------------------
 // The invisible text layer uses Courier with WinAnsi encoding, which covers
 // French. Other characters become "?" in the layer only. Courier glyphs are
 // all 0.6 em wide, so each run can be fitted exactly into the width of the
