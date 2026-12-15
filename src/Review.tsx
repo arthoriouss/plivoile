@@ -47,6 +47,7 @@ type Props = {
   onExit: () => void;
   onAdd: (entry: Entry) => void;
   onMessage: (m: string) => void;
+  onCancel: () => void;
 };
 type View = "original" | "split" | "copy";
 type Mark = { start: number; end: number; kind: "prot" | "risk" | "hint" };
@@ -109,8 +110,17 @@ function Sheet({
   );
 }
 
-export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
+export function Review({
+  job,
+  mission,
+  onExit,
+  onAdd,
+  onMessage,
+  onCancel,
+}: Props) {
   const { source, entries, back, analysis } = job;
+  // Without the engine, the rules alone need a confirmed full reading.
+  const partial = analysis === "partial" || analysis === "cancelled";
   const [view, setView] = useState<View>("split");
   const [ignored, setIgnored] = useState<string[]>([]);
   const [dismissed, setDismissed] = useState<string[]>([]);
@@ -184,7 +194,7 @@ export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
   const reasons = [
     analysis === "pending" &&
       "Analyse approfondie en cours : patientez avant d’exporter.",
-    analysis === "partial" &&
+    partial &&
       !partialOk &&
       "Analyse partielle : confirmez votre relecture complète du document.",
     hints.length === 1 &&
@@ -198,7 +208,7 @@ export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
   const blocked = !!problem || reasons.length > 0;
 
   function showBlocker() {
-    if (analysis === "partial" && !partialOk)
+    if (partial && !partialOk)
       root.current?.querySelector<HTMLElement>("#partial-ok")?.focus();
     else if (hints.length)
       list.current?.querySelector<HTMLElement>(".suggestion button")?.focus();
@@ -422,13 +432,20 @@ export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
             )}
           </div>
           {!back && analysis !== "rules" && (
-            <p className={"analysis " + analysis} role="status">
-              {analysis === "pending"
-                ? "Analyse approfondie en cours…"
-                : analysis === "complete"
-                  ? "Analyse approfondie terminée"
-                  : "Analyse partielle : moteur local indisponible, règles seules"}
-            </p>
+            <div className="analysis-line">
+              <p className={"analysis " + analysis} role="status">
+                {analysis === "pending"
+                  ? "Analyse approfondie en cours…"
+                  : analysis === "complete"
+                    ? "Analyse approfondie terminée"
+                    : analysis === "cancelled"
+                      ? "Analyse partielle : analyse approfondie annulée, règles seules"
+                      : "Analyse partielle : moteur local indisponible, règles seules"}
+              </p>
+              {analysis === "pending" && (
+                <button onClick={onCancel}>Annuler l’analyse</button>
+              )}
+            </div>
           )}
         </header>
         <div className="scroll" ref={list}>
@@ -579,7 +596,7 @@ export function Review({ job, mission, onExit, onAdd, onMessage }: Props) {
               passages.
             </small>
           )}
-          {!back && analysis === "partial" && (
+          {!back && partial && (
             <label className="check">
               <input
                 id="partial-ok"

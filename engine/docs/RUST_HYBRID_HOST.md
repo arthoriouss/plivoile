@@ -11,6 +11,23 @@ text only, never file paths or arbitrary commands. Use synthetic inputs only.
   engine. When it does not, the review keeps the rules only, as before.
 - `analyze_local` analyzes one text. When an engine is expected, any failure
   is reported to the user as a partial analysis. There is no silent fallback.
+- `warm_local_engine` starts the worker and runs one fixed synthetic sentence
+  when the app launches, so the model load (about 30 s on the CI runner)
+  happens before the first import. The home screen says when the engine is
+  loading or could not start.
+- `cancel_local_analysis` stops the analyses already requested: the waiting
+  thread gives up within 100 ms and drops the worker, which kills it. The
+  review keeps the rules, asks for a confirmed full reading as for a failure,
+  and the interface warms a new worker.
+
+## Lifecycle
+
+The worker lives in one shared slot used by the warm-up and the analyses, one
+request at a time. When the app exits, `RunEvent::Exit` kills it and refuses
+new ones; a static would otherwise never be dropped, and the worker's own job
+object only closes with the worker. Waits check for a cancellation or an exit
+every 100 ms; verifying the engine folder starts no process and is not
+interrupted.
 
 ## Release layout
 
@@ -83,5 +100,5 @@ weights.
 ## Outstanding
 
 Authenticode signing of the test installer, a clean-machine install,
-dependency licenses, strict duplicate JSON keys, cancellation, app-exit
-cleanup of the static worker and OS-level network isolation.
+dependency licenses, strict duplicate JSON keys and OS-level network
+isolation.

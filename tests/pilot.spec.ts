@@ -137,7 +137,8 @@ test("un marqueur inconnu bloque la restitution", async ({ page }) => {
   await expect(button(page, "Enregistrer la restitution")).toBeDisabled();
 });
 // Stand-in for the local hybrid worker: no Python, no model, no network.
-type Engine = "ok" | "fails" | "absent";
+// slow: never answers until cancelled.
+type Engine = "ok" | "fails" | "absent" | "slow";
 async function fakeEngine(page: Page, engine: Engine) {
   await page.addInitScript((engine) => {
     const hit = (text: string, value: string, kind: string) => {
@@ -150,13 +151,26 @@ async function fakeEngine(page: Page, engine: Engine) {
         confidence: 0.9,
       };
     };
+    const calls: string[] = [];
+    let cancel = () => {};
     Object.assign(globalThis, {
       isTauri: true,
+      engineCalls: calls,
       __TAURI_INTERNALS__: {
         invoke: async (cmd: string, args: { text: string }) => {
+          calls.push(cmd);
           if (cmd === "local_engine_expected") return engine !== "absent";
+          if (cmd === "warm_local_engine") {
+            if (engine === "fails") throw Error("indisponible");
+            return null;
+          }
+          if (cmd === "cancel_local_analysis") return cancel();
           if (cmd !== "analyze_local") throw Error("indisponible");
-          await new Promise((r) => setTimeout(r, 400));
+          await new Promise((r) => {
+            cancel = () => r(null);
+            if (engine !== "slow") setTimeout(r, 400);
+          });
+          if (engine === "slow") throw Error("Analyse approfondie annulée.");
           if (engine !== "ok")
             throw Error("Le moteur NLP local est indisponible.");
           return {
@@ -204,6 +218,54 @@ test("un moteur local indisponible exige une relecture confirmée", async ({
   await page.getByLabel(/J’ai relu tout le document/).check();
   await expect(exportButton).toBeEnabled();
 });
+const calls = (page: Page) =>
+  page.evaluate(
+    () => (globalThis as unknown as { engineCalls: string[] }).engineCalls,
+  );
+test("le moteur local se prépare dès le lancement", async ({ page }) => {
+  await fakeEngine(page, "ok");
+  await expect.poll(() => calls(page)).toContain("warm_local_engine");
+  await expect(page.getByText("Préparation du moteur local")).toHaveCount(0);
+  await expect(page.getByText("Moteur local indisponible")).toHaveCount(0);
+});
+test("un moteur qui ne démarre pas est signalé avant l’import", async ({
+  page,
+}) => {
+  await fakeEngine(page, "fails");
+  await expect(page.getByRole("status")).toHaveText(
+    "Moteur local indisponible : l’analyse se limitera aux règles, avec une relecture confirmée.",
+  );
+});
+test("annuler l’analyse approfondie garde les règles et exige une relecture", async ({
+  page,
+}) => {
+  await fakeEngine(page, "slow");
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await expect(page.getByRole("status")).toHaveText(
+    "Analyse approfondie en cours…",
+  );
+  const cancel = button(page, "Annuler l’analyse");
+  await cancel.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status")).toHaveText(
+    "Analyse partielle : analyse approfondie annulée, règles seules",
+  );
+  await expect(cancel).toHaveCount(0);
+  await expect
+    .poll(
+      async () =>
+        (await calls(page)).filter((c) => c === "warm_local_engine").length,
+    )
+    .toBe(2);
+  expect(await calls(page)).toContain("cancel_local_analysis");
+  await button(page, "Laisser visible").click();
+  await page.getByLabel("Phrase secrète du coffre").fill(secret);
+  const exportButton = button(page, "Exporter la copie et le coffre");
+  await expect(exportButton).toBeDisabled();
+  await page.getByLabel(/J’ai relu tout le document/).check();
+  await expect(exportButton).toBeEnabled();
+});
 test("une version sans moteur local garde les règles seules", async ({
   page,
 }) => {
@@ -214,4 +276,5 @@ test("une version sans moteur local garde les règles seules", async ({
   await page.getByLabel("Phrase secrète du coffre").fill(secret);
   await expect(button(page, "Exporter la copie et le coffre")).toBeEnabled();
   await expect(page.getByRole("status")).toHaveCount(0);
+  expect(await calls(page)).not.toContain("warm_local_engine");
 });
