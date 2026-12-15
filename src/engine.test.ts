@@ -62,6 +62,7 @@ describe("Pseudonymisation locale", () => {
     const text =
       "Cabinet Recette\nPour le compte de SCI Les Tilleuls (démo)\nBérénice Lefèvre\n12 rue des Tilleuls\n68100 Mulhouse\nAvis d’échéance N° 2026-000003\nPour le compte de Indivision Roche\nAntoine Petit\n5 rue d’Alsace, 68000 Colmar\nen indiquant la référence\n2026-000036.";
     expect(detect(text).map((e) => e.kind + " " + e.value)).toEqual([
+      "PER Antoine Petit",
       "ORG Cabinet Recette",
       "ORG SCI Les Tilleuls",
       "ORG Indivision Roche",
@@ -72,7 +73,6 @@ describe("Pseudonymisation locale", () => {
       "REF 2026-000003",
       "REF 2026-000036",
       "PER Bérénice Lefèvre",
-      "PER Antoine Petit",
     ]);
   });
   it("laisse visibles les montants, dates et intitulés proches", () => {
@@ -176,13 +176,15 @@ describe("Aide à la vérification", () => {
   it("garde les noms composés et le prénom après deux-points", () => {
     const text =
       "Note — Exercice 2026\nDésignation Montant\nPréparée par Hélène Marchetti-Rousseau, expert-comptable.\nContact comptable : Margaux Villeneuve\nLe dossier Saint-Aubin avance.";
+    // A known given name makes the compound name a detection, not a hint.
+    expect(detect(text).map((e) => e.value)).toEqual(
+      expect.arrayContaining([
+        "Hélène Marchetti-Rousseau",
+        "Margaux Villeneuve",
+      ]),
+    );
     // A heading at the start of a line keeps only its second word.
-    expect(suggest(text, detect(text))).toEqual([
-      "Montant",
-      "Hélène Marchetti-Rousseau",
-      "Margaux Villeneuve",
-      "Saint-Aubin",
-    ]);
+    expect(suggest(text, detect(text))).toEqual(["Montant", "Saint-Aubin"]);
   });
   it("ne garde pas un mot banal en tête de phrase ni un tiret final", () => {
     const text = "Objet : Contrat Orme.\nMonsieur Renard-. Selon Paris, rien.";
@@ -200,5 +202,53 @@ describe("Aide à la vérification", () => {
   it("ne suggère rien de déjà protégé ni de banal", () => {
     const h = makeEntry("Horizon");
     expect(suggest("Le contrat Horizon. Selon Paris, rien.", [h])).toEqual([]);
+  });
+});
+
+describe("Règles sans valeur connue", () => {
+  const found = (text: string) =>
+    detect(text).map((e) => e.kind + " " + e.value);
+  it("lit les espaces insécables comme des espaces sans changer la valeur", () => {
+    const value = "06\u202f12\u202f34\u202f56\u202f78";
+    expect(found("Tél\u00a0: " + value)).toEqual(["TEL " + value]);
+  });
+  it("reconnaît une date de naissance, pas une autre date", () => {
+    expect(found("Salariée née le 04/05/1990 à Brumeville.")).toContain(
+      "DOB 04/05/1990",
+    );
+    expect(found("Date de naissance : 3 mars 1985")).toContain(
+      "DOB 3 mars 1985",
+    );
+    expect(found("Facture du 04/05/2026.")).toEqual([]);
+  });
+  it("reconnaît un NIR et un IBAN étranger", () => {
+    expect(found("NIR 2 90 05 75 123 456 78")).toEqual([
+      "NIR 2 90 05 75 123 456 78",
+    ]);
+    expect(found("IBAN DE89 3704 0044 0532 0130 00")).toEqual([
+      "IBAN DE89 3704 0044 0532 0130 00",
+    ]);
+    expect(found("Le montant 1 234 567 est arrêté.")).toEqual([]);
+  });
+  it("reconnaît un code interne, un matricule après son libellé", () => {
+    expect(found("Facture FAC-X-018 ; matricule PAIE-X-011")).toEqual([
+      "EMP PAIE-X-011",
+      "REF FAC-X-018",
+    ]);
+    // A hyphenated word or an acronym without digit is not a code.
+    expect(found("Le PDG de SAINT-ÉMILION et la TVA-UE.")).toEqual([]);
+  });
+  it("reconnaît une entreprise par son nom de métier", () => {
+    expect(found("Virement reçu de Coopérative des Nuages.")).toContain(
+      "ORG Coopérative des Nuages",
+    );
+    expect(found("La fonderie du village ferme.")).toEqual([]);
+  });
+  it("reconnaît un prénom courant suivi d’un nom, ou une initiale", () => {
+    expect(
+      found("Rapport signé par Maëlle Duvallon, revu par N. Clairval."),
+    ).toEqual(["PER Maëlle Duvallon", "PER N. Clairval"]);
+    // A capitalised given name alone, or before a lowercase word, stays.
+    expect(found("Hugo a validé. Merci Léa pour tout.")).toEqual([]);
   });
 });

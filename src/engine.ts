@@ -19,13 +19,80 @@ const addressee = new RegExp(
   `(?<=^|\\n)${cap}(?: ${cap}){1,2}(?=\\n\\d{1,4}(?: ?(?:bis|ter))?,? (?:${streets}) )`,
   "gu",
 );
+const months =
+  "janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre";
+// A private code shaped like "FAC-X-018" or "PAIE-X-011": capitals, then
+// hyphenated parts, with at least one digit. Never a plain word.
+const code =
+  /(?<![\p{L}\d-])(?=[A-Z0-9-]*\d)[A-Z]{2,}[A-Z0-9]*(?:-[A-Z0-9]+){1,3}(?![\p{L}\d-])/gu;
+// A trade or collective noun that opens a business name: "Moulin
+// Imaginaire", "Les Jardins du Songe", "COOPÉRATIVE DES NUAGES".
+const heads = (
+  "Atelier Ateliers Agence Alliance Assurances Banque Boulangerie Brasserie " +
+  "Brasseries Bureau Caisse Centre Clinique Compagnie Comptoir Coopérative " +
+  "Domaine Éditions Entreprise Établissements Ets Fabrique Fédération " +
+  "Fonderie Fondation Garage Groupe Holding Hôtel Imprimerie Institut " +
+  "Jardins Laboratoire Laboratoires Librairie Maison Manufacture Menuiserie " +
+  "Moulin Mutuelle Papeterie Pharmacie Restaurant Studio Syndicat " +
+  "Transports Union Verrières Écritoire"
+)
+  .split(" ")
+  .flatMap((w) => [w, w.toUpperCase()])
+  .join("|");
+// Common given names: one of them before a capitalised word is a person,
+// "Léa Martin", "ANAÏS BEL-ORME". Words that are also common nouns are left
+// out so that "Rose des Vents" or "Pierre de taille" stay ordinary text.
+const given = (
+  "Adam Adèle Adrien Agathe Agnès Alain Albane Alexandre Alexis Alice Aline " +
+  "Amandine Amélie Anaïs André Anne Annie Antoine Arnaud Arthur Aurélie " +
+  "Aurélien Axel Baptiste Bastien Benjamin Benoît Bernard Bruno Camille " +
+  "Capucine Carole Caroline Cécile Céline Charles Charlotte Chloé Christian " +
+  "Christine Christophe Claude Clément Coralie Corinne Cyril Damien Daniel " +
+  "David Delphine Denis Didier Dominique Dylan Édouard Élise Élodie Éloïse " +
+  "Emma Emmanuel Enzo Éric Estelle Étienne Eva Fabien Fabienne Fanny Fatima " +
+  "Florence Florian Francis François Françoise Frédéric Gabriel Gaël Gaëlle " +
+  "Georges Gérard Gilles Grégoire Guillaume Hélène Henri Hervé Hugo Ilyes " +
+  "Inès Isabelle Jacques Jade Jean Jeanne Jérôme Joël Jonathan Joseph Julie " +
+  "Julien Juliette Justine Karim Karine Kevin Laëtitia Laura Laure Laurence " +
+  "Laurent Léa Léna Léo Léon Lina Lionel Lou Louis Louise Luc Lucas Lucie " +
+  "Ludovic Lydie Maëlle Maël Manon Marc Margaux Marie Marion Martine " +
+  "Mathieu Mathilde Matthieu Maxime Mehdi Mélanie Michel Michèle Mina " +
+  "Mohamed Monique Muriel Nadia Nathalie Nicolas Nils Noah Noémie Nora " +
+  "Océane Olivier Pascal Pascale Patrice Patricia Patrick Pauline Philippe " +
+  "Quentin Raphaël Rémi Renaud Robert Romain Roxane Sabrina Sacha Samir Samuel " +
+  "Sandrine Sarah Sébastien Serge Simon Solène Sophie Stéphane Stéphanie " +
+  "Sylvie Théo Thibault Thibaut Thierry Thomas Timothée Valérie Victor Vincent Virginie " +
+  "Xavier Yann Yannick Yasmine Yves Zoé"
+)
+  .split(" ")
+  .flatMap((w) => [w, w.toUpperCase()])
+  .join("|");
+const surname = "[A-ZÀ-ÖØ-Þ][\\p{L}'’]+(?:-[A-ZÀ-ÖØ-Þ][\\p{L}'’]+)?";
 const rules: [string, RegExp][] = [
   ["EMAIL", /[\w.%+-]+@[\w.-]+\.[a-z]{2,}/giu],
   ["IBAN", /\bFR\d{2}(?:[ \u00a0]?[A-Z0-9]){23}\b/gi],
+  // Other European IBANs: country, check digits, then groups of four.
+  [
+    "IBAN",
+    /\b(?!FR)[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g,
+  ],
+  // Social security number, before SIRET which shares its digit count.
+  [
+    "NIR",
+    /(?<!\d)(?<!\d )[0-9] ?\d{2} ?\d{2} ?(?:\d{2}|2[AB]) ?\d{3} ?\d{3}(?: ?\d{2})?(?![\d])/g,
+  ],
+  // A date after a birth: "née le 04/05/1990", "Date de naissance : 4 mai 1990".
+  [
+    "DOB",
+    new RegExp(
+      `(?<=\\b(?:[Nn]é|[Nn]ée|[Nn]é\\(e\\)|[Nn]aissance)\\b[^\\n\\d]{0,25})(?:\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{4}|\\d{1,2}(?:er)? (?:${months}) \\d{4})`,
+      "gu",
+    ),
+  ],
   ["TVA", /\bFR[ \u00a0]?[0-9A-Z]{2}(?:[ \u00a0]?\d){9}\b/gi],
   ["SIRET", /\b\d{3} ?\d{3} ?\d{3} ?\d{5}\b/g],
   ["SIREN", /\b\d{3} ?\d{3} ?\d{3}\b/g],
-  ["TEL", /(?<!\d)(?:\+33[ .-]?|0)[1-9](?:[ .-]?\d{2}){4}(?!\d)/g],
+  ["TEL", /(?<!\d ?)(?:\+33[ .-]?|0)[1-9](?:[ .-]?\d{2}){4}(?!\d)/g],
   // A name before its legal form, small words included: "Brasserie des
   // Tilleuls SAS". `detect` trims a leading common word.
   [
@@ -38,8 +105,31 @@ const rules: [string, RegExp][] = [
   [
     "PER",
     /(?<=(?:Mme|M\.|Monsieur|Madame) )[A-ZÀ-ÖØ-Þ][\p{L}'’-]+ [A-ZÀ-ÖØ-Þ][\p{L}'’-]+/gu,
+  ],
+  [
+    "PER",
+    new RegExp(
+      `(?<![\\p{L}])(?:${given})(?:-(?:${given}))? (?!(?:${given})\\b)${surname}`,
+      "gu",
+    ),
+  ],
+  // An initial before a surname after a signing or receiving word:
+  // "préparé par N. Clairval", "Visa de A. Pluiedor".
+  [
+    "PER",
+    new RegExp(
+      `(?<=\\b(?:par|de|à|Visa|signée?|[Bb]énéficiaire|[Ss]alariée?|[Nn]om)[ :]{1,3})(?!M\\.)[A-ZÀ-ÖØ-Þ]\\. ${surname}`,
+      "gu",
+    ),
   ], // Below: structures of letters and notices. Each stays on one line.
   ["ORG", new RegExp(`\\b(?:${forms})(?: (?:${link} ?)*${cap}){1,4}`, "gu")],
+  [
+    "ORG",
+    new RegExp(
+      `(?<![\\p{L}])(?:(?:Les|LES) )?(?:${heads})(?: (?:${link} ?|${link.toUpperCase()} ?)*${cap}){1,3}`,
+      "gu",
+    ),
+  ],
   [
     "ADR",
     new RegExp(
@@ -58,6 +148,16 @@ const rules: [string, RegExp][] = [
     "REF",
     /(?<=\b(?:N°|n°|Réf\.?|[Rr]éférence)[^\S\n]*:?\s*)(?=[A-Z0-9/-]*\d)[A-Z0-9][A-Z0-9/-]{3,}[A-Z0-9]/gu,
   ],
+  // The same shape after a payroll label is an employee number.
+  [
+    "EMP",
+    new RegExp(
+      "(?<=\\b(?:[Mm]atricule|[Cc]ode (?:salarié|interne))[^\\n]{0,15})" +
+        code.source,
+      "gu",
+    ),
+  ],
+  ["REF", code],
 ];
 export function makeEntry(value: string, kind = "LIBRE"): Entry {
   const id = crypto.randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase();
@@ -67,9 +167,17 @@ export function detect(text: string, known: Entry[] = []): Entry[] {
   if (text.includes("[[") || text.includes("]]"))
     throw Error("Le texte contient déjà des marqueurs. Utilisez Restituer.");
   const found = new Map(known.map((e) => [e.value, e]));
+  // Rules read non-breaking spaces as spaces; values keep the original
+  // characters, at the same offsets, so the copy replaces them exactly.
+  const plain = text.replace(/[\u00a0\u2007\u202f]/g, " ");
+  const original = (m: RegExpMatchArray) =>
+    text.slice(m.index, m.index! + m[0].length);
   for (const [kind, re] of rules)
-    for (let [value] of text.matchAll(re)) {
-      if (kind === "ORG") value = trimLead(value);
+    for (const m of plain.matchAll(re)) {
+      let value = original(m);
+      // The common words trimmed are a prefix: keep the original suffix.
+      if (kind === "ORG")
+        value = value.slice(m[0].length - trimLead(m[0]).length);
       // Prefer a previously reviewed company name over a longer heuristic match.
       if (
         kind === "ORG" &&
@@ -80,9 +188,11 @@ export function detect(text: string, known: Entry[] = []): Entry[] {
       if (found.size > 500)
         throw Error("Plus de 500 valeurs distinctes. Découpez le document.");
     }
-  for (const [value] of text.matchAll(addressee))
+  for (const m of plain.matchAll(addressee)) {
+    const value = original(m);
     if (![...found.keys()].some((v) => v.includes(value)))
       found.set(value, found.get(value) ?? makeEntry(value, "PER"));
+  }
   const entries = [...found.values()];
   for (const alias of aliases(text, entries)) entries.push(alias);
   return separate(

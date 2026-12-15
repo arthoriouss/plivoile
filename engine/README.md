@@ -39,3 +39,31 @@ The DOCX and XLSX fixtures are generated in memory. Their tests currently verify
 the fixtures, not a transformation or round trip. Later tests must exercise the
 actual parser, exported package, residual identities, formulas and styling.
 No real client data may be added to tests or logs.
+
+## Desktop rules benchmark
+
+`src/bench/` measures the TypeScript rules (`detect`, no known values) on every
+synthetic benchmark corpus: v1, the v2 pilot with its unicode, uppercase,
+spacing and long-context suites, and extensions A to C (496 cases, 989 expected
+occurrences). An occurrence counts as covered when replaced spans cover it
+entirely; a hint only counts in the separate "suggested" column. Spans that
+overlap no expected value are false positives.
+
+Regenerate the exported corpus after a corpus change, then print the tables:
+
+```sh
+cd engine
+PYTHONPATH=src uv run --locked --offline python -m plivoile_engine.benchmark_export > ../src/bench/corpus.json
+cd ..
+PLIVOILE_BENCH=1 npx vitest run src/bench --silent=false
+```
+
+Rules are written against the dev split only. The holdout split is the figure to
+report, and `src/bench/rules.test.ts` holds floors that may only rise. Current
+rules: 75.5% covered overall, 72.0% on the holdout, 16 false positives across 62
+negative cases. Before the rule pass of this benchmark: 22.3% covered.
+
+`src/bench/hybrid.test.ts` measures the desktop pipeline (rules merged with the
+hybrid engine's candidates) from recorded engine responses. It runs only when
+`PLIVOILE_HYBRID` names a local JSON file of responses keyed `corpus|suite|id`;
+CI never loads the model for it.
