@@ -21,7 +21,7 @@ pub async fn save_copy(
     name: String,
     bytes: Vec<u8>,
 ) -> Result<bool, String> {
-    if !allowed(&name) || bytes.is_empty() || bytes.len() > 5_000_000 {
+    if !allowed(&name) || bytes.is_empty() || bytes.len() > 25_000_000 {
         return Err("Export non valide".into());
     }
     let ext = name.rsplit('.').next().unwrap_or_default();

@@ -93,7 +93,7 @@ test("une suggestion non tranchée et une phrase courte bloquent l’export", as
   await page.getByLabel("Phrase secrète du coffre").fill("trop court");
   await expect(exportButton).toBeDisabled();
 });
-test("Word multi-fragments, métadonnées écartées et styles voisins conservés", async ({
+test("Word modifié en place, images confirmées, puis restitué dans le même document", async ({
   page,
 }) => {
   const data = await word([
@@ -105,26 +105,75 @@ test("Word multi-fragments, métadonnées écartées et styles voisins conservé
     ],
   ]).arrayBuffer();
   const parts = unzipSync(new Uint8Array(data));
-  parts["docProps/core.xml"] = strToU8("Jean Martin");
-  const load = async () =>
-    page.locator('input[accept=".txt,.docx"]').setInputFiles({
-      name: "original.docx",
-      mimeType: "application/octet-stream",
-      buffer: Buffer.from(zipSync(parts)),
-    });
-  await load();
+  parts["docProps/core.xml"] = strToU8(
+    '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"><dc:creator xmlns:dc="http://purl.org/dc/elements/1.1/">Jean Martin</dc:creator></cp:coreProperties>',
+  );
+  parts["word/media/image1.png"] = new Uint8Array([
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0, 73, 69, 78, 68, 0, 0, 0, 0,
+  ]);
+  const input = page.locator('input[accept=".txt,.docx"]');
+  await input.setInputFiles({
+    name: "original.docx",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from(zipSync(parts)),
+  });
   await page.getByLabel("Phrase secrète du coffre").fill(secret);
-  const [docx] = await download(page, "Exporter la copie et le coffre", 2);
+  const exportButton = button(page, "Exporter la copie et le coffre");
+  await expect(exportButton).toHaveAttribute("aria-disabled", "true");
+  await expect(page.locator("#export-blockers")).toContainText("Images");
+  await page.getByLabel(/J’ai vérifié l’image du document/).check();
+  const [docx, vault] = await download(
+    page,
+    "Exporter la copie et le coffre",
+    2,
+  );
   const out = unzipSync(docx);
   const xml = strFromU8(out["word/document.xml"]);
-  expect(xml).toContain("[[PER_");
+  expect(xml).toMatch(/\[\[PER_[0-9A-F]{12}\]\]/);
   expect(xml).not.toMatch(/Jean|Martin/);
+  expect(xml).toContain("<w:b/>");
   expect(xml).toContain("<w:i/>");
   expect(out["docProps/core.xml"]).toBeUndefined();
-  await button(page, "Retour").click();
-  parts["word/media/image.png"] = new Uint8Array([0]);
-  await load();
-  await expect(page.getByRole("status")).toContainText("complexe");
+  expect(out["word/media/image1.png"]).toBeDefined();
+  await page.reload();
+  await button(page, "Restituer").click();
+  await page.locator('input[accept=".plivoile"]').setInputFiles({
+    name: "mission.plivoile",
+    mimeType: "application/octet-stream",
+    buffer: vault,
+  });
+  await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
+  await button(page, "Déverrouiller").click();
+  await input.setInputFiles({
+    name: "reponse.docx",
+    mimeType: "application/octet-stream",
+    buffer: docx,
+  });
+  const [restored] = await download(page, "Enregistrer la restitution");
+  const back = strFromU8(unzipSync(restored)["word/document.xml"]);
+  expect(back).toContain(
+    '<w:rPr><w:b/></w:rPr><w:t xml:space="preserve">Jean Martin</w:t>',
+  );
+  expect(back).not.toContain("[[");
+});
+test("un Word avec modifications suivies est refusé avec une explication", async ({
+  page,
+}) => {
+  const parts = unzipSync(
+    new Uint8Array(await word([[{ text: "Texte" }]]).arrayBuffer()),
+  );
+  parts["word/document.xml"] = strToU8(
+    strFromU8(parts["word/document.xml"]).replace(
+      "<w:r>",
+      '<w:ins w:id="1" w:author="Relecteur"><w:r><w:t>ajout</w:t></w:r></w:ins><w:r>',
+    ),
+  );
+  await page.locator('input[accept=".txt,.docx"]').setInputFiles({
+    name: "suivi.docx",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from(zipSync(parts)),
+  });
+  await expect(page.getByText(/modifications suivies/)).toBeVisible();
 });
 test("un marqueur inconnu bloque la restitution", async ({ page }) => {
   await button(page, "Essayer un exemple").click();
