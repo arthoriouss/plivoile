@@ -21,6 +21,17 @@ async function download(page: Page, name: string, count = 1) {
   await done;
   return Promise.all(files);
 }
+// Outside the desktop app a vault export always takes a passphrase.
+async function exportVault(page: Page) {
+  await page.getByRole("button", { name: /^Coffre \d+$/ }).click();
+  await expect(
+    page.getByLabel("Protéger par une phrase secrète"),
+  ).toBeChecked();
+  await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
+  const [vault] = await download(page, "Sauvegarder le coffre");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  return vault;
+}
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
@@ -36,26 +47,34 @@ test("un aller-retour avec ajout manuel, copie et coffre, puis réouverture", as
   await button(page, "Essayer un exemple").click();
   const original = await page.getByLabel("Texte", { exact: true }).inputValue();
   await button(page, "Analyser").click();
-  const exportButton = button(page, "Exporter la copie et le coffre");
+  const exportButton = button(page, "Exporter la copie");
   await expect(exportButton).toBeDisabled();
   await page.getByLabel("Valeur à protéger").fill("Horizon");
   await button(page, "Ajouter").click();
-  await page.getByLabel("Phrase secrète du coffre").fill(secret);
   await expect(exportButton).toBeEnabled();
   if (process.env.PLIVOILE_CAPTURE === "1")
     await page.screenshot({
       path: "docs/revision.png",
       animations: "disabled",
     });
-  const [copyFile, vault] = await download(
-    page,
-    "Exporter la copie et le coffre",
-    2,
-  );
+  const [copyFile] = await download(page, "Exporter la copie");
   const copy = copyFile.toString();
   expect(copy).not.toMatch(/Jean Martin|Horizon|example\.org|Orme SAS/);
   expect(copy).toMatch(/\[\[PER_[0-9A-F]{12}\]\]/);
   expect(copy).not.toContain("Personne 1");
+  // The mission is in the history right away, until the window closes.
+  await button(page, "Retour").click();
+  await button(page, "Historique").click();
+  await expect(page.getByText("1 fichier · 4 valeurs au coffre")).toBeVisible();
+  await button(page, "Restituer : Texte collé").click();
+  await page.getByLabel("Texte", { exact: true }).fill(copy);
+  await button(page, "Vérifier").click();
+  const [fromHistory] = await download(page, "Enregistrer la restitution");
+  expect(fromHistory.toString()).toBe(original);
+  await button(page, "Retour").click();
+  await button(page, "Historique").click();
+  await expect(page.locator(".missions")).toContainText("2 fichiers");
+  const vault = await exportVault(page);
   expect(vault.toString("latin1")).toMatch(/^PLIVOILE1/);
   await page.reload();
   await button(page, "Restituer").click();
@@ -74,24 +93,27 @@ test("un aller-retour avec ajout manuel, copie et coffre, puis réouverture", as
   expect(restored.toString()).toBe(original + "\nConclusion proposée.");
   expect(requests).toEqual([]);
 });
-test("une suggestion non tranchée et une phrase courte bloquent l’export", async ({
+test("une suggestion non tranchée bloque l’export, une phrase courte le coffre", async ({
   page,
 }) => {
   await button(page, "Essayer un exemple").click();
   await button(page, "Analyser").click();
-  const exportButton = button(page, "Exporter la copie et le coffre");
+  const exportButton = button(page, "Exporter la copie");
   await expect(
     page.getByText("« Horizon » est peut-être sensible"),
   ).toBeVisible();
   await page.keyboard.press("Control+Enter");
   await expect(page.getByLabel("Protéger « Horizon »")).toBeFocused();
-  await page.getByLabel("Phrase secrète du coffre").fill(secret);
   await expect(exportButton).toBeDisabled();
   await button(page, "Laisser visible").click();
   await expect(page.getByText("1 en clair")).toBeVisible();
   await expect(exportButton).toBeEnabled();
-  await page.getByLabel("Phrase secrète du coffre").fill("trop court");
-  await expect(exportButton).toBeDisabled();
+  await page.getByRole("button", { name: /^Coffre \d+$/ }).click();
+  const save = button(page, "Sauvegarder le coffre");
+  await page.getByLabel("Phrase secrète", { exact: true }).fill("trop court");
+  await expect(save).toBeDisabled();
+  await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
+  await expect(save).toBeEnabled();
 });
 test("Word modifié en place, images confirmées, puis restitué dans le même document", async ({
   page,
@@ -117,16 +139,12 @@ test("Word modifié en place, images confirmées, puis restitué dans le même d
     mimeType: "application/octet-stream",
     buffer: Buffer.from(zipSync(parts)),
   });
-  await page.getByLabel("Phrase secrète du coffre").fill(secret);
-  const exportButton = button(page, "Exporter la copie et le coffre");
+  const exportButton = button(page, "Exporter la copie");
   await expect(exportButton).toHaveAttribute("aria-disabled", "true");
   await expect(page.locator("#export-blockers")).toContainText("Images");
   await page.getByLabel(/J’ai vérifié l’image du document/).check();
-  const [docx, vault] = await download(
-    page,
-    "Exporter la copie et le coffre",
-    2,
-  );
+  const [docx] = await download(page, "Exporter la copie");
+  const vault = await exportVault(page);
   const out = unzipSync(docx);
   const xml = strFromU8(out["word/document.xml"]);
   expect(xml).toMatch(/\[\[PER_[0-9A-F]{12}\]\]/);
@@ -220,12 +238,8 @@ test("Excel modifié en place puis restitué dans le même classeur", async ({
       ),
     ),
   });
-  await page.getByLabel("Phrase secrète du coffre").fill(secret);
-  const [xlsx, vault] = await download(
-    page,
-    "Exporter la copie et le coffre",
-    2,
-  );
+  const [xlsx] = await download(page, "Exporter la copie");
+  const vault = await exportVault(page);
   const out = unzipSync(xlsx);
   const shared = strFromU8(out["xl/sharedStrings.xml"]);
   expect(shared).toMatch(/\[\[PER_[0-9A-F]{12}\]\]/);
@@ -302,19 +316,15 @@ test("PDF : copie avec codes puis restitution", async ({ page }) => {
     ]),
   });
   // The dev server serves pdf.js slowly on first use.
-  await expect(page.getByLabel("Phrase secrète du coffre")).toBeVisible({
+  await expect(button(page, "Exporter la copie")).toBeVisible({
     timeout: 30000,
   });
-  await page.getByLabel("Phrase secrète du coffre").fill(secret);
   await expect(page.locator("#export-blockers")).toContainText(
     "vérification du PDF",
   );
   await page.locator("#images-ok").check();
-  const [pdf, vault] = await download(
-    page,
-    "Exporter la copie et le coffre",
-    2,
-  );
+  const [pdf] = await download(page, "Exporter la copie");
+  const vault = await exportVault(page);
   expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
   expect(pdf.toString("latin1")).not.toMatch(/Jean|Martin/);
   const copy = layer(pdf);
@@ -383,7 +393,7 @@ async function fakeEngine(page: Page, engine: Engine, device = false) {
         __TAURI_INTERNALS__: {
           invoke: async (
             cmd: string,
-            args: { text: string; name: string; bytes: number[] },
+            args: { text: string; name: string; bytes: number[]; id: string },
           ) => {
             calls.push(cmd);
             if (cmd === "device_vault_key") {
@@ -393,6 +403,21 @@ async function fakeEngine(page: Page, engine: Engine, device = false) {
             if (cmd === "save_copy") {
               saved[args.name] = args.bytes;
               return true;
+            }
+            // Stand-in for the app data folder: survives a reload.
+            const store = JSON.parse(
+              localStorage.getItem("missions") ?? "{}",
+            ) as Record<string, number[]>;
+            const keep = () =>
+              localStorage.setItem("missions", JSON.stringify(store));
+            if (cmd === "missions_list") return Object.entries(store);
+            if (cmd === "mission_save") {
+              store[args.id] = args.bytes;
+              return keep();
+            }
+            if (cmd === "mission_delete") {
+              delete store[args.id];
+              return keep();
             }
             if (cmd === "local_engine_expected") return engine !== "absent";
             if (cmd === "warm_local_engine") {
@@ -438,8 +463,7 @@ test("le moteur local complète les règles avant l’export", async ({ page }) 
     page.locator(".row .value", { hasText: "Horizon" }),
   ).toBeVisible();
   await expect(page.locator(".suggestion")).toHaveCount(0);
-  await page.getByLabel("Phrase secrète du coffre").fill(secret);
-  await expect(button(page, "Exporter la copie et le coffre")).toBeEnabled();
+  await expect(button(page, "Exporter la copie")).toBeEnabled();
 });
 test("un moteur local indisponible exige une relecture confirmée", async ({
   page,
@@ -449,8 +473,7 @@ test("un moteur local indisponible exige une relecture confirmée", async ({
   await button(page, "Analyser").click();
   await expect(page.getByRole("status")).toContainText("Analyse partielle");
   await button(page, "Laisser visible").click();
-  await page.getByLabel("Phrase secrète du coffre").fill(secret);
-  const exportButton = button(page, "Exporter la copie et le coffre");
+  const exportButton = button(page, "Exporter la copie");
   await expect(exportButton).toBeDisabled();
   await page.getByLabel(/J’ai relu tout le document/).check();
   await expect(exportButton).toBeEnabled();
@@ -497,8 +520,7 @@ test("annuler l’analyse approfondie garde les règles et exige une relecture",
     .toBe(2);
   expect(await calls(page)).toContain("cancel_local_analysis");
   await button(page, "Laisser visible").click();
-  await page.getByLabel("Phrase secrète du coffre").fill(secret);
-  const exportButton = button(page, "Exporter la copie et le coffre");
+  const exportButton = button(page, "Exporter la copie");
   await expect(exportButton).toBeDisabled();
   await page.getByLabel(/J’ai relu tout le document/).check();
   await expect(exportButton).toBeEnabled();
@@ -510,12 +532,11 @@ test("une version sans moteur local garde les règles seules", async ({
   await button(page, "Essayer un exemple").click();
   await button(page, "Analyser").click();
   await button(page, "Laisser visible").click();
-  await page.getByLabel("Phrase secrète du coffre").fill(secret);
-  await expect(button(page, "Exporter la copie et le coffre")).toBeEnabled();
+  await expect(button(page, "Exporter la copie")).toBeEnabled();
   await expect(page.getByRole("status")).toHaveCount(0);
   expect(await calls(page)).not.toContain("warm_local_engine");
 });
-test("sur cet ordinateur, le coffre se passe de phrase secrète", async ({
+test("sur cet ordinateur, la mission et son coffre restent dans l’historique", async ({
   page,
 }) => {
   await fakeEngine(page, "ok", true);
@@ -525,47 +546,67 @@ test("sur cet ordinateur, le coffre se passe de phrase secrète", async ({
   await expect(page.getByRole("status")).toHaveText(
     "Analyse approfondie terminée",
   );
-  const phrase = page.getByLabel("Phrase secrète du coffre (facultative)");
-  await expect(phrase).toHaveValue("");
-  // A phrase started but too short still blocks; an empty one does not.
-  await phrase.fill("court");
-  await expect(page.locator("#export-blockers")).toContainText(
-    "Complétez la phrase secrète",
-  );
-  await phrase.fill("");
-  await button(page, "Exporter la copie et le coffre").click();
-  await expect(page.getByText("Copie IA et coffre enregistrés")).toBeVisible();
-  const saved = await page.evaluate(
-    () =>
-      (globalThis as unknown as { savedFiles: Record<string, number[]> })
-        .savedFiles,
-  );
-  const copy = Buffer.from(saved["copie.txt"]).toString();
-  const vault = Buffer.from(saved["mission.plivoile"]);
-  expect(vault.toString("latin1")).toMatch(/^PLIVOILE2/);
-  expect(vault.toString("latin1")).not.toContain("Jean Martin");
+  await expect(page.getByLabel(/Phrase secrète/)).toHaveCount(0);
+  await button(page, "Exporter la copie").click();
+  await expect(page.getByText("Copie IA enregistrée")).toBeVisible();
+  const files = () =>
+    page.evaluate(
+      () =>
+        (globalThis as unknown as { savedFiles: Record<string, number[]> })
+          .savedFiles,
+    );
+  const copy = Buffer.from((await files())["copie.txt"]).toString();
+  const stored = await page.evaluate(() => localStorage.getItem("missions"));
+  expect(stored).not.toMatch(/Jean Martin|Orme SAS|Texte coll/);
+  // Kept across a restart of the app, then restored from the history.
   await page.reload();
-  await button(page, "Restituer").click();
-  await page.locator('input[accept=".plivoile"]').setInputFiles({
-    name: "mission.plivoile",
-    mimeType: "application/octet-stream",
-    buffer: vault,
-  });
-  await expect(page.getByText("Coffre lié à cet ordinateur")).toBeVisible();
-  await expect(page.getByLabel("Phrase secrète", { exact: true })).toHaveCount(
-    0,
-  );
-  await button(page, "Déverrouiller").click();
+  await button(page, "Historique").click();
+  await expect(
+    page.getByText("ne quittent pas cet ordinateur", { exact: false }),
+  ).toBeVisible();
+  await button(page, "Restituer : Texte collé").click();
   await page.getByLabel("Texte", { exact: true }).fill(copy);
   await button(page, "Vérifier").click();
   await button(page, "Enregistrer la restitution").click();
   await expect(page.getByText("Restitution enregistrée")).toBeVisible();
-  const restored = await page.evaluate(
-    () =>
-      (globalThis as unknown as { savedFiles: Record<string, number[]> })
-        .savedFiles["restitution.txt"],
+  expect(Buffer.from((await files())["restitution.txt"]).toString()).toBe(
+    original,
   );
-  expect(Buffer.from(restored).toString()).toBe(original);
+  // An exported vault needs no phrase on this computer unless asked.
+  await button(page, "Retour").click();
+  await button(page, "Historique").click();
+  const exportVault = button(page, "Exporter le coffre : Texte collé");
+  await exportVault.click();
+  const protect = page.getByLabel("Protéger par une phrase secrète");
+  await expect(protect).not.toBeChecked();
+  await expect(page.getByLabel("Phrase secrète", { exact: true })).toHaveCount(
+    0,
+  );
+  await button(page, "Sauvegarder le coffre").click();
+  await expect(
+    page.getByText("Coffre enregistré pour cet ordinateur"),
+  ).toBeVisible();
+  const vault = Buffer.from((await files())["mission.plivoile"]);
+  expect(vault.toString("latin1")).toMatch(/^PLIVOILE2/);
+  expect(vault.toString("latin1")).not.toContain("Jean Martin");
+  await exportVault.click();
+  await protect.check();
+  const save = button(page, "Sauvegarder le coffre");
+  await expect(save).toBeDisabled();
+  await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
+  await save.click();
+  await expect(page.getByText("chiffré par la phrase secrète")).toBeVisible();
+  expect(
+    Buffer.from((await files())["mission.plivoile"]).toString("latin1"),
+  ).toMatch(/^PLIVOILE1/);
+  // A deleted mission is gone after a restart.
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: /^Supprimer/ }).click();
+  await page.reload();
+  await button(page, "Historique").click();
+  await expect(
+    page.getByText("Aucune mission", { exact: false }),
+  ).toBeVisible();
 });
 test("le bouton de choix du coffre garde son icône sur la même ligne", async ({
   page,

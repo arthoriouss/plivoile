@@ -110,9 +110,13 @@ export async function unlock(
 }
 function checked(clear: ArrayBuffer): Entry[] {
   const entries = JSON.parse(new TextDecoder().decode(clear));
+  if (!Array.isArray(entries) || !entries.length) throw Error();
+  return validEntries(entries);
+}
+/** Mappings as a vault or the history stores them; throws otherwise. */
+export function validEntries(entries: unknown): Entry[] {
   if (
     !Array.isArray(entries) ||
-    !entries.length ||
     entries.length > 500 ||
     !entries.every(
       (e) =>

@@ -17,10 +17,10 @@ The application interface is in French; the labels below match the actual contro
 1. Install Plivoile from the releases page. Verify the published SHA-256 hash. The pilot has no Authenticode certificate. Follow your organization's installation policies.
 2. Select **Protéger → Essayer un exemple → Analyser**. The original and the AI copy appear side by side. Protected values are highlighted in indigo and displayed with readable labels ("Personne 1", "Société 1"). The exported file contains the `[[…]]` markers.
 3. Plivoile flags "Horizon", a proper name that no rule recognizes. Select **Protéger** or **Laisser visible**. Export is blocked until every suggestion has been resolved. An unchecked value remains visible in plain text, highlighted in amber. Select text in the original and press `P`, or use the manual entry field, to protect another exact value.
-4. Review the entire copy, including amounts and dates. Enter a passphrase of at least 12 characters, then select **Exporter la copie et le coffre**. Plivoile saves the copy under a new name, then saves the encrypted `.plivoile` file containing all mappings for the session. Keep it outside the AI workspace. There is no automatic backup.
+4. Review the entire copy, including amounts and dates, then select **Exporter la copie**. Plivoile saves the copy under a new name. In the desktop app, the mission and its mappings are kept automatically in **Historique**, encrypted for your Windows session in the app data folder. In a browser, the history lasts only for the session: export the vault from **Coffre** before closing.
 5. Simulate an AI response by adding a conclusion to the copy.
-6. In **Restituer**, open the vault with its passphrase, then import the response. Review the restored identities and save the result in a confidential location.
-7. Close the session using the "…" menu before switching clients. The theme and update-check preference are the only settings persisted by the interface.
+6. In **Historique**, select **Restituer** on the mission, then import the response. To restore on another computer, export the vault from the history first: check **Protéger par une phrase secrète** (at least 12 characters) so it opens anywhere; without it, the `.plivoile` file opens only on this computer and Windows session. Open an exported vault from **Restituer**. Review the restored identities and save the result in a confidential location.
+7. Close the session using the "…" menu before switching clients. Closing the mission keeps it in the history; delete it there when the engagement ends. The theme and update-check preference are the only settings persisted by the interface.
 
 ## Pilot scope
 

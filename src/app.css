@@ -294,6 +294,9 @@ label.field {
   color: var(--ink);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
 }
+.steps[hidden] {
+  visibility: hidden;
+}
 .steps {
   display: flex;
   align-items: center;
@@ -1056,5 +1059,94 @@ label.check input {
   * {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* History */
+.history .empty {
+  padding: 32px 24px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  color: var(--sub);
+  text-align: center;
+}
+.missions {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.missions > li {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+.missions > li[aria-current="true"] {
+  border-color: var(--prot-line);
+}
+.missions > li > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+}
+.missions > li > header > div:first-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.missions h2 {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.missions .sub {
+  color: var(--sub);
+  font-size: 13px;
+}
+.missions .actions {
+  display: flex;
+  gap: 8px;
+}
+.missions ol {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+.missions ol li {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  color: var(--sub);
+}
+.missions ol li + li {
+  border-top: 1px solid var(--line);
+}
+.missions ol .what {
+  color: var(--ink);
+  font-weight: 500;
+}
+.missions ol .name {
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .missions ol li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .missions ol .name,
+  .missions ol .sub {
+    grid-column: 2;
   }
 }

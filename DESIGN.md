@@ -267,7 +267,7 @@ Coins doux, croissant avec la taille de l’objet : 3 px pour une marque dans le
 ### Buttons
 
 - **Forme :** 32 px de haut, 10 px de marge horizontale, coins de 6 px, 500, icône + texte avec 6 px d’écart. Transition de 0,15 s sur fond, bordure, couleur ; coupée sous `prefers-reduced-motion`.
-- **Principal :** fond indigo, texte blanc, survol indigo plus profond. Variante pleine largeur de 38 px pour l’action finale d’un panneau (« Exporter la copie et le coffre », « Déverrouiller »).
+- **Principal :** fond indigo, texte blanc, survol indigo plus profond. Variante pleine largeur de 38 px pour l’action finale d’un panneau (« Exporter la copie », « Déverrouiller »).
 - **Bloqué :** l’export n’est pas `disabled` mais `aria-disabled` : fond `soft`, texte `sub`, reste focalisable ; un clic amène le focus sur la cause (suggestion ou phrase secrète), et la liste des blocages lui est liée par `aria-describedby`.
 - **Secondaire :** fond carte, filet `line`. **Fantôme :** transparent, fond `hover` au survol (boutons d’icône 32 × 32, lignes de menu).
 - **Décision :** dans la carte de suggestion seulement, « Protéger » est en encre pleine (`ink` sur `card`) pour trancher sur l’ambre ; « Laisser visible » est secondaire.
