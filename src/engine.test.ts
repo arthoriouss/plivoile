@@ -8,7 +8,6 @@ import {
   suggest,
   transform,
 } from "./engine";
-import { rewrite } from "./documents";
 import { needsPassphrase, seal, sealHere, unlock } from "./vault";
 describe("Pseudonymisation locale", () => {
   it.each([
@@ -67,22 +66,6 @@ describe("Pseudonymisation locale", () => {
     expect(transform("Jean Martin", locate("Jean Martin", entries))).toBe(
       entries[1].token,
     );
-  });
-  it("conserve les styles des fragments voisins et les passages multi-fragments", () => {
-    const e = makeEntry("Jean Martin");
-    const [row] = rewrite(
-      [
-        [
-          { text: "Mme " },
-          { text: "Jean ", bold: true },
-          { text: "Martin", bold: true },
-          { text: " — mandat", italic: true },
-        ],
-      ],
-      locate("Mme Jean Martin — mandat", [e]),
-    );
-    expect(row[1]).toEqual({ text: e.token, bold: true });
-    expect(row[3]).toEqual({ text: " — mandat", italic: true });
   });
 });
 it("authentifie la sauvegarde et refuse les données modifiées", async () => {

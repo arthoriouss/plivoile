@@ -133,7 +133,7 @@ function damagedMarker(known: Entry[]) {
     "iu",
   );
 }
-export function restore(text: string, known: Entry[]) {
+export function restore(text: string, known: Entry[], required = true) {
   const byToken = new Map(known.map((e) => [e.token, e]));
   const spans: Span[] = [];
   const remaining = text.replace(
@@ -151,7 +151,8 @@ export function restore(text: string, known: Entry[]) {
   );
   if (/\[\[|\]\]/.test(remaining) || damagedMarker(known).test(remaining))
     throw Error("Marqueur incomplet ou modifié. Corrigez le livrable.");
-  if (!spans.length) throw Error("Aucun marqueur reconnu dans ce livrable.");
+  if (required && !spans.length)
+    throw Error("Aucun marqueur reconnu dans ce livrable.");
   return spans;
 }
 const names: Record<string, string> = {

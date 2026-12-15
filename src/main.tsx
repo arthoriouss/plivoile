@@ -533,7 +533,9 @@ function App() {
                   </span>
                   <strong>Déposez un fichier</strong>
                   <span>ou parcourez cet ordinateur</span>
-                  <small>Word simple (.docx) · Texte UTF-8 (.txt) · 5 Mo</small>
+                  <small>
+                    Word (.docx) · 20 Mo · Texte UTF-8 (.txt) · 5 Mo
+                  </small>
                 </button>
                 <input
                   ref={picker}
