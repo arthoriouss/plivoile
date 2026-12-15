@@ -139,49 +139,65 @@ test("un marqueur inconnu bloque la restitution", async ({ page }) => {
 // Stand-in for the local hybrid worker: no Python, no model, no network.
 // slow: never answers until cancelled.
 type Engine = "ok" | "fails" | "absent" | "slow";
-async function fakeEngine(page: Page, engine: Engine) {
-  await page.addInitScript((engine) => {
-    const hit = (text: string, value: string, kind: string) => {
-      const start = text.indexOf(value);
-      return {
-        start,
-        end: start + value.length,
-        kind,
-        detector: "gliner-multi-v21",
-        confidence: 0.9,
+async function fakeEngine(page: Page, engine: Engine, device = false) {
+  await page.addInitScript(
+    ([engine, device]) => {
+      const hit = (text: string, value: string, kind: string) => {
+        const start = text.indexOf(value);
+        return {
+          start,
+          end: start + value.length,
+          kind,
+          detector: "gliner-multi-v21",
+          confidence: 0.9,
+        };
       };
-    };
-    const calls: string[] = [];
-    let cancel = () => {};
-    Object.assign(globalThis, {
-      isTauri: true,
-      engineCalls: calls,
-      __TAURI_INTERNALS__: {
-        invoke: async (cmd: string, args: { text: string }) => {
-          calls.push(cmd);
-          if (cmd === "local_engine_expected") return engine !== "absent";
-          if (cmd === "warm_local_engine") {
-            if (engine === "fails") throw Error("indisponible");
-            return null;
-          }
-          if (cmd === "cancel_local_analysis") return cancel();
-          if (cmd !== "analyze_local") throw Error("indisponible");
-          await new Promise((r) => {
-            cancel = () => r(null);
-            if (engine !== "slow") setTimeout(r, 400);
-          });
-          if (engine === "slow") throw Error("Analyse approfondie annulée.");
-          if (engine !== "ok")
-            throw Error("Le moteur NLP local est indisponible.");
-          return {
-            protocol_version: 1,
-            offset_encoding: "utf16",
-            detections: [hit(args.text, "Horizon", "ORG")],
-          };
+      const calls: string[] = [];
+      const saved: Record<string, number[]> = {};
+      let cancel = () => {};
+      Object.assign(globalThis, {
+        isTauri: true,
+        engineCalls: calls,
+        savedFiles: saved,
+        __TAURI_INTERNALS__: {
+          invoke: async (
+            cmd: string,
+            args: { text: string; name: string; bytes: number[] },
+          ) => {
+            calls.push(cmd);
+            if (cmd === "device_vault_key") {
+              if (!device) throw Error("indisponible");
+              return Array.from({ length: 32 }, (_, i) => i * 7);
+            }
+            if (cmd === "save_copy") {
+              saved[args.name] = args.bytes;
+              return true;
+            }
+            if (cmd === "local_engine_expected") return engine !== "absent";
+            if (cmd === "warm_local_engine") {
+              if (engine === "fails") throw Error("indisponible");
+              return null;
+            }
+            if (cmd === "cancel_local_analysis") return cancel();
+            if (cmd !== "analyze_local") throw Error("indisponible");
+            await new Promise((r) => {
+              cancel = () => r(null);
+              if (engine !== "slow") setTimeout(r, 400);
+            });
+            if (engine === "slow") throw Error("Analyse approfondie annulée.");
+            if (engine !== "ok")
+              throw Error("Le moteur NLP local est indisponible.");
+            return {
+              protocol_version: 1,
+              offset_encoding: "utf16",
+              detections: [hit(args.text, "Horizon", "ORG")],
+            };
+          },
         },
-      },
-    });
-  }, engine);
+      });
+    },
+    [engine, device] as const,
+  );
   await page.goto("/");
 }
 test("le moteur local complète les règles avant l’export", async ({ page }) => {
@@ -277,4 +293,64 @@ test("une version sans moteur local garde les règles seules", async ({
   await expect(button(page, "Exporter la copie et le coffre")).toBeEnabled();
   await expect(page.getByRole("status")).toHaveCount(0);
   expect(await calls(page)).not.toContain("warm_local_engine");
+});
+test("sur cet ordinateur, le coffre se passe de phrase secrète", async ({
+  page,
+}) => {
+  await fakeEngine(page, "ok", true);
+  await button(page, "Essayer un exemple").click();
+  const original = await page.getByLabel("Texte", { exact: true }).inputValue();
+  await button(page, "Analyser").click();
+  await expect(page.getByRole("status")).toHaveText(
+    "Analyse approfondie terminée",
+  );
+  const phrase = page.getByLabel("Phrase secrète du coffre (facultative)");
+  await expect(phrase).toHaveValue("");
+  // A phrase started but too short still blocks; an empty one does not.
+  await phrase.fill("court");
+  await expect(page.locator("#export-blockers")).toContainText(
+    "Complétez la phrase secrète",
+  );
+  await phrase.fill("");
+  await button(page, "Exporter la copie et le coffre").click();
+  await expect(page.getByText("Copie IA et coffre enregistrés")).toBeVisible();
+  const saved = await page.evaluate(
+    () =>
+      (globalThis as unknown as { savedFiles: Record<string, number[]> })
+        .savedFiles,
+  );
+  const copy = Buffer.from(saved["copie.txt"]).toString();
+  const vault = Buffer.from(saved["mission.plivoile"]);
+  expect(vault.toString("latin1")).toMatch(/^PLIVOILE2/);
+  expect(vault.toString("latin1")).not.toContain("Jean Martin");
+  await page.reload();
+  await button(page, "Restituer").click();
+  await page.locator('input[accept=".plivoile"]').setInputFiles({
+    name: "mission.plivoile",
+    mimeType: "application/octet-stream",
+    buffer: vault,
+  });
+  await expect(page.getByText("Coffre lié à cet ordinateur")).toBeVisible();
+  await expect(page.getByLabel("Phrase secrète", { exact: true })).toHaveCount(
+    0,
+  );
+  await button(page, "Déverrouiller").click();
+  await page.getByLabel("Texte", { exact: true }).fill(copy);
+  await button(page, "Vérifier").click();
+  await button(page, "Enregistrer la restitution").click();
+  await expect(page.getByText("Restitution enregistrée")).toBeVisible();
+  const restored = await page.evaluate(
+    () =>
+      (globalThis as unknown as { savedFiles: Record<string, number[]> })
+        .savedFiles["restitution.txt"],
+  );
+  expect(Buffer.from(restored).toString()).toBe(original);
+});
+test("le bouton de choix du coffre garde son icône sur la même ligne", async ({
+  page,
+}) => {
+  await button(page, "Coffre 0").click();
+  const pick = page.locator(".filebutton");
+  const box = await pick.boundingBox();
+  expect(box?.height).toBeLessThanOrEqual(34);
 });

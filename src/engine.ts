@@ -36,7 +36,56 @@ export function detect(text: string, known: Entry[] = []): Entry[] {
       if (found.size > 500)
         throw Error("Plus de 500 valeurs distinctes. Découpez le document.");
     }
-  return [...found.values()].filter((e) => text.includes(e.value));
+  const entries = [...found.values()];
+  for (const alias of aliases(text, entries)) entries.push(alias);
+  return entries.filter((e) => text.includes(e.value));
+}
+
+// Titles before a name: kept in the text, outside the protected value.
+const titles =
+  "M\\.|Mme|Mlle|Monsieur|Madame|Mademoiselle|Me|Maître|Dr|Docteur|Pr";
+export const civility = new RegExp("^(?:" + titles + ")\\s+", "u");
+// A capitalised surname alone after a title, not followed by another name.
+const surnameAfterTitle = new RegExp(
+  "(?<=(?:^|[^\\p{L}])(?:" +
+    titles +
+    ")\\s+)[A-ZÀ-ÖØ-Þ][\\p{L}'’-]+(?![\\p{L}'’-]| [A-ZÀ-ÖØ-Þ])",
+  "gu",
+);
+const lastWord = (value: string) => value.split(/\s+/).at(-1) ?? "";
+
+/** The one full name of the mission whose surname is `word`, if any. */
+export function fullNameOf(entries: Entry[], word: string) {
+  const names = entries.filter(
+    (e) =>
+      e.kind === "PER" && e.value.includes(" ") && lastWord(e.value) === word,
+  );
+  return names.length === 1 ? names[0] : undefined;
+}
+
+/**
+ * The surname alone, such as "Renard" for "Hugo Renard". Its marker shares
+ * the full name's code, so the AI reads one person, and restores exactly.
+ */
+export function surnameEntry(full: Entry): Entry {
+  return {
+    value: lastWord(full.value),
+    kind: "NOM",
+    token: "[[NOM_" + full.token.slice(-14, -2) + "]]",
+  };
+}
+
+// "Mme Vasseur" after "Léa Vasseur": the surname follows the full name.
+export function aliases(text: string, entries: Entry[]) {
+  const values = new Set(entries.map((e) => e.value));
+  const added: Entry[] = [];
+  for (const [word] of text.matchAll(surnameAfterTitle)) {
+    const full = fullNameOf(entries, word);
+    if (!full || values.has(word)) continue;
+    added.push(surnameEntry(full));
+    values.add(word);
+  }
+  return added;
 }
 export function locate(text: string, entries: Entry[]): Span[] {
   const hits: Span[] = [];
@@ -120,19 +169,29 @@ const names: Record<string, string> = {
   EMP: "Matricule",
   NIR: "N° de sécurité sociale",
   REF: "Référence",
+  NOM: "Nom de famille",
   LIBRE: "Valeur",
 };
 export const kindName = (kind: string) => names[kind] ?? kind;
 // Readable on-screen names such as "Personne 1". Exports keep the tokens.
 export function labels(entries: Entry[]) {
   const seen = new Map<string, number>();
-  return new Map(
-    entries.map((e) => {
-      const n = (seen.get(e.kind) ?? 0) + 1;
-      seen.set(e.kind, n);
-      return [e.token, kindName(e.kind) + " " + n];
-    }),
+  const names = new Map(
+    entries
+      .filter((e) => e.kind !== "NOM")
+      .map((e) => {
+        const n = (seen.get(e.kind) ?? 0) + 1;
+        seen.set(e.kind, n);
+        return [e.token, kindName(e.kind) + " " + n];
+      }),
   );
+  // A surname takes the name of its person: "Personne 4 (nom)".
+  for (const e of entries)
+    if (e.kind === "NOM") {
+      const person = names.get("[[PER_" + e.token.slice(6));
+      names.set(e.token, person ? person + " (nom)" : kindName(e.kind));
+    }
+  return names;
 }
 const ordinary = new Set(
   (

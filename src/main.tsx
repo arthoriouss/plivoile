@@ -27,7 +27,7 @@ import {
   mergeCandidates,
 } from "./hybrid";
 import { plain, readSource, type Source } from "./documents";
-import { seal, unlock } from "./vault";
+import { deviceKey, needsPassphrase, seal, sealHere, unlock } from "./vault";
 import { save } from "./storage";
 import { Review, type Job } from "./Review";
 import { Updater } from "./Updater";
@@ -52,6 +52,10 @@ function App() {
   const [nlpPilot, setNlpPilot] = useState(false);
   const [pdfPilot, setPdfPilot] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  // Whether the chosen vault was sealed with a passphrase; null while read.
+  const [fileNeedsPhrase, setFileNeedsPhrase] = useState<boolean | null>(null);
+  // This computer's vault key: no passphrase needed on this Windows session.
+  const [here, setHere] = useState<CryptoKey | null>(null);
   const [pending, setPending] = useState(false);
   const [engine, setEngine] = useState<Engine>("absent");
   const [drag, setDrag] = useState(false);
@@ -74,6 +78,7 @@ function App() {
   }
   useEffect(() => {
     if (hybridPossible()) warm();
+    void deviceKey().then(setHere);
   }, []);
   function nav(mode: boolean) {
     if (
@@ -159,8 +164,28 @@ function App() {
   function closeVault() {
     setVault(false);
     setPassword("");
-    setFile(null);
+    choose(null);
   }
+  function choose(next: File | null) {
+    setFile(next);
+    setFileNeedsPhrase(null);
+    if (next)
+      void next
+        .slice(0, 9)
+        .arrayBuffer()
+        .then((head) =>
+          setFileNeedsPhrase(needsPassphrase(new Uint8Array(head))),
+        );
+  }
+  // A passphrase is asked only for a vault sealed with one, or to save a
+  // vault that must open on another computer.
+  const phraseShown = file ? fileNeedsPhrase !== false : true;
+  const phraseOptional = !file && !!here;
+  const vaultReady = file
+    ? fileNeedsPhrase === false || password.length >= 12
+    : password
+      ? password.length >= 12
+      : !!here;
   function reset() {
     if (
       !confirm(
@@ -181,6 +206,7 @@ function App() {
       const next = await unlock(
         new Uint8Array(await file.arrayBuffer()),
         password,
+        here,
       );
       if (
         known.length &&
@@ -196,10 +222,15 @@ function App() {
       setNotice("Coffre ouvert. Importez le livrable à restaurer.");
     } else {
       if (!known.length) throw Error("Sélectionnez un coffre existant.");
-      if (!(await save(await seal(known, password), "mission.plivoile")))
-        return;
+      const sealed =
+        password || !here
+          ? await seal(known, password)
+          : await sealHere(known, here);
+      if (!(await save(sealed, "mission.plivoile"))) return;
       setNotice(
-        "Coffre chiffré enregistré. Conservez-le à part de la copie IA.",
+        password || !here
+          ? "Coffre chiffré enregistré. Conservez-le à part de la copie IA."
+          : "Coffre enregistré pour cet ordinateur. Conservez-le à part de la copie IA.",
       );
     }
     closeVault();
@@ -248,7 +279,7 @@ function App() {
               type="file"
               accept=".plivoile"
               aria-label="Fichier de coffre"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => choose(e.target.files?.[0] ?? null)}
             />
           </label>
           <span className="sub">
@@ -256,16 +287,25 @@ function App() {
           </span>
         </div>
       </div>
-      <label className="field">
-        Phrase secrète
-        <input
-          autoComplete="off"
-          type="password"
-          placeholder="12 caractères minimum"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-      </label>
+      {phraseShown && (
+        <label className="field">
+          {phraseOptional ? "Phrase secrète (facultative)" : "Phrase secrète"}
+          <input
+            autoComplete="off"
+            type="password"
+            placeholder={
+              phraseOptional
+                ? "Pour ouvrir le coffre sur un autre poste"
+                : "12 caractères minimum"
+            }
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+      )}
+      {file && fileNeedsPhrase === false && (
+        <small>Coffre lié à cet ordinateur : aucune phrase secrète.</small>
+      )}
     </>
   );
   return (
@@ -406,6 +446,7 @@ function App() {
           <Review
             job={job}
             mission={known}
+            here={here}
             onExit={() => {
               setJob(null);
               setNotice("");
@@ -465,7 +506,7 @@ function App() {
                 {notice && <div role="alert">{notice}</div>}
                 <button
                   className="primary full"
-                  disabled={pending || password.length < 12 || !file}
+                  disabled={pending || !file || !vaultReady}
                 >
                   Déverrouiller
                 </button>
@@ -601,15 +642,17 @@ function App() {
               transmettez jamais à l’IA.
             </p>
             {unlockForm}
-            <small>
-              Sans cette phrase secrète, aucune récupération possible.
-            </small>
+            {!file && (
+              <small>
+                {phraseOptional
+                  ? "Sans phrase secrète, le coffre ne s’ouvre que sur cet ordinateur, avec votre session Windows. Avec une phrase d’au moins 12 caractères, il s’ouvre sur n’importe quel poste."
+                  : "Sans cette phrase secrète, aucune récupération possible."}
+              </small>
+            )}
             {notice && <div role="alert">{notice}</div>}
             <button
               className="primary full"
-              disabled={
-                pending || password.length < 12 || (!file && !known.length)
-              }
+              disabled={pending || !vaultReady || (!file && !known.length)}
               onClick={() => attempt(handleVault)}
             >
               {file ? "Déverrouiller" : "Sauvegarder le coffre"}

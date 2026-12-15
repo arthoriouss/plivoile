@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { detect, locate, makeEntry } from "./engine";
+import {
+  detect,
+  labels,
+  locate,
+  makeEntry,
+  restore,
+  transform,
+} from "./engine";
 import { mergeCandidates } from "./hybrid";
 import type { Candidate } from "./nlpReview";
 
@@ -63,5 +70,85 @@ describe("hybrid candidates", () => {
       ],
     );
     expect(merged.entries).toEqual([]);
+  });
+
+  it("ignores a bare field label and keeps the label out of a value", () => {
+    const note =
+      "Banque : IBAN FR76 3000 6000 0112 3456 7890 189. SIREN 999 777 666.";
+    const pos = (value: string, kind: string) => {
+      const start = note.indexOf(value);
+      return {
+        start,
+        end: start + value.length,
+        kind,
+        sources: ["gliner-multi-v21"],
+      } as Candidate;
+    };
+    const rules = detect(note);
+    const merged = mergeCandidates(note, rules, [
+      pos("IBAN", "IBAN"),
+      pos("SIREN 999 777 666", "SIREN"),
+      pos("Banque", "TEL"),
+    ]);
+    const values = merged.entries.map((e) => e.value);
+    expect(values).not.toContain("IBAN");
+    expect(values).not.toContain("SIREN 999 777 666");
+    expect(values).not.toContain("Banque");
+    expect(values).toEqual(
+      expect.arrayContaining([
+        "FR76 3000 6000 0112 3456 7890 189",
+        "999 777 666",
+      ]),
+    );
+    expect(merged.dropped).toBe(0);
+  });
+
+  it("gives one person one marker code, with titles left in the text", () => {
+    const note =
+      "Mme Léa Vasseur et M. Hugo Renard signent. Monsieur Renard confirme. Relancer Mme Vasseur. Hugo Renard viendra.";
+    const pos = (value: string, from = 0) => {
+      const start = note.indexOf(value, from);
+      return {
+        start,
+        end: start + value.length,
+        kind: "PER",
+        sources: ["gliner-multi-v21"],
+      } as Candidate;
+    };
+    const rules = detect(note);
+    const merged = mergeCandidates(note, rules, [
+      pos("Monsieur Renard"),
+      pos("Mme Vasseur", 30),
+      pos("Hugo Renard", 80),
+    ]);
+    const by = (value: string) =>
+      merged.entries.find((e) => e.value === value)!;
+    const hugo = by("Hugo Renard");
+    const lea = by("Léa Vasseur");
+    expect(by("Renard").token).toBe(hugo.token.replace("PER_", "NOM_"));
+    expect(by("Vasseur").token).toBe(lea.token.replace("PER_", "NOM_"));
+    expect(merged.entries.map((e) => e.value)).not.toContain("Monsieur Renard");
+    const copy = transform(note, locate(note, merged.entries));
+    expect(copy).toContain("Monsieur " + by("Renard").token + " confirme");
+    expect(copy).toContain("Mme " + by("Vasseur").token + ".");
+    expect(copy).not.toMatch(/Renard|Vasseur|Hugo|Léa/);
+    // Exact restoration, and readable names tied to the person.
+    const back = restore(copy, merged.entries);
+    expect(transform(copy, back)).toBe(note);
+    const names = labels(merged.entries);
+    expect(names.get(by("Renard").token)).toBe(
+      names.get(hugo.token) + " (nom)",
+    );
+  });
+
+  it("keeps a surname shared by two people as a separate person", () => {
+    const note = "M. Hugo Renard et Mme Claire Renard. Renard signe.";
+    const start = note.lastIndexOf("Renard");
+    const merged = mergeCandidates(note, detect(note), [
+      { start, end: start + 6, kind: "PER", sources: ["gliner-multi-v21"] },
+    ]);
+    const renard = merged.entries.find((e) => e.value === "Renard")!;
+    expect(renard.kind).toBe("PER");
+    expect(renard.token).toMatch(/^\[\[PER_/);
   });
 });

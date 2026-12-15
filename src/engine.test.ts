@@ -9,7 +9,7 @@ import {
   transform,
 } from "./engine";
 import { rewrite } from "./documents";
-import { seal, unlock } from "./vault";
+import { needsPassphrase, seal, sealHere, unlock } from "./vault";
 describe("Pseudonymisation locale", () => {
   it.each([
     ["jean@example.org", "EMAIL"],
@@ -96,6 +96,36 @@ it("authentifie la sauvegarde et refuse les données modifiées", async () => {
   raw[raw.length - 1] ^= 1;
   await expect(unlock(raw, pass)).rejects.toThrow();
 });
+it("ouvre sans phrase un coffre lié à cet ordinateur, et seulement ici", async () => {
+  const entries = [makeEntry("Horizon"), makeEntry("Brume", "NOM")];
+  const key = () =>
+    crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+      "encrypt",
+      "decrypt",
+    ]);
+  const here = await key();
+  const blob = await sealHere(entries, here);
+  const raw = new Uint8Array(await blob.arrayBuffer());
+  expect(await blob.text()).not.toContain("Horizon");
+  expect(needsPassphrase(raw)).toBe(false);
+  expect(await unlock(raw, "", here)).toEqual(entries);
+  // Another computer, or a build without the key, cannot open it.
+  await expect(unlock(raw, "", await key())).rejects.toThrow(
+    "autre ordinateur",
+  );
+  await expect(unlock(raw, "mot de passe fictif")).rejects.toThrow(
+    "ne s’ouvre que sur l’ordinateur",
+  );
+  raw[raw.length - 1] ^= 1;
+  await expect(unlock(raw, "", here)).rejects.toThrow();
+  // A passphrase vault still opens, and still asks for its phrase.
+  const old = new Uint8Array(
+    await (await seal(entries, "mot de passe fictif")).arrayBuffer(),
+  );
+  expect(needsPassphrase(old)).toBe(true);
+  await expect(unlock(old, "", here)).rejects.toThrow("phrase secrète");
+  expect(await unlock(old, "mot de passe fictif", here)).toEqual(entries);
+});
 describe("Aide à la vérification", () => {
   it("numérote les libellés lisibles par type", () => {
     const entries = [
@@ -115,9 +145,22 @@ describe("Aide à la vérification", () => {
       "Note — Exercice 2026\nLa société Orme SAS est représentée par M. Jean Martin. Le contrat Horizon est renouvelé.";
     expect(suggest(text, detect(text))).toEqual(["Horizon"]);
   });
-  it("signale un nom partiel resté en clair et ignore les débuts de paragraphe", () => {
+  it("protège le nom seul après une civilité et ignore les débuts de paragraphe", () => {
     const text =
       "Entité auditée : Brume SAS.\n\nNotre interlocuteur est M. Hugo Renard.\n\nMonsieur Renard confirme la cession.";
+    const entries = detect(text);
+    const hugo = entries.find((e) => e.value === "Hugo Renard")!;
+    expect(entries.find((e) => e.value === "Renard")).toEqual({
+      value: "Renard",
+      kind: "NOM",
+      token: hugo.token.replace("PER_", "NOM_"),
+    });
+    expect(suggest(text, entries)).toEqual([]);
+  });
+  it("signale un nom partiel sans nom complet connu", () => {
+    const text =
+      "Entité auditée : Brume SAS.\n\nMonsieur Renard confirme la cession.";
+    expect(detect(text).map((e) => e.value)).not.toContain("Renard");
     expect(suggest(text, detect(text))).toEqual(["Renard"]);
   });
   it("ne suggère rien de déjà protégé ni de banal", () => {

@@ -27,7 +27,7 @@ import {
 } from "./engine";
 import { rewrite, word, type Source } from "./documents";
 import { save } from "./storage";
-import { seal } from "./vault";
+import { seal, sealHere } from "./vault";
 import type { Analysis } from "./hybrid";
 
 export type Job = {
@@ -44,6 +44,8 @@ export type Job = {
 type Props = {
   job: Job;
   mission: Entry[];
+  // This computer's vault key; without it, a passphrase is required.
+  here: CryptoKey | null;
   onExit: () => void;
   onAdd: (entry: Entry) => void;
   onMessage: (m: string) => void;
@@ -117,6 +119,7 @@ export function Review({
   onAdd,
   onMessage,
   onCancel,
+  here,
 }: Props) {
   const { source, entries, back, analysis } = job;
   // Without the engine, the rules alone need a confirmed full reading.
@@ -202,8 +205,11 @@ export function Review({
     hints.length > 1 &&
       "Protégez ou laissez visibles les " + hints.length + " suggestions.",
     !back &&
+      (here ? secret.length > 0 : true) &&
       secret.length < 12 &&
-      "Saisissez une phrase secrète d’au moins 12 caractères.",
+      (here
+        ? "Complétez la phrase secrète (12 caractères minimum) ou videz le champ."
+        : "Saisissez une phrase secrète d’au moins 12 caractères."),
   ].filter((r): r is string => !!r);
   const blocked = !!problem || reasons.length > 0;
 
@@ -212,7 +218,8 @@ export function Review({
       root.current?.querySelector<HTMLElement>("#partial-ok")?.focus();
     else if (hints.length)
       list.current?.querySelector<HTMLElement>(".suggestion button")?.focus();
-    else if (!back && secret.length < 12) secretField.current?.focus();
+    else if (!back && (secret || !here) && secret.length < 12)
+      secretField.current?.focus();
   }
   async function exportCopy() {
     if (busy) return;
@@ -237,7 +244,11 @@ export function Review({
         return onMessage(
           "Restitution enregistrée. Conservez-la hors de l’espace IA.",
         );
-      const vault = await save(await seal(mission, secret), "mission.plivoile");
+      const sealed =
+        secret || !here
+          ? await seal(mission, secret)
+          : await sealHere(mission, here);
+      const vault = await save(sealed, "mission.plivoile");
       setSecret("");
       onMessage(
         vault
@@ -569,20 +580,27 @@ export function Review({
           {!back && (
             <>
               <label className="field">
-                Phrase secrète du coffre
+                {here
+                  ? "Phrase secrète du coffre (facultative)"
+                  : "Phrase secrète du coffre"}
                 <input
                   ref={secretField}
                   type="password"
                   autoComplete="off"
-                  placeholder="12 caractères minimum"
+                  placeholder={
+                    here
+                      ? "Pour restituer sur un autre poste"
+                      : "12 caractères minimum"
+                  }
                   value={secret}
                   onChange={(e) => setSecret(e.target.value)}
                 />
               </label>
               <small>
                 <ShieldCheck />
-                Le coffre est enregistré avec la copie. Sans lui et sa phrase
-                secrète, la restitution est impossible.
+                {here
+                  ? "Le coffre est enregistré avec la copie. Sans phrase secrète, il ne s’ouvre que sur cet ordinateur, avec votre session Windows."
+                  : "Le coffre est enregistré avec la copie. Sans lui et sa phrase secrète, la restitution est impossible."}
               </small>
             </>
           )}
