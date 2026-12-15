@@ -30,9 +30,18 @@ function spy() {
   const backend: Backend = {
     list: async () => [...files],
     put: async (id, data) => void files.set(id, data),
-    remove: inner.remove,
+    remove: async (id) => {
+      files.delete(id);
+      await inner.remove(id);
+    },
+    putFile: async (id, file, data) => {
+      kept.set(id + "/" + file, data);
+      await inner.putFile(id, file, data);
+    },
+    getFile: inner.getFile,
   };
-  return { backend, files };
+  const kept = new Map<string, Uint8Array>();
+  return { backend, files, kept, inner };
 }
 
 describe("historique des missions", () => {
@@ -92,5 +101,68 @@ describe("historique des missions", () => {
       store.save({ ...m, entries: [{ ...m.entries[0], token: "X" }] }),
     ).rejects.toThrow();
     await expect(store.save({ ...m, id: "../x" })).rejects.toThrow();
+  });
+
+  it("relit une mission d’avant les projets, sans nom ni fichier", async () => {
+    const store = createHistory(memoryBackend(), await key(), true);
+    const m = mission();
+    await store.save(m);
+    const [read] = (await store.list()).missions;
+    expect(read).toEqual(m);
+    expect(read.name).toBeUndefined();
+    expect(read.events[0].file).toBeUndefined();
+  });
+
+  it("garde le nom, le statut et le fichier de chaque document", async () => {
+    const store = createHistory(memoryBackend(), await key(), true);
+    const m = mission();
+    const file = await store.keep(m.id, new TextEncoder().encode("copie"));
+    const named: Mission = {
+      ...m,
+      name: "Clôture 2026",
+      done: true,
+      events: [{ ...m.events[0], file }],
+    };
+    await store.save(named);
+    expect((await store.list()).missions).toEqual([named]);
+    await expect(
+      store.save({ ...named, name: "x".repeat(201) }),
+    ).rejects.toThrow();
+    await expect(
+      store.save({ ...named, events: [{ ...m.events[0], file: "../x" }] }),
+    ).rejects.toThrow();
+  });
+
+  it("scelle chaque fichier gardé et refuse un fichier altéré ou déplacé", async () => {
+    const { backend, kept } = spy();
+    const store = createHistory(backend, await key(), true);
+    const a = mission();
+    const b = mission();
+    const data = new TextEncoder().encode("Jean Martin, Orme SAS");
+    const file = await store.keep(a.id, data);
+    const sealed = kept.get(a.id + "/" + file)!;
+    expect(new TextDecoder("latin1").decode(sealed)).toMatch(/^PLIVFILE1/);
+    expect(new TextDecoder("latin1").decode(sealed)).not.toContain("Martin");
+    expect(await store.file(a.id, file)).toEqual(data);
+    // Moved to another project: bound to its own.
+    await backend.putFile(b.id, file, sealed);
+    await expect(store.file(b.id, file)).rejects.toThrow(/endommagé/);
+    const altered = sealed.slice();
+    altered[altered.length - 1] ^= 1;
+    await backend.putFile(a.id, file, altered);
+    await expect(store.file(a.id, file)).rejects.toThrow(/endommagé/);
+    await expect(store.file(a.id, "../" + file)).rejects.toThrow();
+    await expect(store.keep(a.id, new Uint8Array())).rejects.toThrow();
+  });
+
+  it("supprime les fichiers gardés avec leur projet", async () => {
+    const store = createHistory(memoryBackend(), await key(), true);
+    const a = mission();
+    const b = mission();
+    const fa = await store.keep(a.id, new Uint8Array([1]));
+    const fb = await store.keep(b.id, new Uint8Array([2]));
+    await store.remove(a.id);
+    await expect(store.file(a.id, fa)).rejects.toThrow();
+    expect(await store.file(b.id, fb)).toEqual(new Uint8Array([2]));
   });
 });

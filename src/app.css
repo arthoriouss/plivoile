@@ -1099,8 +1099,68 @@ label.check input {
   min-width: 0;
 }
 .missions h2 {
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   font-size: 15px;
+  font-weight: 600;
+}
+.missions h2 .title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.missions .state {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--prot-line);
+  border-radius: 999px;
+  background: var(--prot-tint);
+  color: var(--prot-ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+.missions .state.ok {
+  border-color: var(--line);
+  background: var(--soft);
+  color: var(--ok);
+}
+.missions > li.done > header h2 .title {
+  color: var(--sub);
+}
+.new-project,
+.missions .rename {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.new-project {
+  margin-bottom: 16px;
+}
+.new-project input,
+.missions .rename input {
+  flex: 1;
+  min-width: 0;
+}
+.missions .rename {
+  flex: 1 1 320px;
+}
+.home .project {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--sub);
+  font-size: 13px;
+}
+.home .project svg {
+  width: 14px;
+  height: 14px;
+}
+.home .project strong {
+  overflow: hidden;
+  color: var(--ink);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1111,6 +1171,7 @@ label.check input {
 }
 .missions .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .missions ol {
@@ -1122,7 +1183,7 @@ label.check input {
 }
 .missions ol li {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 10px;
   padding: 8px 16px;
@@ -1146,7 +1207,9 @@ label.check input {
     grid-template-columns: auto minmax(0, 1fr);
   }
   .missions ol .name,
-  .missions ol .sub {
+  .missions ol .sub,
+  .missions ol .icon-button {
     grid-column: 2;
+    justify-self: start;
   }
 }

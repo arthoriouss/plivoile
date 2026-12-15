@@ -64,16 +64,20 @@ test("un aller-retour avec ajout manuel, copie et coffre, puis réouverture", as
   expect(copy).not.toContain("Personne 1");
   // The mission is in the history right away, until the window closes.
   await button(page, "Retour").click();
-  await button(page, "Historique").click();
-  await expect(page.getByText("1 fichier · 4 valeurs au coffre")).toBeVisible();
+  await button(page, "Projets").click();
+  await expect(
+    page.getByText("1 copie · 0 restitution · 4 valeurs au coffre"),
+  ).toBeVisible();
   await button(page, "Restituer : Texte collé").click();
   await page.getByLabel("Texte", { exact: true }).fill(copy);
   await button(page, "Vérifier").click();
   const [fromHistory] = await download(page, "Enregistrer la restitution");
   expect(fromHistory.toString()).toBe(original);
   await button(page, "Retour").click();
-  await button(page, "Historique").click();
-  await expect(page.locator(".missions")).toContainText("2 fichiers");
+  await button(page, "Projets").click();
+  await expect(page.locator(".missions")).toContainText(
+    "1 copie · 1 restitution",
+  );
   const vault = await exportVault(page);
   expect(vault.toString("latin1")).toMatch(/^PLIVOILE1/);
   await page.reload();
@@ -405,7 +409,13 @@ async function fakeEngine(page: Page, engine: Engine, device = false) {
         __TAURI_INTERNALS__: {
           invoke: async (
             cmd: string,
-            args: { text: string; name: string; bytes: number[]; id: string },
+            args: {
+              text: string;
+              name: string;
+              bytes: number[];
+              id: string;
+              file: string;
+            },
           ) => {
             calls.push(cmd);
             if (cmd === "device_vault_key") {
@@ -422,14 +432,26 @@ async function fakeEngine(page: Page, engine: Engine, device = false) {
             ) as Record<string, number[]>;
             const keep = () =>
               localStorage.setItem("missions", JSON.stringify(store));
-            if (cmd === "missions_list") return Object.entries(store);
+            if (cmd === "missions_list")
+              return Object.entries(store).filter(([k]) => !k.includes("/"));
             if (cmd === "mission_save") {
               store[args.id] = args.bytes;
               return keep();
             }
             if (cmd === "mission_delete") {
               delete store[args.id];
+              for (const k of Object.keys(store))
+                if (k.startsWith(args.id + "/")) delete store[k];
               return keep();
+            }
+            if (cmd === "mission_file_save") {
+              store[args.id + "/" + args.file] = args.bytes;
+              return keep();
+            }
+            if (cmd === "mission_file_read") {
+              const kept = store[args.id + "/" + args.file];
+              if (!kept) throw Error("Fichier introuvable.");
+              return kept;
             }
             if (cmd === "local_engine_expected") return engine !== "absent";
             if (cmd === "warm_local_engine") {
@@ -572,7 +594,7 @@ test("sur cet ordinateur, la mission et son coffre restent dans l’historique",
   expect(stored).not.toMatch(/Jean Martin|Orme SAS|Texte coll/);
   // Kept across a restart of the app, then restored from the history.
   await page.reload();
-  await button(page, "Historique").click();
+  await button(page, "Projets").click();
   await expect(
     page.getByText("ne quittent pas cet ordinateur", { exact: false }),
   ).toBeVisible();
@@ -586,7 +608,7 @@ test("sur cet ordinateur, la mission et son coffre restent dans l’historique",
   );
   // An exported vault needs no phrase on this computer unless asked.
   await button(page, "Retour").click();
-  await button(page, "Historique").click();
+  await button(page, "Projets").click();
   const exportVault = button(page, "Exporter le coffre : Texte collé");
   await exportVault.click();
   const protect = page.getByLabel("Protéger par une phrase secrète");
@@ -615,10 +637,85 @@ test("sur cet ordinateur, la mission et son coffre restent dans l’historique",
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: /^Supprimer/ }).click();
   await page.reload();
-  await button(page, "Historique").click();
+  await button(page, "Projets").click();
+  await expect(page.getByText("Aucun projet", { exact: false })).toBeVisible();
+});
+test("un projet garde ses documents, leurs fichiers et son statut", async ({
+  page,
+}) => {
+  await fakeEngine(page, "ok", true);
+  const files = () =>
+    page.evaluate(
+      () =>
+        (globalThis as unknown as { savedFiles: Record<string, number[]> })
+          .savedFiles,
+    );
+  async function protect() {
+    await button(page, "Essayer un exemple").click();
+    await button(page, "Analyser").click();
+    await expect(page.getByRole("status")).toHaveText(
+      "Analyse approfondie terminée",
+    );
+    await button(page, "Exporter la copie").click();
+    await expect(page.getByText("Copie IA enregistrée")).toBeVisible();
+    const copy = Buffer.from((await files())["copie.txt"]).toString();
+    await button(page, "Retour").click();
+    return copy;
+  }
+  await button(page, "Projets").click();
+  await page.getByLabel("Nom du nouveau projet").fill("Clôture Orme 2026");
+  await button(page, "Nouveau projet").click();
+  await expect(page.getByText("Projet : Clôture Orme 2026")).toBeVisible();
+  const first = await protect();
+  // A second document shares the project's vault: same value, same code.
+  await button(page, "Projets").click();
+  await button(page, "Ajouter un document : Clôture Orme 2026").click();
+  expect(await protect()).toBe(first);
+  await button(page, "Projets").click();
+  await expect(page.locator(".missions > li")).toHaveCount(1);
+  await expect(page.locator(".missions")).toContainText(
+    "2 copies · 0 restitution",
+  );
+  const stored = await page.evaluate(() => localStorage.getItem("missions"));
+  expect(stored).not.toMatch(/Jean Martin|Orme|Texte coll/);
+  // After a restart, a kept copy downloads again, identical.
+  await page.reload();
+  await button(page, "Projets").click();
+  await page
+    .getByRole("button", { name: "Télécharger la copie IA : Texte collé" })
+    .first()
+    .click();
+  await expect
+    .poll(async () =>
+      Buffer.from((await files())["copie.txt"] ?? []).toString(),
+    )
+    .toBe(first);
+  await button(page, "Renommer : Clôture Orme 2026").click();
+  await page.getByLabel("Nouveau nom : Clôture Orme 2026").fill("Clôture 2026");
+  await page.keyboard.press("Enter");
   await expect(
-    page.getByText("Aucune mission", { exact: false }),
+    page.getByRole("heading", { name: /Clôture 2026/ }),
   ).toBeVisible();
+  await button(page, "Marquer terminé : Clôture 2026").click();
+  await expect(page.locator(".missions .state")).toHaveText("Terminé");
+  await expect(button(page, "Ajouter un document : Clôture 2026")).toHaveCount(
+    0,
+  );
+  // An altered file is refused, never handed out.
+  await page.evaluate(() => {
+    const store = JSON.parse(localStorage.getItem("missions")!) as Record<
+      string,
+      number[]
+    >;
+    for (const k of Object.keys(store))
+      if (k.includes("/")) store[k][store[k].length - 1] ^= 1;
+    localStorage.setItem("missions", JSON.stringify(store));
+  });
+  await page
+    .getByRole("button", { name: "Télécharger la copie IA : Texte collé" })
+    .first()
+    .click();
+  await expect(page.getByRole("alert")).toContainText("endommagé");
 });
 test("le bouton de choix du coffre garde son icône sur la même ligne", async ({
   page,
