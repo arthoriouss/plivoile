@@ -44,8 +44,12 @@ export type Job = {
 type Props = {
   job: Job;
   mission: Entry[];
-  // Saves the mission to the history, with the export once it is written.
-  record: (event?: Omit<MissionEvent, "at">) => Promise<void>;
+  // Saves the mission to its project, with the export once it is written;
+  // the written file is kept with the project, to download it again.
+  record: (
+    event?: Omit<MissionEvent, "at" | "file">,
+    written?: Blob,
+  ) => Promise<void>;
   // False when the history only lasts for this session.
   kept: boolean;
   onExit: () => void;
@@ -248,13 +252,16 @@ export function Review({
       const action = back ? "restitution" : "copie";
       let noted = true;
       try {
-        await record({ action, name: job.name, format, values: spans.length });
+        await record(
+          { action, name: job.name, format, values: spans.length },
+          blob,
+        );
       } catch {
         noted = false;
       }
       const after = noted
         ? ""
-        : " L’historique n’a pas pu noter ce fichier ; le coffre de la mission est bien enregistré.";
+        : " Le projet n’a pas pu noter ce fichier ; son coffre est bien enregistré.";
       const how = written?.note ? " " + written.note : "";
       if (back)
         return onMessage(
@@ -264,8 +271,8 @@ export function Review({
         );
       onMessage(
         (kept
-          ? "Copie IA enregistrée. Son coffre est gardé dans l’historique de cet ordinateur : restituez depuis l’onglet Historique."
-          : "Copie IA enregistrée. Hors application de bureau, l’historique ne dure que cette session : exportez le coffre avant de fermer.") +
+          ? "Copie IA enregistrée. Elle est gardée avec son coffre dans le projet, sur cet ordinateur : restituez depuis l’onglet Projets."
+          : "Copie IA enregistrée. Hors application de bureau, les projets ne durent que cette session : exportez le coffre avant de fermer.") +
           how +
           after,
       );
@@ -612,7 +619,7 @@ export function Review({
             <small>
               <ShieldCheck />
               {kept
-                ? "Le coffre de la mission est gardé dans l’historique, chiffré pour votre session Windows. Pour restituer sur un autre poste, exportez-le depuis l’historique."
+                ? "Le coffre est gardé dans le projet, chiffré pour votre session Windows. Pour restituer sur un autre poste, exportez-le depuis l’onglet Projets."
                 : "Hors application de bureau, le coffre n’est gardé que pendant cette session : exportez-le depuis le bouton Coffre."}
             </small>
           )}

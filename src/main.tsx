@@ -7,7 +7,7 @@ import {
   FileUp,
   FolderLock,
   FolderOpen,
-  History as HistoryIcon,
+  Briefcase as HistoryIcon,
   KeyRound,
   LockKeyhole,
   Moon,
@@ -36,6 +36,7 @@ import {
   type History,
   type Mission,
   type MissionEvent,
+  MAX_KEPT,
 } from "./history";
 import { HistoryView } from "./HistoryView";
 import { Review, type Job } from "./Review";
@@ -127,7 +128,10 @@ function App() {
   }
   // Mappings not yet in the history: lost if the mission is closed.
   const unsaved = known.length !== (mission.current?.entries.length ?? 0);
-  async function record(event?: Omit<MissionEvent, "at">) {
+  async function record(
+    event?: Omit<MissionEvent, "at" | "file">,
+    written?: Blob,
+  ) {
     const store = await history();
     const now = Date.now();
     const base = mission.current ?? {
@@ -137,33 +141,71 @@ function App() {
       entries: [],
       events: [],
     };
+    // A file that cannot be kept only loses its download from the project.
+    let file: string | undefined;
+    if (event && written && written.size <= MAX_KEPT)
+      file = await store
+        .keep(base.id, new Uint8Array(await written.arrayBuffer()))
+        .catch(() => undefined);
     const next: Mission = {
       ...base,
       updated: now,
       entries: latest.current.known,
-      events: event ? [...base.events, { ...event, at: now }] : base.events,
+      events: event
+        ? [...base.events, { ...event, at: now, ...(file && { file }) }]
+        : base.events,
     };
     await store.save(next);
     mission.current = next;
     setMissionId(next.id);
     setSaves((n) => n + 1);
   }
-  function openMission(m: Mission) {
+  // Restitution, or new documents that share the project's vault.
+  function openMission(m: Mission, restoring = true) {
     if (
       (job || (unsaved && mission.current?.id !== m.id)) &&
       !confirm(
-        "Ouvrir cette mission ? La révision en cours et les correspondances non enregistrées seront fermées.",
+        "Ouvrir ce projet ? La révision en cours et les correspondances non enregistrées seront fermées.",
       )
     )
-      return;
-    mission.current = m;
-    setMissionId(m.id);
-    setKnown(m.entries);
+      return false;
+    // The open project may hold mappings newer than the list.
+    const open = mission.current?.id === m.id ? mission.current : m;
+    mission.current = open;
+    setMissionId(open.id);
+    setKnown(open.entries);
     setJob(null);
     setDraft("");
-    setBack(true);
+    setBack(restoring);
     setPage("work");
-    setNotice("Mission ouverte. Importez la réponse de l’IA à restituer.");
+    setNotice(
+      restoring
+        ? "Projet ouvert. Importez la réponse de l’IA à restituer."
+        : "Projet ouvert. Les documents importés partagent son coffre : une même valeur garde le même code.",
+    );
+    return true;
+  }
+  async function createProject(name: string) {
+    const now = Date.now();
+    const m: Mission = {
+      id: newMissionId(),
+      created: now,
+      updated: now,
+      entries: [],
+      events: [],
+      name,
+    };
+    if (!openMission(m, false)) return;
+    await (await history()).save(m);
+    setSaves((n) => n + 1);
+  }
+  // Name and status; the open project keeps its newer mappings.
+  async function updateProject(m: Mission, patch: Partial<Mission>) {
+    const base = mission.current?.id === m.id ? mission.current : m;
+    const next = { ...base, ...patch, updated: Date.now() };
+    await (await history()).save(next);
+    if (mission.current?.id === m.id) mission.current = next;
+    setSaves((n) => n + 1);
   }
   function start(source: Source, name: string) {
     if (back && !known.length)
@@ -263,7 +305,7 @@ function App() {
       !confirm(
         unsaved
           ? "Effacer la mission en mémoire ? Les correspondances non enregistrées seront perdues."
-          : "Fermer la mission ? Elle reste disponible dans l’historique.",
+          : "Fermer le projet ? Il reste disponible dans l’onglet Projets.",
       )
     )
       return;
@@ -447,7 +489,7 @@ function App() {
           </button>
           <button aria-pressed={page === "history"} onClick={showHistory}>
             <HistoryIcon />
-            Historique
+            Projets
           </button>
         </div>
         <ol className="steps" aria-label="Étapes" hidden={page === "history"}>
@@ -504,7 +546,7 @@ function App() {
                 }}
               >
                 <X />
-                Fermer la mission
+                Fermer le projet
               </button>
               <button
                 disabled={pending}
@@ -574,7 +616,10 @@ function App() {
             store={store}
             current={missionId}
             version={saves}
-            onRestore={openMission}
+            onRestore={(m) => openMission(m)}
+            onAdd={(m) => openMission(m, false)}
+            onCreate={createProject}
+            onUpdate={updateProject}
             onExport={(m) => {
               setExportOf(m);
               setVault(true);
@@ -620,9 +665,15 @@ function App() {
                 {back
                   ? known.length
                     ? "Plivoile replace les valeurs d’origine à la place de chaque marqueur connu."
-                    : "Choisissez la mission dans l’historique, ou ouvrez un coffre exporté."
+                    : "Choisissez le projet dans l’onglet Projets, ou ouvrez un coffre exporté."
                   : "Plivoile repère les données sensibles, vous montre ce que l’IA verra, puis enregistre la copie et son coffre."}
               </p>
+              {missionId && mission.current?.name && (
+                <p className="project">
+                  <HistoryIcon />
+                  Projet : <strong>{mission.current.name}</strong>
+                </p>
+              )}
               {!back && (engine === "warming" || engine === "failed") && (
                 <p
                   className={
@@ -650,7 +701,7 @@ function App() {
                   onClick={showHistory}
                 >
                   <HistoryIcon />
-                  Choisir une mission dans l’historique
+                  Choisir un projet
                 </button>
                 <h2>
                   <KeyRound /> Coffre exporté
@@ -740,8 +791,8 @@ function App() {
             <p className="info">
               <Shield />
               Pilote sur données fictives. La détection est partielle : relisez
-              toujours la copie. Une mission et son coffre sont gardés dans
-              l’historique dès sa première copie exportée.
+              toujours la copie. Chaque copie exportée est gardée avec son
+              coffre dans un projet, à retrouver dans l’onglet Projets.
             </p>
           </div>
         )}

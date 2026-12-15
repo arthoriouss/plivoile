@@ -52,7 +52,7 @@ Next priority, in small, independently testable increments. Default order, to ad
 - [ ] PDF: validate native text, scans and OCR mask geometry. Clearly distinguish irreversible redaction, visual previews and reversible pseudonymization.
 - [ ] Strengthen worker boundaries: file access, network access, descendant termination, resource budgets and generic errors. The current Job Object is not a network or filesystem sandbox.
 - [ ] Preserve existing vault compatibility, exports without overwriting and recovery after failure or cancellation.
-- [ ] Mission history: list past missions, their vaults and generated copies and restorations from the interface, so the user can reopen a vault or find a file without browsing folders. Store only an encrypted local index; never filenames or excerpts in logs. Offer deletion and say plainly that a vault sealed with the Windows key is lost if the Windows account changes.
+- [x] Mission history: list past missions, their vaults and generated copies and restorations from the interface, so the user can reopen a vault or find a file without browsing folders. Store only an encrypted local index; never filenames or excerpts in logs. Offer deletion and say plainly that a vault sealed with the Windows key is lost if the Windows account changes. Done as projects: one project per mission, with a name, an ongoing or done status, documents added under the same vault, and each written copy or restitution kept sealed with the project so it can be downloaded again.
 
 Exit criteria: an integrated experimental workflow works on a clean, offline Windows machine, with positive and negative tests per format. Enable a feature in a distribution only after validating its scope and limits.
 
