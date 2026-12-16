@@ -38,3 +38,5 @@ OCR noise brought more (89.5% to 91.8%) at no cost.
 
 Limits: synthetic corpus only; candidates were reviewed on both splits; the
 figures do not measure speed or memory, and say nothing about real documents.
+
+See also [OpenAI Privacy Filter compared with GLiNER](../../../docs/privacy-filter-comparison.md).
