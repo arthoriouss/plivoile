@@ -42,6 +42,8 @@ import {
   MAX_KEPT,
 } from "./history";
 import { HistoryView, projectTitle } from "./HistoryView";
+import { packCrops, unpackCrops, type Crop } from "./pdfPixels";
+import { connect, connector, type Reply } from "./connector";
 import { Review, type Job } from "./Review";
 import { DecodeView, type DecodeVault } from "./DecodeView";
 import { SettingsView, type VaultDefault } from "./SettingsView";
@@ -128,8 +130,9 @@ function App() {
   // Mappings not yet in the history: lost if the mission is closed.
   const unsaved = known.length !== (mission.current?.entries.length ?? 0);
   async function record(
-    event?: Omit<MissionEvent, "at" | "file">,
+    event?: Omit<MissionEvent, "at" | "file" | "originals">,
     written?: Blob,
+    crops?: Crop[],
   ) {
     const store = await history();
     const now = Date.now();
@@ -146,18 +149,47 @@ function App() {
       file = await store
         .keep(base.id, new Uint8Array(await written.arrayBuffer()))
         .catch(() => undefined);
+    // Pixels that cannot be kept only stay covered at the restitution, which
+    // then says so.
+    let originals: string | undefined;
+    const packed = event && crops?.length ? packCrops(crops) : undefined;
+    if (packed && packed.length <= MAX_KEPT)
+      originals = await store.keep(base.id, packed).catch(() => undefined);
     const next: Mission = {
       ...base,
       updated: now,
       entries: latest.current.known,
       events: event
-        ? [...base.events, { ...event, at: now, ...(file && { file }) }]
+        ? [
+            ...base.events,
+            {
+              ...event,
+              at: now,
+              ...(file && { file }),
+              ...(originals && { originals }),
+            },
+          ]
         : base.events,
     };
     await store.save(next);
     mission.current = next;
     setMissionId(next.id);
     setSaves((n) => n + 1);
+    if (event?.action === "copie") void republish(next, store);
+  }
+  // A new copy in a connected project reaches the AI after the same checks.
+  async function republish(m: Mission, store: History) {
+    const link = connector();
+    const linked = await link?.projects().catch((): string[] => []);
+    if (!link || !linked?.includes(m.id)) return;
+    try {
+      await connect(m, store, link);
+    } catch (err) {
+      setNotice(
+        "Copie non transmise à l’IA connectée : " +
+          (err instanceof Error ? err.message : String(err)),
+      );
+    }
   }
   // Restitution, or new documents that share the project's vault.
   function openMission(m: Mission, restoring = true) {
@@ -205,9 +237,32 @@ function App() {
     if (mission.current?.id === m.id) mission.current = next;
     setSaves((n) => n + 1);
   }
+  // The original pixels kept with the open project's PDF copies; a file
+  // that cannot be opened only leaves its values covered.
+  async function originals(source: Source) {
+    const m = mission.current;
+    if (!m || source.office?.format !== "pdf") return undefined;
+    const store = await history();
+    const crops: Crop[] = [];
+    for (const e of m.events)
+      if (e.originals)
+        try {
+          crops.push(...unpackCrops(await store.file(m.id, e.originals)));
+        } catch {
+          // Missing or altered: those pixels are not put back.
+        }
+    return crops;
+  }
   // `vault`: the mappings to decode with, or to extend; those in memory
-  // unless the decode screen has just opened another vault.
-  function start(source: Source, name: string, vault = known) {
+  // unless the decode screen has just opened another vault. A restitution
+  // started off the decode screen says so itself, before the page changes.
+  function start(
+    source: Source,
+    name: string,
+    vault = known,
+    { restoring = back, kept }: { restoring?: boolean; kept?: Crop[] } = {},
+  ) {
+    const back = restoring;
     if (back && !vault.length)
       throw Error("Ouvrez le coffre de la mission avant de restaurer.");
     const entries = back ? vault : detect(source.text, vault);
@@ -223,6 +278,7 @@ function App() {
       entries,
       back,
       analysis: deep ? "pending" : "rules",
+      ...(kept && { originals: kept }),
     });
     setDraft("");
     if (deep) void deepen(id, source.text);
@@ -280,12 +336,15 @@ function App() {
     });
   }
   // The decode screen hands over the reply with the vault it chose.
-  function decode(source: Source, name: string, from: DecodeVault) {
-    if (from.from === "memory") return start(source, name);
+  async function decode(source: Source, name: string, from: DecodeVault) {
+    if (from.from === "memory")
+      return start(source, name, known, { kept: await originals(source) });
     if (from.from === "project") {
       if (!openMission(from.mission)) return;
       setNotice("");
-      return start(source, name, from.mission.entries);
+      return start(source, name, from.mission.entries, {
+        kept: await originals(source),
+      });
     }
     if (
       unsaved &&
@@ -652,6 +711,18 @@ function App() {
               setExportOf(m);
               setVault(true);
               setNotice("");
+            }}
+            connector={connector()}
+            onReply={(m: Mission, r: Reply) => {
+              if (!openMission(m)) return;
+              void attempt(() =>
+                start(
+                  plain(r.text),
+                  "Réponse de l’IA",
+                  mission.current?.entries ?? m.entries,
+                  { restoring: true },
+                ),
+              );
             }}
             onDeleted={(id) => {
               if (mission.current?.id !== id) return;

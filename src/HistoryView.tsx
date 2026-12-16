@@ -6,14 +6,23 @@ import {
   FilePlus,
   FileUp,
   KeyRound,
+  MessageSquareReply,
   Pencil,
+  Plug,
   Plus,
   RotateCcw,
   Trash2,
   Undo2,
+  Unplug,
 } from "lucide-react";
 import type { History, Mission, MissionEvent } from "./history";
 import { save } from "./storage";
+import {
+  claudeConfig,
+  connect,
+  type ConnectorBackend,
+  type Reply,
+} from "./connector";
 
 type Props = {
   store: History | null;
@@ -27,6 +36,10 @@ type Props = {
   onUpdate: (mission: Mission, patch: Partial<Mission>) => Promise<void>;
   onExport: (mission: Mission) => void;
   onDeleted: (id: string) => void;
+  // The local MCP connector; null outside the desktop app.
+  connector: ConnectorBackend | null;
+  // Opens the project and starts restoring an AI reply.
+  onReply: (mission: Mission, reply: Reply) => void;
 };
 const when = new Intl.DateTimeFormat("fr-FR", {
   dateStyle: "medium",
@@ -49,6 +62,8 @@ export function HistoryView({
   onUpdate,
   onExport,
   onDeleted,
+  connector,
+  onReply,
 }: Props) {
   const [missions, setMissions] = useState<Mission[] | null>(null);
   const [unreadable, setUnreadable] = useState(0);
@@ -58,6 +73,25 @@ export function HistoryView({
   // The project being renamed, and its new name.
   const [renaming, setRenaming] = useState<string | null>(null);
   const [rename, setRename] = useState("");
+  // Connected projects and the replies an AI deposited in each.
+  const [linked, setLinked] = useState<Map<string, Reply[]>>(new Map());
+  const [config, setConfig] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    if (!connector) return;
+    let live = true;
+    void (async () => {
+      const ids = await connector.projects();
+      const all = new Map<string, Reply[]>();
+      for (const id of ids)
+        all.set(id, await connector.replies(id).catch(() => []));
+      if (live) setLinked(all);
+      if (live && ids.length) setConfig(await claudeConfig());
+    })().catch(() => live && setError("Lecture du connecteur IA impossible."));
+    return () => {
+      live = false;
+    };
+  }, [connector, version, refresh]);
   useEffect(() => {
     if (!store) return;
     let live = true;
@@ -96,6 +130,7 @@ export function HistoryView({
     )
       return;
     void act(async () => {
+      await connector?.revoke(m.id);
       await store.remove(m.id);
       setMissions((all) => all?.filter((x) => x.id !== m.id) ?? null);
       onDeleted(m.id);
@@ -108,6 +143,31 @@ export function HistoryView({
       const data = await store.file(m.id, file);
       const stem = e.action === "copie" ? "copie" : "restitution";
       await save(new Blob([data]), stem + "." + e.format);
+    });
+  }
+  function link(m: Mission) {
+    if (!store || !connector) return;
+    if (linked.has(m.id)) {
+      if (
+        !confirm(
+          "Déconnecter ce projet de l’IA ? Ses copies ne lui seront plus accessibles et les réponses non restituées seront supprimées.",
+        )
+      )
+        return;
+      return void act(async () => {
+        await connector.revoke(m.id);
+        setRefresh((n) => n + 1);
+      });
+    }
+    if (
+      !confirm(
+        "Connecter ce projet à une IA de cet ordinateur (Claude Desktop) ? Elle pourra lire le texte de ses copies IA pseudonymisées et y déposer des réponses. Le coffre, les documents d’origine et les restitutions ne lui sont jamais accessibles.",
+      )
+    )
+      return;
+    void act(async () => {
+      await connect(m, store, connector);
+      setRefresh((n) => n + 1);
     });
   }
   // Ongoing projects first, each group by last change.
@@ -174,6 +234,7 @@ export function HistoryView({
             const title = projectTitle(m);
             const copies = m.events.filter((e) => e.action === "copie").length;
             const returns = m.events.length - copies;
+            const replies = linked.get(m.id);
             return (
               <li
                 key={m.id}
@@ -252,6 +313,22 @@ export function HistoryView({
                       <Undo2 />
                       Restituer
                     </button>
+                    {connector && (
+                      <button
+                        className="secondary"
+                        disabled={busy || (!replies && !m.entries.length)}
+                        aria-pressed={!!replies}
+                        aria-label={
+                          (replies
+                            ? "Déconnecter de l’IA : "
+                            : "Connecter à une IA : ") + title
+                        }
+                        onClick={() => link(m)}
+                      >
+                        {replies ? <Unplug /> : <Plug />}
+                        {replies ? "Déconnecter l’IA" : "Connecter une IA"}
+                      </button>
+                    )}
                     <button
                       className="secondary"
                       disabled={!m.entries.length}
@@ -297,6 +374,51 @@ export function HistoryView({
                     </button>
                   </div>
                 </header>
+                {replies && (
+                  <section
+                    className="connector"
+                    aria-label={"Connecteur IA : " + title}
+                  >
+                    <p className="sub">
+                      Connecté : une IA de cet ordinateur lit les copies
+                      pseudonymisées de ce projet, identifiant{" "}
+                      <code>{m.id}</code>.
+                    </p>
+                    {config && (
+                      <details>
+                        <summary>Configurer Claude Desktop</summary>
+                        <p className="sub">
+                          Ajoutez ce serveur au fichier
+                          claude_desktop_config.json, puis redémarrez Claude
+                          Desktop.
+                        </p>
+                        <pre>{config}</pre>
+                      </details>
+                    )}
+                    {replies.length > 0 && (
+                      <ul>
+                        {replies.map((r) => (
+                          <li key={r.name}>
+                            <MessageSquareReply />
+                            <span className="what">Réponse de l’IA</span>
+                            <span className="name">{r.name}</span>
+                            <button
+                              className="primary"
+                              disabled={busy || !m.entries.length}
+                              aria-label={
+                                "Restituer la réponse " + r.name + " : " + title
+                              }
+                              onClick={() => onReply(m, r)}
+                            >
+                              <Undo2 />
+                              Restituer
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                )}
                 {m.events.length > 0 && (
                   <ol>
                     {m.events.map((e, i) => (

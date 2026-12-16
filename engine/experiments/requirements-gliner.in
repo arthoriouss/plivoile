@@ -3,3 +3,4 @@ gliner==0.2.30
 psutil==7.0.0
 sentencepiece
 protobuf
+torch==2.15.0

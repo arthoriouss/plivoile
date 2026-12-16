@@ -150,12 +150,13 @@ export function follow(from: HTMLElement, to: HTMLElement) {
   scrollTo(to, to.scrollTop + gap - shift);
 }
 
-/** Highlight [start, end) in `sheet`, bringing it into view if hidden. */
-export function mirror(sheet: HTMLElement, start: number, end: number) {
-  clearMirror();
-  const range = end > start ? rangeOf(sheet, start, end) : undefined;
-  if (!range || typeof Highlight === "undefined" || !CSS.highlights) return;
-  CSS.highlights.set(HIGHLIGHT, new Highlight(range));
+const highlights = () =>
+  typeof Highlight !== "undefined" && typeof CSS !== "undefined"
+    ? CSS.highlights
+    : undefined;
+
+// Brings `range` into view in `sheet` if it is hidden, a third down.
+function reveal(sheet: HTMLElement, range: Range) {
   const pane = sheet.getBoundingClientRect();
   const box = range.getBoundingClientRect();
   if (box.top < pane.top || box.bottom > pane.bottom)
@@ -165,7 +166,35 @@ export function mirror(sheet: HTMLElement, start: number, end: number) {
     );
 }
 
+/** Highlight [start, end) in `sheet`, bringing it into view if hidden. */
+export function mirror(sheet: HTMLElement, start: number, end: number) {
+  clearMirror();
+  const range = end > start ? rangeOf(sheet, start, end) : undefined;
+  if (!range || !highlights()) return;
+  highlights()!.set(HIGHLIGHT, new Highlight(range));
+  reveal(sheet, range);
+}
+
+/**
+ * Show [start, end) in every sheet given: in view, and highlighted where the
+ * browser can. Each sheet shows the source offsets, whatever it prints.
+ */
+export function spotlight(
+  sheets: (HTMLElement | null)[],
+  start: number,
+  end: number,
+) {
+  clearMirror();
+  const ranges: Range[] = [];
+  for (const sheet of sheets) {
+    const range = sheet && end > start ? rangeOf(sheet, start, end) : undefined;
+    if (!sheet || !range) continue;
+    reveal(sheet, range);
+    ranges.push(range);
+  }
+  if (ranges.length) highlights()?.set(HIGHLIGHT, new Highlight(...ranges));
+}
+
 export function clearMirror() {
-  if (typeof CSS !== "undefined" && CSS.highlights)
-    CSS.highlights.delete(HIGHLIGHT);
+  highlights()?.delete(HIGHLIGHT);
 }

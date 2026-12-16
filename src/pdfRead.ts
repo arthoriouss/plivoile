@@ -16,6 +16,15 @@ import {
 } from "./pdf";
 import { editPdf, strip, Unsupported, type Edit, type Family } from "./pdfEdit";
 import {
+  anchorsOf,
+  inside,
+  layerAnchors,
+  matching,
+  sameAnchor,
+  type Anchor,
+  type Crop,
+} from "./pdfPixels";
+import {
   checkPage,
   confidenceOf,
   eraseLeaders,
@@ -40,12 +49,15 @@ const sharp = 3,
 // Pages without text are read at 300 dpi, the resolution OCR expects.
 const ocrScale = 300 / 72;
 
-/** `ocr`: the runs were read by text recognition, not from the PDF. */
+/** `ocr`: the runs were read by text recognition, not from the PDF.
+ * `copy`: the page looks like one of an image copy written by Plivoile, with
+ * where each code is written in its invisible text. */
 type Page = {
   page: PDFPageProxy;
   items: TextItem[];
   first: number;
   ocr?: boolean;
+  copy?: Anchor[];
 };
 
 const imageOps = new Set([
@@ -144,8 +156,25 @@ export async function readPdf(
         ) as TextItem[];
         read.push(n);
       }
+      // A page of an image copy: one picture, no drawing, and text that is
+      // only ever written invisible.
+      const modes = ops.fnArray.flatMap((f, i) =>
+        f === pdfjs.OPS.setTextRenderingMode
+          ? [(ops.argsArray[i] as number[] | null)?.[0]]
+          : [],
+      );
+      const copy =
+        !scanned &&
+        pictures === 1 &&
+        ops.fnArray.includes(pdfjs.OPS.paintImageXObject) &&
+        paths === 0 &&
+        page.rotate === 0 &&
+        modes.length > 0 &&
+        modes.every((m) => m === 3)
+          ? written(ops)
+          : undefined;
       images += pictures;
-      pages.push({ page, items, first: count, ocr: scanned });
+      pages.push({ page, items, first: count, ocr: scanned, copy });
       count += items.length;
     }
   } finally {
@@ -176,6 +205,7 @@ export async function readPdf(
     format: "pdf",
     text,
     images,
+    scanned: read.length > 0,
     notes: read.length
       ? [
           (read.length > 1
@@ -195,8 +225,9 @@ export async function readPdf(
       : "J’ai vérifié " +
         (doc.numPages > 1 ? "les " + doc.numPages + " pages" : "la page") +
         " du PDF : aucune donnée à protéger n’y figure en image, en signature ou en dessin.",
-    async write(spans, protect) {
-      const { texts, text: next, edits } = remap(pieces, spans(text));
+    async write(spans, protect, originals = []) {
+      const found = spans(text);
+      const { texts, text: next, edits } = remap(pieces, found);
       for (const value of protect)
         for (const t of [...texts.values(), next])
           if (value && t.includes(value))
@@ -207,24 +238,78 @@ export async function readPdf(
       const kept = read.length
         ? undefined
         : await faithful(data, pages, texts, edits, protect);
+      const most = pages.length > longDoc ? plain : sharp;
+      // An image copy shows its codes in its pictures: the pixels they
+      // hide come back only from this very copy, kept with the project.
+      const images =
+        !read.length && pages.length && pages.every((p) => p.copy)
+          ? await pixelsBack(
+              pages,
+              found.map((s) => ({
+                code: text.slice(s.start, s.end),
+                value: s.entry.value,
+              })),
+              texts,
+              originals,
+              protect,
+              most,
+            )
+          : undefined;
+      const without = images?.missing.map((v) => "« " + v + " »").join(", ");
+      const partly = images?.restored
+        ? "Pixels d’origine replacés pour " +
+          images.restored +
+          " valeur" +
+          (images.restored > 1 ? "s" : "") +
+          ". "
+        : "";
+      if (images?.bytes)
+        return {
+          blob: new Blob([new Uint8Array(images.bytes)], {
+            type: "application/pdf",
+          }),
+          text: next,
+          note: images.missing.length
+            ? partly +
+              "Image d’origine introuvable dans le projet, ou copie modifiée depuis : l’image montre encore le code de " +
+              without +
+              ". Le texte, lui, est restitué."
+            : "Pixels d’origine replacés sous chaque valeur, depuis ceux gardés avec la copie dans le projet.",
+        };
       if (kept)
         return {
           blob: new Blob([new Uint8Array(kept)], { type: "application/pdf" }),
           text: next,
-          note: "Pages d’origine gardées : seul le texte des valeurs a changé.",
+          note: images?.missing.length
+            ? "Image d’origine introuvable dans le projet, ou copie modifiée depuis : l’image montre encore le code de " +
+              without +
+              ". Le texte, lui, est restitué."
+            : "Pages d’origine gardées : seul le texte des valeurs a changé.",
         };
       const out: OutPage[] = [];
-      const most = pages.length > longDoc ? plain : sharp;
-      for (const p of pages) out.push(await render(p, texts, most));
+      const crops: Crop[] = [];
+      for (const [n, p] of pages.entries()) {
+        const r = await render(p, texts, most, n);
+        out.push(r.page);
+        crops.push(...r.crops);
+      }
       const bytes = writePdf(out);
       if (bytes.length > maxCopy)
         fail("Copie PDF de plus de 24 Mo : découpez le PDF.");
       return {
         blob: new Blob([new Uint8Array(bytes)], { type: "application/pdf" }),
         text: next,
-        note: read.length
-          ? "Pages devenues des images, avec le texte reconnu pour l’IA : vérifiez chaque page avant de la partager."
-          : "Ce PDF ne se modifie pas directement : ses pages sont devenues des images.",
+        ...(crops.length && { crops }),
+        note: images?.missing.length
+          ? "Image d’origine introuvable dans le projet, ou copie modifiée depuis : " +
+            without +
+            (images.missing.length > 1
+              ? " sont redessinées"
+              : " est redessinée") +
+            " sur l’image, sans les pixels d’origine. Vérifiez chaque page avant de la partager."
+          : read.length
+            ? "Pages devenues des images, avec le texte reconnu pour l’IA : vérifiez chaque page avant de la partager."
+            : "Ce PDF ne se modifie pas directement : ses pages sont devenues des images.",
       };
     },
   };
@@ -259,6 +344,17 @@ async function faithful(
     throw e;
   }
   if (bytes.length > maxCopy) return undefined;
+  return (await readsBack(bytes, pages, texts, protect)) ? bytes : undefined;
+}
+
+/** Whether a written PDF reads back with the expected text of each page,
+ * and without any protected value. */
+async function readsBack(
+  bytes: Uint8Array,
+  pages: Page[],
+  texts: Map<number, string>,
+  protect: string[],
+) {
   const task = pdfjs.getDocument({
     data: bytes.slice(),
     enableXfa: false,
@@ -267,7 +363,7 @@ async function faithful(
   });
   try {
     const doc = await task.promise;
-    if (doc.numPages !== pages.length) return undefined;
+    if (doc.numPages !== pages.length) return false;
     for (const [n, p] of pages.entries()) {
       const page = await doc.getPage(n + 1);
       const content = await page.getTextContent();
@@ -277,16 +373,177 @@ async function faithful(
       const expected = p.items
         .map((item, i) => texts.get(p.first + i) ?? item.str)
         .join("");
-      if (read !== strip(expected)) return undefined;
+      if (read !== strip(expected)) return false;
       for (const value of protect)
-        if (strip(value) && read.includes(strip(value))) return undefined;
+        if (strip(value) && read.includes(strip(value))) return false;
     }
   } catch {
-    return undefined;
+    return false;
   } finally {
     void task.destroy();
   }
-  return bytes;
+  return true;
+}
+
+/**
+ * The restitution of an image copy with the original pixels of its values
+ * put back, from the crops kept when that copy was written. A crop is put
+ * back only when its page, the page size and each code it covered are found
+ * again exactly where they were written, and its image has the expected
+ * size. Missing are the values whose pixels could not be put back.
+ */
+async function pixelsBack(
+  pages: Page[],
+  found: { code: string; value: string }[],
+  texts: Map<number, string>,
+  originals: Crop[],
+  protect: string[],
+  most: number,
+): Promise<
+  { bytes?: Uint8Array; missing: string[]; restored: number } | undefined
+> {
+  // Only a restitution writes values in place of codes.
+  const values = new Map(
+    found
+      .filter((s) => /^\[\[[A-Z]+_[0-9A-Z]+\]\]$/.test(s.code))
+      .map((s) => [s.code, s.value]),
+  );
+  if (!values.size) return undefined;
+  const read = pages.map((p) => {
+    const v = p.page.getViewport({ scale: 1 });
+    return {
+      size: [v.width, v.height] as [number, number],
+      anchors: p.copy ?? [],
+    };
+  });
+  const candidates = matching(originals, read);
+  let pasted: Crop[] = [];
+  let bytes: Uint8Array | undefined;
+  if (candidates.length) {
+    const out: OutPage[] = [];
+    for (const [n, p] of pages.entries()) {
+      const mine = candidates.filter((c) => c.page === n);
+      const { canvas, ctx, viewport } = await paint(
+        p.page,
+        mine[0]?.scale ?? most,
+      );
+      for (const c of mine) {
+        if (Math.abs(viewport.scale - c.scale) > 1e-9) continue;
+        const [x0, y0] = viewport.convertToViewportPoint(c.rect[0], c.rect[3]);
+        const [x1, y1] = viewport.convertToViewportPoint(c.rect[2], c.rect[1]);
+        const bitmap = await createImageBitmap(
+          new Blob([c.png], { type: "image/png" }),
+        ).catch(() => undefined);
+        if (!bitmap) continue;
+        if (
+          bitmap.width === Math.round(x1 - x0) &&
+          bitmap.height === Math.round(y1 - y0)
+        ) {
+          ctx.drawImage(bitmap, Math.round(x0), Math.round(y0));
+          pasted.push(c);
+        }
+        bitmap.close();
+      }
+      const base = p.page.getViewport({ scale: 1 });
+      out.push({
+        width: base.width,
+        height: base.height,
+        jpeg: await jpegOf(canvas),
+        pixels: [canvas.width, canvas.height],
+        texts: p.items.map((item, i) => ({
+          matrix: item.transform as Matrix,
+          text: texts.get(p.first + i) ?? item.str,
+          width:
+            item.width /
+            (Math.hypot(item.transform[0], item.transform[1]) || 1),
+          style: styleOf(p.page, item.fontName),
+        })),
+      });
+      canvas.width = canvas.height = 0;
+    }
+    if (pasted.length) {
+      bytes = writePdf(out);
+      if (
+        bytes.length > maxCopy ||
+        !(await readsBack(bytes, pages, texts, protect))
+      ) {
+        bytes = undefined;
+        pasted = [];
+      }
+    }
+  }
+  // A value gets its pixels back when every place its code is written was
+  // under a crop put back.
+  const missing: string[] = [];
+  for (const [token, value] of values) {
+    const spans = found.filter((s) => s.code === token).length;
+    const places = read.flatMap((p, n) =>
+      p.anchors.filter((a) => a.token === token).map((a) => ({ n, a })),
+    );
+    const back =
+      places.length === spans &&
+      places.every(({ n, a }) =>
+        pasted.some(
+          (c) => c.page === n && c.anchors.some((b) => sameAnchor(a, b)),
+        ),
+      );
+    if (!back) missing.push(value);
+  }
+  return { bytes, missing, restored: values.size - missing.length };
+}
+
+/**
+ * Where each code is written in the text of a page, from its own text
+ * matrices and strings: the text pdf.js extracts merges neighbouring runs.
+ */
+function written(ops: { fnArray: number[]; argsArray: unknown[] }) {
+  const anchors: Anchor[] = [];
+  let matrix: number[] | undefined;
+  for (const [i, f] of ops.fnArray.entries()) {
+    const args = ops.argsArray[i] as unknown[] | null;
+    if (f === pdfjs.OPS.setTextMatrix) {
+      const m = Array.from((args?.[0] ?? []) as ArrayLike<number>);
+      matrix = m.length === 6 && m.every(Number.isFinite) ? m : undefined;
+    } else if (f === pdfjs.OPS.showText && matrix) {
+      const glyphs = (args?.[0] ?? []) as unknown[];
+      const text = glyphs
+        .map((g) =>
+          g && typeof g === "object" && "unicode" in g
+            ? String((g as { unicode: unknown }).unicode)
+            : "",
+        )
+        .join("");
+      anchors.push(...anchorsOf(matrix as Matrix, text));
+      // A string shown after another, without a matrix of its own, starts
+      // where the last one ended: not written by Plivoile.
+      matrix = undefined;
+    }
+  }
+  return anchors;
+}
+
+async function jpegOf(canvas: HTMLCanvasElement) {
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/jpeg", 0.92),
+  );
+  if (!blob) return fail("Rendu du PDF impossible sur ce poste.");
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+/** A band of a canvas as a PNG, lossless. */
+async function pngOf(data: ImageData) {
+  const canvas = document.createElement("canvas");
+  canvas.width = data.width;
+  canvas.height = data.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return fail("Rendu du PDF impossible sur ce poste.");
+  ctx.putImageData(data, 0, 0);
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/png"),
+  );
+  canvas.width = canvas.height = 0;
+  if (!blob) return fail("Rendu du PDF impossible sur ce poste.");
+  return new Uint8Array(await blob.arrayBuffer());
 }
 
 /** Widths in em, with the fonts that share the metrics of the PDF ones. */
@@ -308,11 +565,14 @@ function measurer() {
   };
 }
 
+/** The page as an image, and on a page read by text recognition, the pixels
+ * each cover hides. */
 async function render(
   p: Page,
   texts: Map<number, string>,
   most: number,
-): Promise<OutPage> {
+  index: number,
+): Promise<{ page: OutPage; crops: Crop[] }> {
   const base = p.page.getViewport({ scale: 1 });
   const { canvas, ctx, viewport } = await paint(p.page, most);
 
@@ -351,6 +611,21 @@ async function render(
     const back = pixels.background(c.transform, c.box);
     return { c, back, ink: pixels.ink(c.transform, c.reach, back) };
   });
+  // What each cover will hide, as the page shows it before any cover.
+  const hidden = p.ocr
+    ? painted.map(({ c }) => {
+        const b = pixels.bounds(
+          c.transform,
+          -margin.pad,
+          c.box + margin.pad + margin.tail,
+          low,
+          high,
+        );
+        return b.w > 0 && b.h > 0
+          ? { b, data: ctx.getImageData(b.left, b.top, b.w, b.h) }
+          : undefined;
+      })
+    : [];
   for (const { c, back } of painted) {
     const m = pdfjs.Util.transform(viewport.transform, c.transform);
     ctx.save();
@@ -375,11 +650,7 @@ async function render(
     ctx.restore();
   }
 
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", 0.92),
-  );
-  if (!blob) return fail("Rendu du PDF impossible sur ce poste.");
-  const jpeg = new Uint8Array(await blob.arrayBuffer());
+  const jpeg = await jpegOf(canvas);
   canvas.width = canvas.height = 0;
 
   // Text layer in the space of the new page (points, y up).
@@ -387,7 +658,7 @@ async function render(
     [1, 0, 0, -1, 0, base.height],
     base.transform,
   );
-  return {
+  const out: OutPage = {
     width: base.width,
     height: base.height,
     jpeg,
@@ -399,6 +670,44 @@ async function render(
       style: t.style,
     })),
   };
+  // Each crop holds the codes written in its band. A cover that only hides
+  // the end of a value split across runs holds no code: it goes with the
+  // cover before it, where that value starts.
+  const anchors = out.texts.flatMap((t) =>
+    layerAnchors(t.matrix, t.text, t.width),
+  );
+  const crops: Crop[] = [];
+  let previous: Anchor[] = [];
+  for (const h of hidden) {
+    if (!h) continue;
+    const [x0, y0] = viewport.convertToPdfPoint(h.b.left, h.b.top);
+    const [x1, y1] = viewport.convertToPdfPoint(
+      h.b.left + h.b.w,
+      h.b.top + h.b.h,
+    );
+    const rect: Crop["rect"] = [
+      Math.min(x0, x1),
+      Math.min(y0, y1),
+      Math.max(x0, x1),
+      Math.max(y0, y1),
+    ];
+    const own = anchors.filter(
+      (a) => inside(rect, a.from) && inside(rect, a.to),
+    );
+    const held = own.length ? own : previous;
+    previous = held;
+    if (!held.length) continue;
+    crops.push({
+      page: index,
+      size: [base.width, base.height],
+      scale: viewport.scale,
+      rect,
+      anchors: held,
+      codes: anchors,
+      png: await pngOf(h.data),
+    });
+  }
+  return { page: out, crops };
 }
 
 /** The page on a white canvas, at `most` pixels per point or fewer. */
@@ -478,7 +787,7 @@ class Pixels {
     this.margin = margin;
   }
   /** Pixel bounds of a rectangle in em of a run, clamped to the canvas. */
-  private bounds(t: Matrix, x0: number, x1: number, y0: number, y1: number) {
+  bounds(t: Matrix, x0: number, x1: number, y0: number, y1: number) {
     const m = pdfjs.Util.transform(this.view, t);
     const xs: number[] = [],
       ys: number[] = [];

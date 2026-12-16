@@ -22,7 +22,11 @@ type Props = {
   pending: boolean;
   attempt: (action: () => void | Promise<void>) => void;
   onNotice: (message: string) => void;
-  onDecode: (source: Source, name: string, vault: DecodeVault) => void;
+  onDecode: (
+    source: Source,
+    name: string,
+    vault: DecodeVault,
+  ) => void | Promise<void>;
 };
 
 const plural = (n: number, word: string) => n + " " + word + (n > 1 ? "s" : "");
@@ -106,7 +110,7 @@ export function DecodeView({
       }
       const source = reply ? await readSource(reply, onNotice) : plain(draft);
       onNotice("");
-      onDecode(source, reply ? reply.name : "Texte collé", vault);
+      await onDecode(source, reply ? reply.name : "Texte collé", vault);
     });
   }
 
