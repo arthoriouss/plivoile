@@ -1,18 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
   Check,
+  ChevronRight,
   FileText,
   FileUp,
   FolderLock,
   FolderOpen,
   Briefcase as HistoryIcon,
+  House,
   KeyRound,
   LockKeyhole,
   Moon,
   MoreHorizontal,
   ScanSearch,
+  Settings,
   Shield,
   Sun,
   X,
@@ -38,35 +41,41 @@ import {
   type MissionEvent,
   MAX_KEPT,
 } from "./history";
-import { HistoryView } from "./HistoryView";
+import { HistoryView, projectTitle } from "./HistoryView";
 import { packCrops, unpackCrops, type Crop } from "./pdfPixels";
 import { connect, connector, type Reply } from "./connector";
 import { Review, type Job } from "./Review";
-import { Updater } from "./Updater";
+import { DecodeView, type DecodeVault } from "./DecodeView";
+import { SettingsView, type VaultDefault } from "./SettingsView";
+import { useMissions } from "./useMissions";
 import { WorkspaceVaultDialog } from "./WorkspaceVaultDialog";
 import { NlpReviewPilot } from "./NlpReviewPilot";
 import { PdfReviewPilot } from "./PdfReviewPilot";
 import "./app.css";
+type Page = "home" | "decode" | "history" | "settings";
+const updated = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" });
 const sample =
   "Note de synthèse — Exercice 2026\n\nLa société Orme SAS est représentée par M. Jean Martin. Le contrat Horizon a été renouvelé le 6 mai.\n\nLe chiffre d’affaires atteint 2\u00a0500\u00a0000\u00a0€.\n\nContact : jean.martin@example.org";
 function App() {
   const [dark, setDark] = useState(
     () => localStorage.getItem("theme") === "dark",
   );
-  const [back, setBack] = useState(false);
-  const backMode = back;
-  const [page, setPage] = useState<"work" | "history">("work");
+  const [page, setPage] = useState<Page>("home");
+  // Restitution: the decode screen and the review it opens.
+  const back = page === "decode";
   // The mission as last saved to the history; null until its first export.
   const mission = useRef<Mission | null>(null);
   const [missionId, setMissionId] = useState<string | null>(null);
   const [store, setStore] = useState<History | null>(null);
   const [saves, setSaves] = useState(0);
   // Vault export: a passphrase only when asked for, or off this computer.
-  const [protect, setProtect] = useState(false);
+  const [vaultDefault, setVaultDefault] = useState<VaultDefault>(() =>
+    localStorage.getItem("vault-default") === "phrase" ? "phrase" : "device",
+  );
+  const [protect, setProtect] = useState(vaultDefault === "phrase");
   const [exportOf, setExportOf] = useState<Mission | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [known, setKnown] = useState<Entry[]>([]);
-  const knownNow = known;
   const [draft, setDraft] = useState("");
   const [notice, setNotice] = useState("");
   const [password, setPassword] = useState("");
@@ -104,7 +113,7 @@ function App() {
     void deviceKey().then(setHere);
     void history().then(setStore);
   }, []);
-  function nav(mode: boolean) {
+  function go(next: Page) {
     if (
       job &&
       !confirm(
@@ -113,23 +122,11 @@ function App() {
     )
       return;
     setJob(null);
-    setBack(mode);
-    setPage("work");
+    setPage(next);
     setNotice("");
     setDraft("");
   }
-  function showHistory() {
-    if (
-      job &&
-      !confirm(
-        "Quitter la révision en cours ? Les correspondances restent en mémoire.",
-      )
-    )
-      return;
-    setJob(null);
-    setPage("history");
-    setNotice("");
-  }
+  const missions = useMissions(store, saves);
   // Mappings not yet in the history: lost if the mission is closed.
   const unsaved = known.length !== (mission.current?.entries.length ?? 0);
   async function record(
@@ -210,11 +207,10 @@ function App() {
     setKnown(open.entries);
     setJob(null);
     setDraft("");
-    setBack(restoring);
-    setPage("work");
+    setPage(restoring ? "decode" : "home");
     setNotice(
       restoring
-        ? "Projet ouvert. Importez la réponse de l’IA à restituer."
+        ? "Projet ouvert. Ajoutez la réponse de l’IA à décoder."
         : "Projet ouvert. Les documents importés partagent son coffre : une même valeur garde le même code.",
     );
     return true;
@@ -245,7 +241,7 @@ function App() {
   // that cannot be opened only leaves its values covered.
   async function originals(source: Source) {
     const m = mission.current;
-    if (!back || !m || source.office?.format !== "pdf") return undefined;
+    if (!m || source.office?.format !== "pdf") return undefined;
     const store = await history();
     const crops: Crop[] = [];
     for (const e of m.events)
@@ -257,17 +253,20 @@ function App() {
         }
     return crops;
   }
-  // Restoring passes its own state: the project's opened just now.
+  // `vault`: the mappings to decode with, or to extend; those in memory
+  // unless the decode screen has just opened another vault. A restitution
+  // started off the decode screen says so itself, before the page changes.
   function start(
     source: Source,
     name: string,
-    { back, known } = { back: backMode, known: knownNow },
-    kept?: Crop[],
+    vault = known,
+    { restoring = back, kept }: { restoring?: boolean; kept?: Crop[] } = {},
   ) {
-    if (back && !known.length)
+    const back = restoring;
+    if (back && !vault.length)
       throw Error("Ouvrez le coffre de la mission avant de restaurer.");
-    const entries = back ? known : detect(source.text, known);
-    const next = [...known, ...entries.filter((e) => !known.includes(e))];
+    const entries = back ? vault : detect(source.text, vault);
+    const next = [...vault, ...entries.filter((e) => !vault.includes(e))];
     if (next.length > 500)
       throw Error("Limite de 500 valeurs par mission atteinte.");
     setKnown(next);
@@ -333,13 +332,36 @@ function App() {
     void attempt(async () => {
       const source = await readSource(selected, setNotice);
       setNotice("");
-      start(source, selected.name, undefined, await originals(source));
+      start(source, selected.name);
     });
+  }
+  // The decode screen hands over the reply with the vault it chose.
+  async function decode(source: Source, name: string, from: DecodeVault) {
+    if (from.from === "memory")
+      return start(source, name, known, { kept: await originals(source) });
+    if (from.from === "project") {
+      if (!openMission(from.mission)) return;
+      setNotice("");
+      return start(source, name, from.mission.entries, {
+        kept: await originals(source),
+      });
+    }
+    if (
+      unsaved &&
+      !confirm(
+        "Remplacer les correspondances en mémoire par ce coffre ? Celles non enregistrées seront perdues.",
+      )
+    )
+      return;
+    // A new mission in the history, from its first restitution.
+    mission.current = null;
+    setMissionId(null);
+    start(source, name, from.entries);
   }
   function closeVault() {
     setVault(false);
     setPassword("");
-    setProtect(false);
+    setProtect(vaultDefault === "phrase");
     setExportOf(null);
     choose(null);
   }
@@ -375,7 +397,7 @@ function App() {
     setKnown([]);
     setJob(null);
     setDraft("");
-    setBack(false);
+    setPage("home");
     setNotice("");
     closeVault();
   }
@@ -400,9 +422,8 @@ function App() {
       setKnown(next);
       setJob(null);
       setDraft("");
-      setBack(true);
-      setPage("work");
-      setNotice("Coffre ouvert. Importez le livrable à restaurer.");
+      setPage("decode");
+      setNotice("Coffre ouvert. Ajoutez la réponse de l’IA à décoder.");
     } else {
       if (!sealing.length) throw Error("Sélectionnez un coffre existant.");
       const sealed =
@@ -419,9 +440,9 @@ function App() {
     closeVault();
   }
   const steps = back
-    ? ["Coffre", "Livrable", "Vérifier"]
+    ? ["Décoder", "Vérifier", "Enregistrer"]
     : ["Importer", "Vérifier", "Exporter"];
-  const current = back ? (job ? 2 : known.length ? 1 : 0) : job ? 1 : 0;
+  const current = job ? 1 : 0;
   const menu = useRef<HTMLDetailsElement>(null);
   const closeMenu = () => menu.current?.removeAttribute("open");
   useEffect(() => {
@@ -528,32 +549,59 @@ function App() {
       </small>
     </>
   );
+  const toggleTheme = (next: boolean) => {
+    setDark(next);
+    localStorage.setItem("theme", next ? "dark" : "light");
+  };
+  const busy =
+    !!job ||
+    !!known.length ||
+    !!draft ||
+    vault ||
+    workspace ||
+    nlpPilot ||
+    pending;
+  const link = (target: Page, label: string, icon: ReactNode) => (
+    <li>
+      <button
+        aria-current={page === target ? "page" : undefined}
+        title={label}
+        onClick={() => go(target)}
+      >
+        {icon}
+        <span className="label">{label}</span>
+      </button>
+    </li>
+  );
+  const recent = (missions ?? []).slice(0, 4);
   return (
     <div className={dark ? "app dark" : "app"}>
-      <header className="top">
+      <nav className="side" aria-label="Navigation principale">
         <div className="brand">
           <img src="/plivoile.svg" alt="" />
-          Plivoile
+          <span className="label">Plivoile</span>
         </div>
-        <div className="segmented" role="group" aria-label="Vue">
-          <button
-            aria-pressed={page === "work" && !back}
-            onClick={() => nav(false)}
-          >
-            Protéger
-          </button>
-          <button
-            aria-pressed={page === "work" && back}
-            onClick={() => nav(true)}
-          >
-            Restituer
-          </button>
-          <button aria-pressed={page === "history"} onClick={showHistory}>
-            <HistoryIcon />
-            Projets
-          </button>
-        </div>
-        <ol className="steps" aria-label="Étapes" hidden={page === "history"}>
+        <h2 id="nav-space">Espace</h2>
+        <ul aria-labelledby="nav-space">
+          {link("home", "Accueil", <House />)}
+          {link("history", "Projets", <HistoryIcon />)}
+        </ul>
+        <h2 id="nav-tools">Outils</h2>
+        <ul aria-labelledby="nav-tools">
+          {link("decode", "Décoder une réponse d’IA", <KeyRound />)}
+        </ul>
+        <ul className="end">{link("settings", "Réglages", <Settings />)}</ul>
+        <span className="safe" title="Aucun document ne quitte cet ordinateur">
+          <LockKeyhole />
+          <span className="label">Traitement local</span>
+        </span>
+      </nav>
+      <header className="top">
+        <ol
+          className="steps"
+          aria-label="Étapes"
+          hidden={page === "history" || page === "settings"}
+        >
           {steps.map((step, i) => (
             <li
               key={step}
@@ -566,13 +614,6 @@ function App() {
           ))}
         </ol>
         <div className="right">
-          <span
-            className="safe"
-            title="Aucun document ne quitte cet ordinateur"
-          >
-            <LockKeyhole />
-            <span>Traitement local</span>
-          </span>
           <button
             ref={vaultButton}
             className="secondary"
@@ -587,10 +628,7 @@ function App() {
           <button
             className="icon-button"
             aria-label={dark ? "Thème clair" : "Thème sombre"}
-            onClick={() => {
-              setDark(!dark);
-              localStorage.setItem("theme", dark ? "light" : "dark");
-            }}
+            onClick={() => toggleTheme(!dark)}
           >
             {dark ? <Sun /> : <Moon />}
           </button>
@@ -643,18 +681,6 @@ function App() {
                   </button>
                 </>
               )}
-              <hr />
-              <Updater
-                busy={
-                  !!job ||
-                  !!known.length ||
-                  !!draft ||
-                  vault ||
-                  workspace ||
-                  nlpPilot ||
-                  pending
-                }
-              />
             </div>
           </details>
         </div>
@@ -690,10 +716,12 @@ function App() {
             onReply={(m: Mission, r: Reply) => {
               if (!openMission(m)) return;
               void attempt(() =>
-                start(plain(r.text), "Réponse de l’IA", {
-                  back: true,
-                  known: mission.current?.entries ?? m.entries,
-                }),
+                start(
+                  plain(r.text),
+                  "Réponse de l’IA",
+                  mission.current?.entries ?? m.entries,
+                  { restoring: true },
+                ),
               );
             }}
             onDeleted={(id) => {
@@ -701,6 +729,21 @@ function App() {
               mission.current = null;
               setMissionId(null);
             }}
+          />
+        ) : page === "settings" ? (
+          <SettingsView
+            dark={dark}
+            onDark={toggleTheme}
+            vaultDefault={vaultDefault}
+            onVaultDefault={(next) => {
+              setVaultDefault(next);
+              setProtect(next === "phrase");
+              localStorage.setItem("vault-default", next);
+            }}
+            device={!!here}
+            engine={engine}
+            persistent={store?.persistent}
+            busy={busy}
           />
         ) : job ? (
           <Review
@@ -722,22 +765,26 @@ function App() {
               setNotice("");
             }}
           />
+        ) : back ? (
+          <DecodeView
+            known={known}
+            projectName={
+              missionId ? mission.current?.name || undefined : undefined
+            }
+            missions={missions}
+            here={here}
+            pending={pending}
+            attempt={(action) => void attempt(action)}
+            onNotice={setNotice}
+            onDecode={decode}
+          />
         ) : (
-          <div className="home">
+          <div className="page home">
             <header>
-              <h1>
-                {back
-                  ? known.length
-                    ? "Importer la réponse de l’IA"
-                    : "Ouvrir le coffre de la mission"
-                  : "Protéger un document"}
-              </h1>
+              <h1>Protéger un document</h1>
               <p>
-                {back
-                  ? known.length
-                    ? "Plivoile replace les valeurs d’origine à la place de chaque marqueur connu."
-                    : "Choisissez le projet dans l’onglet Projets, ou ouvrez un coffre exporté."
-                  : "Plivoile repère les données sensibles, vous montre ce que l’IA verra, puis enregistre la copie et son coffre."}
+                Plivoile repère les données sensibles, vous montre ce que l’IA
+                verra, puis enregistre la copie et son coffre.
               </p>
               {missionId && mission.current?.name && (
                 <p className="project">
@@ -745,7 +792,7 @@ function App() {
                   Projet : <strong>{mission.current.name}</strong>
                 </p>
               )}
-              {!back && (engine === "warming" || engine === "failed") && (
+              {(engine === "warming" || engine === "failed") && (
                 <p
                   className={
                     "analysis " + (engine === "warming" ? "pending" : "partial")
@@ -758,112 +805,146 @@ function App() {
                 </p>
               )}
             </header>
-            {back && !known.length ? (
-              <form
-                className="unlock"
-                onSubmit={(e) => {
+            <div className="start">
+              <button
+                className={"drop " + (drag ? "drag" : "")}
+                disabled={pending}
+                onClick={() => picker.current?.click()}
+                onDragOver={(e) => {
                   e.preventDefault();
-                  void attempt(handleVault);
+                  setDrag(true);
+                }}
+                onDragLeave={() => setDrag(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDrag(false);
+                  read(e.dataTransfer.files);
                 }}
               >
-                <button
-                  type="button"
-                  className="secondary full"
-                  onClick={showHistory}
-                >
-                  <HistoryIcon />
-                  Choisir un projet
-                </button>
-                <h2>
-                  <KeyRound /> Coffre exporté
-                </h2>
-                {openForm}
-                {notice && <div role="alert">{notice}</div>}
-                <button
-                  className="primary full"
-                  disabled={pending || !file || !vaultReady}
-                >
-                  Déverrouiller
-                </button>
-              </form>
-            ) : (
-              <div className="start">
-                <button
-                  className={"drop " + (drag ? "drag" : "")}
-                  disabled={pending}
-                  onClick={() => picker.current?.click()}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDrag(true);
-                  }}
-                  onDragLeave={() => setDrag(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDrag(false);
-                    read(e.dataTransfer.files);
-                  }}
-                >
-                  <span className="glyph">
-                    <FileUp />
-                  </span>
-                  <strong>Déposez un fichier</strong>
-                  <span>ou parcourez cet ordinateur</span>
-                  <small>
-                    PDF · Word (.docx) · Excel (.xlsx) · 20 Mo · Texte UTF-8
-                    (.txt) · 5 Mo
-                  </small>
-                </button>
-                <input
-                  ref={picker}
-                  type="file"
-                  aria-label="Document"
-                  hidden
-                  accept=".txt,.docx,.xlsx,.pdf"
-                  onChange={(e) => {
-                    if (e.target.files?.length) read(e.target.files);
-                    e.target.value = "";
-                  }}
+                <span className="glyph">
+                  <FileUp />
+                </span>
+                <strong>Déposez un fichier</strong>
+                <span>ou parcourez cet ordinateur</span>
+                <small>
+                  PDF · Word (.docx) · Excel (.xlsx) · 20 Mo · Texte UTF-8
+                  (.txt) · 5 Mo
+                </small>
+              </button>
+              <input
+                ref={picker}
+                type="file"
+                aria-label="Document"
+                hidden
+                accept=".txt,.docx,.xlsx,.pdf"
+                onChange={(e) => {
+                  if (e.target.files?.length) read(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <div className="paste">
+                <textarea
+                  placeholder="Ou collez un texte à protéger…"
+                  value={draft}
+                  aria-label="Texte"
+                  maxLength={100001}
+                  onChange={(e) => setDraft(e.target.value)}
                 />
-                <div className="paste">
-                  <textarea
-                    placeholder={
-                      back
-                        ? "Collez la réponse de votre assistant…"
-                        : "Ou collez un texte à protéger…"
+                <footer>
+                  <button onClick={() => setDraft(sample)}>
+                    <FileText />
+                    Essayer un exemple
+                  </button>
+                  <button
+                    className="primary"
+                    disabled={!draft.trim() || pending}
+                    onClick={() =>
+                      attempt(() => start(plain(draft), "Texte collé"))
                     }
-                    value={draft}
-                    aria-label="Texte"
-                    maxLength={100001}
-                    onChange={(e) => setDraft(e.target.value)}
-                  />
-                  <footer>
-                    {back ? (
-                      <small>Seuls les marqueurs exacts sont restitués.</small>
-                    ) : (
-                      <button onClick={() => setDraft(sample)}>
-                        <FileText />
-                        Essayer un exemple
-                      </button>
-                    )}
-                    <button
-                      className="primary"
-                      disabled={!draft.trim() || pending}
-                      onClick={() =>
-                        attempt(() => start(plain(draft), "Texte collé"))
-                      }
-                    >
-                      {back ? "Vérifier" : "Analyser"}
-                      <ArrowRight />
-                    </button>
-                  </footer>
-                </div>
+                  >
+                    Analyser
+                    <ArrowRight />
+                  </button>
+                </footer>
               </div>
-            )}
+            </div>
+            <section className="how" aria-labelledby="how-title">
+              <h2 id="how-title">Comment ça marche</h2>
+              <ol>
+                <li>
+                  <span className="num">1</span>
+                  <strong>Déposez</strong>
+                  <p>
+                    Un PDF, un Word, un Excel ou un texte collé. Rien ne quitte
+                    cet ordinateur.
+                  </p>
+                </li>
+                <li>
+                  <span className="num">2</span>
+                  <strong>Vérifiez</strong>
+                  <p>
+                    Plivoile surligne les données sensibles. Vous décidez de ce
+                    que l’IA verra.
+                  </p>
+                </li>
+                <li>
+                  <span className="num">3</span>
+                  <strong>Exportez</strong>
+                  <p>
+                    La copie part vers l’IA, le coffre reste ici pour décoder sa
+                    réponse.
+                  </p>
+                </li>
+              </ol>
+            </section>
+            <section className="recent" aria-labelledby="recent-title">
+              <div className="line">
+                <h2 id="recent-title">Projets récents</h2>
+                {recent.length > 0 && (
+                  <button className="ghost" onClick={() => go("history")}>
+                    Tous les projets
+                    <ChevronRight />
+                  </button>
+                )}
+              </div>
+              {recent.length ? (
+                <ul>
+                  {recent.map((m) => (
+                    <li key={m.id}>
+                      <button
+                        aria-label={"Ouvrir le projet : " + projectTitle(m)}
+                        aria-current={m.id === missionId || undefined}
+                        onClick={() => openMission(m, false)}
+                      >
+                        <HistoryIcon />
+                        <span>
+                          <strong>{projectTitle(m)}</strong>
+                          <small>
+                            {m.events.length} document
+                            {m.events.length > 1 ? "s" : ""} ·{" "}
+                            {m.entries.length} valeur
+                            {m.entries.length > 1 ? "s" : ""} ·{" "}
+                            {updated.format(m.updated)}
+                          </small>
+                        </span>
+                        <span className={m.done ? "state ok" : "state"}>
+                          {m.done ? "Terminé" : "En cours"}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="sub">
+                  Aucun projet pour le moment. Chaque copie exportée en crée un,
+                  avec son coffre.
+                </p>
+              )}
+            </section>
             <p className="info">
               <Shield />
               Pilote sur données fictives. La détection est partielle : relisez
-              toujours la copie. Chaque copie exportée est gardée avec son
-              coffre dans un projet, à retrouver dans l’onglet Projets.
+              toujours la copie.
             </p>
           </div>
         )}

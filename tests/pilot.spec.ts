@@ -70,7 +70,7 @@ test("un aller-retour avec ajout manuel, copie et coffre, puis réouverture", as
   ).toBeVisible();
   await button(page, "Restituer : Texte collé").click();
   await page.getByLabel("Texte", { exact: true }).fill(copy);
-  await button(page, "Vérifier").click();
+  await button(page, "Décoder").click();
   const [fromHistory] = await download(page, "Enregistrer la restitution");
   expect(fromHistory.toString()).toBe(original);
   await button(page, "Retour").click();
@@ -81,18 +81,17 @@ test("un aller-retour avec ajout manuel, copie et coffre, puis réouverture", as
   const vault = await exportVault(page);
   expect(vault.toString("latin1")).toMatch(/^PLIVOILE1/);
   await page.reload();
-  await button(page, "Restituer").click();
+  await button(page, "Décoder une réponse d’IA").click();
   await page.locator('input[accept=".plivoile"]').setInputFiles({
     name: "mission.plivoile",
     mimeType: "application/octet-stream",
     buffer: vault,
   });
   await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
-  await button(page, "Déverrouiller").click();
   await page
     .getByLabel("Texte", { exact: true })
     .fill(copy + "\nConclusion proposée.");
-  await button(page, "Vérifier").click();
+  await button(page, "Décoder").click();
   const [restored] = await download(page, "Enregistrer la restitution");
   expect(restored.toString()).toBe(original + "\nConclusion proposée.");
   expect(requests).toEqual([]);
@@ -201,19 +200,19 @@ test("Word modifié en place, images confirmées, puis restitué dans le même d
   expect(out["docProps/core.xml"]).toBeUndefined();
   expect(out["word/media/image1.png"]).toBeDefined();
   await page.reload();
-  await button(page, "Restituer").click();
+  await button(page, "Décoder une réponse d’IA").click();
   await page.locator('input[accept=".plivoile"]').setInputFiles({
     name: "mission.plivoile",
     mimeType: "application/octet-stream",
     buffer: vault,
   });
   await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
-  await button(page, "Déverrouiller").click();
   await input.setInputFiles({
     name: "reponse.docx",
     mimeType: "application/octet-stream",
     buffer: docx,
   });
+  await button(page, "Décoder").click();
   const [restored] = await download(page, "Enregistrer la restitution");
   const back = strFromU8(unzipSync(restored)["word/document.xml"]);
   expect(back).toContain(
@@ -295,19 +294,19 @@ test("Excel modifié en place puis restitué dans le même classeur", async ({
     "<f>SUM(1,2)</f><v>3</v>",
   );
   await page.reload();
-  await button(page, "Restituer").click();
+  await button(page, "Décoder une réponse d’IA").click();
   await page.locator('input[accept=".plivoile"]').setInputFiles({
     name: "mission.plivoile",
     mimeType: "application/octet-stream",
     buffer: vault,
   });
   await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
-  await button(page, "Déverrouiller").click();
   await input.setInputFiles({
     name: "reponse.xlsx",
     mimeType: "application/octet-stream",
     buffer: xlsx,
   });
+  await button(page, "Décoder").click();
   const [restored] = await download(page, "Enregistrer la restitution");
   expect(strFromU8(unzipSync(restored)["xl/sharedStrings.xml"])).toContain(
     '<rPr><b/></rPr><t xml:space="preserve">M. Jean Martin</t>',
@@ -390,19 +389,19 @@ test("PDF : copie avec codes puis restitution", async ({ page }) => {
   expect(copy).toContain("revue annuelle");
   expect(copy).not.toMatch(/Jean|Martin/);
   await page.reload();
-  await button(page, "Restituer").click();
+  await button(page, "Décoder une réponse d’IA").click();
   await page.locator('input[accept=".plivoile"]').setInputFiles({
     name: "mission.plivoile",
     mimeType: "application/octet-stream",
     buffer: vault,
   });
   await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
-  await button(page, "Déverrouiller").click();
   await input.setInputFiles({
     name: "reponse.pdf",
     mimeType: "application/pdf",
     buffer: pdf,
   });
+  await button(page, "Décoder").click();
   const [restored] = await download(page, "Enregistrer la restitution");
   // The value comes back in the line, and the words after it whole.
   expect(layer(restored)).toContain(
@@ -435,13 +434,14 @@ test("PDF : copie texte Word puis restitution", async ({ page }) => {
   expect(xml).toContain("revue annuelle");
   expect(xml).not.toMatch(/Jean|Martin/);
   await button(page, "Retour").click();
-  await button(page, "Restituer").click();
+  await button(page, "Décoder une réponse d’IA").click();
   await input.setInputFiles({
     name: "reponse.docx",
     mimeType:
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     buffer: docx,
   });
+  await button(page, "Décoder").click();
   const [restored] = await download(page, "Enregistrer la restitution");
   expect(
     strFromU8(unzipSync(new Uint8Array(restored))["word/document.xml"]),
@@ -717,6 +717,7 @@ test("PDF numérisé : la restitution de la copie replace les pixels d’origine
     mimeType: "application/pdf",
     buffer: copy,
   });
+  await button(page, "Décoder").click();
   const [restored] = await download(page, "Enregistrer la restitution", 1);
   await expect(page.getByRole("status")).toContainText(
     "Pixels d’origine replacés sous chaque valeur",
@@ -736,19 +737,19 @@ test("PDF numérisé : sans pixels d’origine, la restitution le dit et redessi
   // A vault exported with a passphrase holds no pixels.
   const vault = await exportVault(page);
   await page.reload();
-  await button(page, "Restituer").click();
+  await button(page, "Décoder une réponse d’IA").click();
   await page.locator('input[accept=".plivoile"]').setInputFiles({
     name: "mission.plivoile",
     mimeType: "application/octet-stream",
     buffer: vault,
   });
   await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
-  await button(page, "Déverrouiller").click();
   await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
     name: "reponse.pdf",
     mimeType: "application/pdf",
     buffer: copy,
   });
+  await button(page, "Décoder").click();
   const [restored] = await download(page, "Enregistrer la restitution");
   await expect(page.getByRole("status")).toContainText(
     "« paul.durand@exemple.fr » est redessinée sur l’image, sans les pixels d’origine",
@@ -781,11 +782,86 @@ test("un marqueur inconnu bloque la restitution", async ({ page }) => {
   await button(page, "Essayer un exemple").click();
   await button(page, "Analyser").click();
   await button(page, "Retour").click();
-  await button(page, "Restituer").click();
+  await button(page, "Décoder une réponse d’IA").click();
   await page.getByLabel("Texte", { exact: true }).fill("[[PER_000000000000]]");
-  await button(page, "Vérifier").click();
+  await button(page, "Décoder").click();
   await expect(page.getByRole("alert")).toContainText("inconnu");
   await expect(button(page, "Enregistrer la restitution")).toBeDisabled();
+});
+test("Décoder : la réponse, puis le coffre ; une mauvaise phrase n’ouvre rien", async ({
+  page,
+}) => {
+  await button(page, "Essayer un exemple").click();
+  const original = await page.getByLabel("Texte", { exact: true }).inputValue();
+  await button(page, "Analyser").click();
+  await button(page, "Laisser visible").click();
+  const [copyFile] = await download(page, "Exporter la copie");
+  const vault = await exportVault(page);
+  await page.reload();
+  await button(page, "Décoder une réponse d’IA").click();
+  await expect(
+    page.getByRole("heading", { name: "Décoder une réponse d’IA" }),
+  ).toBeVisible();
+  const decode = button(page, "Décoder");
+  await expect(decode).toBeDisabled();
+  await page.getByLabel("Texte", { exact: true }).fill(copyFile.toString());
+  await page.getByRole("radio", { name: /Coffre exporté/ }).check();
+  await expect(decode).toBeDisabled();
+  await page.locator('input[accept=".plivoile"]').setInputFiles({
+    name: "mission.plivoile",
+    mimeType: "application/octet-stream",
+    buffer: vault,
+  });
+  await expect(
+    page.getByRole("radio", { name: /Coffre exporté/ }),
+  ).toBeChecked();
+  const phrase = page.getByLabel("Phrase secrète", { exact: true });
+  await phrase.fill("une autre phrase fausse");
+  await decode.click();
+  await expect(page.getByRole("status")).toContainText(
+    "Mot de passe incorrect",
+  );
+  await expect(button(page, "Enregistrer la restitution")).toHaveCount(0);
+  await phrase.fill(secret);
+  await decode.click();
+  const [restored] = await download(page, "Enregistrer la restitution");
+  expect(restored.toString()).toBe(original);
+});
+test("navigation au clavier, projets récents et réglages", async ({ page }) => {
+  // The sidebar comes first in the tab order.
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Accueil")).toBeFocused();
+  await expect(button(page, "Accueil")).toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Décoder une réponse d’IA")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Décoder une réponse d’IA" }),
+  ).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Réglages")).toBeFocused();
+  await page.keyboard.press("Enter");
+  const theme = page.getByRole("group", { name: "Thème" });
+  await expect(theme.getByRole("button", { name: "Clair" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await theme.getByRole("button", { name: "Sombre" }).click();
+  await expect(page.locator(".app")).toHaveClass(/dark/);
+  await page.reload();
+  await expect(page.locator(".app")).toHaveClass(/dark/);
+  // An exported copy shows in the home page's recent projects.
+  await expect(page.getByText("Aucun projet pour le moment")).toBeVisible();
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await button(page, "Laisser visible").click();
+  await download(page, "Exporter la copie");
+  await button(page, "Retour").click();
+  const recent = button(page, "Ouvrir le projet : Texte collé");
+  await expect(recent).toBeVisible();
+  await recent.click();
+  await expect(recent).toHaveAttribute("aria-current", "true");
 });
 test("une réponse d’IA aux codes reformulés est restituée avec un rapport", async ({
   page,
@@ -807,9 +883,9 @@ test("une réponse d’IA aux codes reformulés est restituée avec un rapport",
   const reply =
     "Synthèse pour **" + person.slice(2, -2) + "** : rendez-vous confirmé.";
   await button(page, "Retour").click();
-  await button(page, "Restituer").click();
+  await button(page, "Décoder une réponse d’IA").click();
   await page.getByLabel("Texte", { exact: true }).fill(reply);
-  await button(page, "Vérifier").click();
+  await button(page, "Décoder").click();
   await expect(page.locator(".report")).toContainText(
     "1 code replacé par sa valeur d’origine, dont 1 que l’IA avait reformulé",
   );
@@ -822,10 +898,10 @@ test("une réponse d’IA aux codes reformulés est restituée avec un rapport",
   );
   // One digit changed: blocked, with the line to correct.
   await button(page, "Retour").click();
-  await button(page, "Restituer").click();
+  await button(page, "Décoder une réponse d’IA").click();
   const near = person.slice(0, -3) + (person.at(-3) === "A" ? "B" : "A") + "]]";
   await page.getByLabel("Texte", { exact: true }).fill("Bonjour\n" + near);
-  await button(page, "Vérifier").click();
+  await button(page, "Décoder").click();
   await expect(page.getByRole("alert")).toContainText("Ligne 2");
   await expect(button(page, "Enregistrer la restitution")).toBeDisabled();
 });
@@ -1071,7 +1147,7 @@ test("sur cet ordinateur, la mission et son coffre restent dans l’historique",
   ).toBeVisible();
   await button(page, "Restituer : Texte collé").click();
   await page.getByLabel("Texte", { exact: true }).fill(copy);
-  await button(page, "Vérifier").click();
+  await button(page, "Décoder").click();
   await button(page, "Enregistrer la restitution").click();
   await expect(page.getByText("Restitution enregistrée")).toBeVisible();
   expect(Buffer.from((await files())["restitution.txt"]).toString()).toBe(

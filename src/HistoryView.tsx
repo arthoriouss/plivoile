@@ -47,7 +47,7 @@ const when = new Intl.DateTimeFormat("fr-FR", {
 });
 const plural = (n: number, word: string) => n + " " + word + (n > 1 ? "s" : "");
 const MAX_NAME = 200;
-function projectTitle(m: Mission) {
+export function projectTitle(m: Mission) {
   const first = m.events.find((e) => e.action === "copie");
   return m.name || (first ?? m.events[0])?.name || "Projet sans nom";
 }
