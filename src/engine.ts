@@ -85,7 +85,7 @@ const rules: [string, RegExp][] = [
   [
     "DOB",
     new RegExp(
-      `(?<=\\b(?:[Nn]é|[Nn]ée|[Nn]é\\(e\\)|[Nn]aissance)\\b[^\\n\\d]{0,25})(?:\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{4}|\\d{1,2}(?:er)? (?:${months}) \\d{4})`,
+      `(?<=(?<!\\p{L})(?:[Nn]ée?|NÉE?|[Nn]é\\(e\\)|[Nn]aissance|NAISSANCE)(?!\\p{L})[^\\n\\d]{0,25})(?:\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{4}|\\d{1,2}(?:er)? (?:${months}|${months.toUpperCase()}) \\d{4})`,
       "gu",
     ),
   ],
@@ -167,31 +167,43 @@ export function detect(text: string, known: Entry[] = []): Entry[] {
   if (text.includes("[[") || text.includes("]]"))
     throw Error("Le texte contient déjà des marqueurs. Utilisez Restituer.");
   const found = new Map(known.map((e) => [e.value, e]));
-  // Rules read non-breaking spaces as spaces; values keep the original
-  // characters, at the same offsets, so the copy replaces them exactly.
-  const plain = text.replace(/[\u00a0\u2007\u202f]/g, " ");
-  const original = (m: RegExpMatchArray) =>
-    text.slice(m.index, m.index! + m[0].length);
-  for (const [kind, re] of rules)
-    for (const m of plain.matchAll(re)) {
-      let value = original(m);
-      // The common words trimmed are a prefix: keep the original suffix.
-      if (kind === "ORG")
-        value = value.slice(m[0].length - trimLead(m[0]).length);
-      // Prefer a previously reviewed company name over a longer heuristic match.
-      if (
-        kind === "ORG" &&
-        known.some((e) => e.kind === kind && value.endsWith(" " + e.value))
-      )
-        continue;
-      if (!found.has(value)) found.set(value, makeEntry(value, kind));
-      if (found.size > 500)
-        throw Error("Plus de 500 valeurs distinctes. Découpez le document.");
-    }
-  for (const m of plain.matchAll(addressee)) {
-    const value = original(m);
-    if (![...found.keys()].some((v) => v.includes(value)))
+  // Accents may be decomposed ("e" then U+0301), as in some PDFs: the rules
+  // also read the composed text, and keep the form the document holds.
+  const composed = text.normalize("NFC");
+  for (const source of composed === text ? [text] : [text, composed]) {
+    const held = (value: string) =>
+      source === text
+        ? value
+        : [value, value.normalize("NFD")].find((v) => text.includes(v));
+    // Rules read non-breaking spaces as spaces; values keep the original
+    // characters, at the same offsets, so the copy replaces them exactly.
+    const plain = source.replace(/[\u00a0\u2007\u202f]/g, " ");
+    const original = (m: RegExpMatchArray) =>
+      source.slice(m.index, m.index! + m[0].length);
+    for (const [kind, re] of rules)
+      for (const m of plain.matchAll(re)) {
+        let value = original(m);
+        // The common words trimmed are a prefix: keep the original suffix.
+        if (kind === "ORG")
+          value = value.slice(m[0].length - trimLead(m[0]).length);
+        const kept = held(value);
+        if (!kept) continue;
+        value = kept;
+        // Prefer a previously reviewed company name over a longer heuristic match.
+        if (
+          kind === "ORG" &&
+          known.some((e) => e.kind === kind && value.endsWith(" " + e.value))
+        )
+          continue;
+        if (!found.has(value)) found.set(value, makeEntry(value, kind));
+        if (found.size > 500)
+          throw Error("Plus de 500 valeurs distinctes. Découpez le document.");
+      }
+    for (const m of plain.matchAll(addressee)) {
+      const value = held(original(m));
+      if (!value || [...found.keys()].some((v) => v.includes(value))) continue;
       found.set(value, found.get(value) ?? makeEntry(value, "PER"));
+    }
   }
   const entries = [...found.values()];
   for (const alias of aliases(text, entries)) entries.push(alias);

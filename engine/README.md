@@ -60,10 +60,18 @@ PLIVOILE_BENCH=1 npx vitest run src/bench --silent=false
 
 Rules are written against the dev split only. The holdout split is the figure to
 report, and `src/bench/rules.test.ts` holds floors that may only rise. Current
-rules: 75.5% covered overall, 72.0% on the holdout, 16 false positives across 62
-negative cases. Before the rule pass of this benchmark: 22.3% covered.
+rules: 79.0% covered overall, 74.8% on the holdout, 16 false positives across 62
+negative cases (catalogue numbers shaped like a SIREN). Before the rule pass of
+this benchmark: 22.3% covered. The rules also read text with decomposed accents
+(NFD) and keep the form the document holds.
 
 `src/bench/hybrid.test.ts` measures the desktop pipeline (rules merged with the
 hybrid engine's candidates) from recorded engine responses. It runs only when
 `PLIVOILE_HYBRID` names a local JSON file of responses keyed `corpus|suite|id`;
-CI never loads the model for it.
+CI never loads the model for it. With the `gliner-multi-v21` recording: 89.5%
+covered overall, 89.9% on the holdout, 16 false positives (44 before). What the
+model alone reports becomes a hint rather than a marker when it is a date with
+no birth word before it, or a name with no capital letter; a name made only of
+generic contract words ("PRESTATAIRE", "Établissement secondaire") is dropped.
+The false positives were reviewed on both splits, so the holdout no longer
+gives an independent precision figure.

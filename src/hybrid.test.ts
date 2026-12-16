@@ -151,4 +151,49 @@ describe("hybrid candidates", () => {
     expect(renard.kind).toBe("PER");
     expect(renard.token).toMatch(/^\[\[PER_/);
   });
+
+  it("shows the model's unsupported guesses as hints, not markers", () => {
+    const page =
+      "Le PRESTATAIRE et le cabinet règlent le 31/03/2026. Établissement " +
+      "secondaire. Paul Renard, né le 12/02/1988, voit le gérant.";
+    const span = (value: string, kind: string): Candidate => {
+      const start = page.indexOf(value);
+      return {
+        start,
+        end: start + value.length,
+        kind,
+        sources: ["gliner-multi-v21"],
+      };
+    };
+    const merged = mergeCandidates(
+      page,
+      [],
+      [
+        span("PRESTATAIRE", "PER"),
+        span("cabinet", "ORG"),
+        span("31/03/2026", "DOB"),
+        span("Établissement secondaire", "ORG"),
+        span("gérant", "PER"),
+        span("Paul Renard", "PER"),
+        span("12/02/1988", "DOB"),
+      ],
+    );
+    expect(merged.entries.map((e) => e.kind + " " + e.value)).toEqual([
+      "PER Paul Renard",
+      "DOB 12/02/1988",
+    ]);
+    // A date without a birth context and a lowercase name stay visible.
+    expect(merged.hints).toEqual(["31/03/2026", "gérant"]);
+  });
+
+  it("keeps a name that only starts with a generic word", () => {
+    const page = "Signé : Cabinet Orme.";
+    const start = page.indexOf("Cabinet Orme");
+    const merged = mergeCandidates(
+      page,
+      [],
+      [{ start, end: start + 12, kind: "ORG", sources: ["gliner-multi-v21"] }],
+    );
+    expect(merged.entries.map((e) => e.value)).toEqual(["Cabinet Orme"]);
+  });
 });

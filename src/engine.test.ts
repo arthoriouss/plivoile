@@ -208,6 +208,20 @@ describe("Aide à la vérification", () => {
 describe("Règles sans valeur connue", () => {
   const found = (text: string) =>
     detect(text).map((e) => e.kind + " " + e.value);
+  it("lit les accents décomposés et garde la forme du document", () => {
+    const text =
+      "Élise est née le 04/05/1990, signé Élise Brumelune.".normalize("NFD");
+    const entries = detect(text);
+    expect(entries.map((e) => e.kind + " " + e.value)).toEqual(
+      expect.arrayContaining([
+        "DOB 04/05/1990",
+        "PER " + "Élise Brumelune".normalize("NFD"),
+      ]),
+    );
+    expect(entries.every((e) => text.includes(e.value))).toBe(true);
+    // Unrelated decomposed text gives nothing.
+    expect(detect("Le café du marché est fermé.".normalize("NFD"))).toEqual([]);
+  });
   it("lit les espaces insécables comme des espaces sans changer la valeur", () => {
     const value = "06\u202f12\u202f34\u202f56\u202f78";
     expect(found("Tél\u00a0: " + value)).toEqual(["TEL " + value]);
