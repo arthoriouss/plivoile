@@ -1250,6 +1250,16 @@ label.check input {
   }
 }
 
+/* Which copy of a PDF to export. */
+.format {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--sub);
+}
+
 /* What a restitution brought back, and what the reply left out. */
 .report {
   display: grid;
