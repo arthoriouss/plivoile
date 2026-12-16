@@ -45,6 +45,7 @@ Use `J` and `K` to navigate review values, `Space` to toggle protection, `P` to 
 
 - Open **Rechercher** with `Ctrl+K` to navigate or find projects and files by name. **Documents** lists copies and restorations across projects. Check the type before sharing a file. Restorations can contain the original values.
 - **Journal** shows local activity. Deleting a project removes its history-derived rows. The CSV includes project titles and must be treated as confidential. **Guides et aide** works offline.
+- **Réglages → Détection** applies to new analyses across projects. Disabled categories still require review. **Ne jamais masquer** can suppress suggestions, so review exceptions before switching cases. Existing vault mappings remain protected. If the Windows key is unavailable, an existing sealed dictionary blocks new analyses and settings changes until the key returns. Without a saved dictionary, new terms can be used in memory for the session.
 
 ## Development
 

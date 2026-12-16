@@ -199,10 +199,39 @@ describe("dictionnaire scellé", () => {
     // Another Windows session: the values cannot be read, so no analysis.
     await loadDetection(storage, newKey());
     expect(() => detectionPreferences()).toThrow(/illisible/);
+    await expect(updateDetection(prefs({}))).rejects.toThrow(/illisible/);
     expect(storage.getItem("detection-dictionary")).not.toBeNull();
     forgetDictionary();
     expect(detectionPreferences()).toEqual(prefs({ off: ["TEL"] }));
     expect(storage.getItem("detection-dictionary")).toBeNull();
+  });
+
+  it("conserve le dictionnaire et bloque toute modification sans clé Windows", async () => {
+    const storage = memoryStorage();
+    const key = await newKey();
+    const saved = prefs({ off: ["TEL"], ...dictionary });
+    await loadDetection(storage, Promise.resolve(key));
+    await updateDetection(saved);
+    const sealed = storage.getItem("detection-dictionary");
+
+    await loadDetection(storage, Promise.resolve(null));
+    expect(detectionPreferences).toThrow(/Clé Windows indisponible/);
+    await expect(updateDetection(prefs({}))).rejects.toThrow(
+      /Clé Windows indisponible/,
+    );
+    forgetDictionary();
+    expect(storage.getItem("detection-dictionary")).toBe(sealed);
+    expect(detectionPreferences).toThrow(/Clé Windows indisponible/);
+
+    await loadDetection(storage, Promise.resolve(key));
+    expect(detectionPreferences()).toEqual(saved);
+  });
+
+  it("refuse un dictionnaire enregistré mais vide", async () => {
+    const storage = memoryStorage();
+    storage.setItem("detection-dictionary", "");
+    await loadDetection(storage, newKey());
+    expect(detectionPreferences).toThrow(/illisible/);
   });
 
   it("sans clé de l’ordinateur, rien n’est écrit en clair", async () => {

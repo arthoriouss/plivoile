@@ -6,7 +6,7 @@ import { deviceKey } from "./vault";
 // clear. The personal dictionary holds confidential values: it is sealed
 // with this computer's key (the vault and project key, protected by the
 // Windows session) before it reaches local storage, never written in clear
-// and never logged. Without that key it lasts for this session only.
+// and never logged. Without a key, only a new dictionary may be session-only.
 // PLIVDICT1: header, then IV, then AES-GCM of the JSON, header as AAD.
 const header = new TextEncoder().encode("PLIVDICT1");
 const OFF = "detection-off";
@@ -97,7 +97,10 @@ function readOff(storage: Storage) {
 
 // loading: not read yet; kept: sealed on this computer; session: no key,
 // kept in memory; unreadable: a sealed dictionary that does not open.
-export type Status = "loading" | "kept" | "session" | "unreadable";
+export const keyUnavailable =
+  "Clé Windows indisponible. Le dictionnaire est conservé. Relancez Plivoile dans la session Windows d’origine pour reprendre l’analyse.";
+export type Status =
+  "unavailable" | "loading" | "kept" | "session" | "unreadable";
 type State = { prefs: Preferences; status: Status };
 let state: State = { prefs: noPreferences, status: "loading" };
 let key: CryptoKey | null = null;
@@ -117,8 +120,13 @@ export async function loadDetection(
   key = await device;
   const off = readOff(storage);
   const sealed = storage.getItem(DICTIONARY);
-  if (!key) return set({ prefs: { ...noPreferences, off }, status: "session" });
-  if (!sealed) return set({ prefs: { ...noPreferences, off }, status: "kept" });
+  if (sealed === null)
+    return set({
+      prefs: { ...noPreferences, off },
+      status: key ? "kept" : "session",
+    });
+  if (!key)
+    return set({ prefs: { ...noPreferences, off }, status: "unavailable" });
   try {
     const d = await openDictionary(sealed, key);
     set({ prefs: { off, ...d }, status: "kept" });
@@ -132,6 +140,7 @@ export async function loadDetection(
 export async function updateDetection(prefs: Preferences) {
   if (!store || state.status === "loading")
     throw Error("Réglages de détection en cours de lecture.");
+  detectionPreferences();
   const off = detectedKinds.filter((k) => prefs.off.includes(k));
   const dictionary = checkedDictionary(prefs);
   store.setItem(OFF, JSON.stringify(off));
@@ -144,6 +153,7 @@ export async function updateDetection(prefs: Preferences) {
 
 /** Empties a dictionary that no longer opens. */
 export function forgetDictionary() {
+  if (state.status !== "unreadable") return;
   store?.removeItem(DICTIONARY);
   set({
     prefs: { ...state.prefs, always: [], never: [] },
@@ -158,6 +168,7 @@ export function forgetDictionary() {
 export function detectionPreferences(): Preferences {
   if (state.status === "loading")
     throw Error("Réglages de détection en cours de lecture. Réessayez.");
+  if (state.status === "unavailable") throw Error(keyUnavailable);
   if (state.status === "unreadable")
     throw Error(
       "Dictionnaire personnel illisible : videz-le dans Réglages › Détection avant d’analyser.",

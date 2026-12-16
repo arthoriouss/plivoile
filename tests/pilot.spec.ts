@@ -1730,3 +1730,24 @@ test("réglages de détection au clavier : catégories et dictionnaire", async (
   await expect(page.locator(".suggestion")).toHaveCount(0);
   await expect(button(page, "Exporter la copie")).toBeEnabled();
 });
+
+test("sans clé Windows, un dictionnaire existant bloque l’analyse sans être effacé", async ({
+  page,
+}) => {
+  await page.evaluate(() =>
+    localStorage.setItem("detection-dictionary", "sealed"),
+  );
+  await page.reload();
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await expect(page.getByText(/Clé Windows indisponible/)).toBeVisible();
+  await expect(button(page, "Exporter la copie")).toHaveCount(0);
+  await button(page, "Réglages").click();
+  await button(page, "Détection").click();
+  await expect(page.getByRole("checkbox", { name: /^E-mails/ })).toBeDisabled();
+  await expect(page.getByLabel("Valeur à toujours masquer")).toBeDisabled();
+  await expect(button(page, "Vider le dictionnaire")).toHaveCount(0);
+  expect(
+    await page.evaluate(() => localStorage.getItem("detection-dictionary")),
+  ).toBe("sealed");
+});

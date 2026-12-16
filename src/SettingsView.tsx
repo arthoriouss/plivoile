@@ -7,6 +7,7 @@ import { detectedKinds, kindName, type Preferences } from "./engine";
 import {
   MAX_TERMS,
   forgetDictionary,
+  keyUnavailable,
   termKinds,
   termProblem,
   updateDetection,
@@ -145,7 +146,7 @@ function DetectionSettings() {
   const [never, setNever] = useState("");
   const [problem, setProblem] = useState<{ at: string; text: string }>();
   const [saved, setSaved] = useState("");
-  const loading = status === "loading";
+  const locked = status !== "kept" && status !== "session";
   const on = detectedKinds.filter((k) => !prefs.off.includes(k)).length;
 
   async function change(next: Preferences, done: string) {
@@ -224,7 +225,7 @@ function DetectionSettings() {
             ne les avez pas protégées ou laissées visibles. Les valeurs déjà
             protégées dans un projet le restent.
           </p>
-          <fieldset className="kinds" disabled={loading}>
+          <fieldset className="kinds" disabled={locked}>
             <legend className="sr-only">Catégories pseudonymisées</legend>
             {detectedKinds.map((k) => (
               <label key={k} className="kind">
@@ -250,7 +251,7 @@ function DetectionSettings() {
               </p>
               <button
                 className="secondary"
-                disabled={loading}
+                disabled={locked}
                 onClick={() =>
                   void change(
                     { ...prefs, off: [] },
@@ -273,6 +274,11 @@ function DetectionSettings() {
               : "Chiffré pour votre session Windows, sur cet ordinateur. Il ne quitte jamais Plivoile."}{" "}
             La casse n’est pas prise en compte, seuls les mots entiers comptent.
           </p>
+          {status === "unavailable" && (
+            <p className="setting unreadable" role="alert">
+              {keyUnavailable}
+            </p>
+          )}
           {status === "unreadable" && (
             <div className="setting unreadable" role="alert">
               <p>
@@ -298,13 +304,13 @@ function DetectionSettings() {
                 aria-label="Valeur à toujours masquer"
                 placeholder="Projet Horizon"
                 value={always}
-                disabled={loading || status === "unreadable"}
+                disabled={locked}
                 onChange={(e) => setAlways(e.target.value)}
               />
               <select
                 aria-label="Catégorie de la valeur"
                 value={kind}
-                disabled={loading || status === "unreadable"}
+                disabled={locked}
                 onChange={(e) => setKind(e.target.value)}
               >
                 {termKinds.map((k) => (
@@ -313,11 +319,7 @@ function DetectionSettings() {
                   </option>
                 ))}
               </select>
-              <button
-                type="submit"
-                className="secondary"
-                disabled={loading || status === "unreadable"}
-              >
+              <button type="submit" className="secondary" disabled={locked}>
                 Ajouter
               </button>
             </form>
@@ -346,14 +348,10 @@ function DetectionSettings() {
                 aria-label="Valeur à laisser visible"
                 placeholder="Cabinet Orme Conseil"
                 value={never}
-                disabled={loading || status === "unreadable"}
+                disabled={locked}
                 onChange={(e) => setNever(e.target.value)}
               />
-              <button
-                type="submit"
-                className="secondary"
-                disabled={loading || status === "unreadable"}
-              >
+              <button type="submit" className="secondary" disabled={locked}>
                 Ajouter
               </button>
             </form>
