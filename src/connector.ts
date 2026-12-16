@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import type { Entry } from "./engine";
+import { residuals } from "./residuals";
 import type { History, Mission } from "./history";
 import { readSource } from "./documents";
 
@@ -13,18 +13,6 @@ export type ConnectorBackend = {
   projects(): Promise<string[]>;
   replies(id: string): Promise<Reply[]>;
 };
-
-const fold = (s: string) =>
-  s.normalize("NFC").toLocaleLowerCase("fr").replace(/\s+/gu, " ");
-
-/** Vault values still present in a text, ignoring case and spacing. */
-export function residuals(text: string, entries: Entry[]) {
-  const folded = fold(text);
-  return entries.filter((e) => {
-    const value = fold(e.value).trim();
-    return value && folded.includes(value);
-  });
-}
 
 /**
  * The text of every copy kept with the project, in order. Only copies:

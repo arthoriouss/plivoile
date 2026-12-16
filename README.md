@@ -43,6 +43,7 @@ Use `J` and `K` to navigate review values, `Space` to toggle protection, `P` to 
 
 ## On main since 0.3.0
 
+- Before saving a working copy, Plivoile checks the preview and reopens the generated TXT, DOCX, XLSX or PDF. The check looks for selected values, including changes in case, accents, spacing and some regrouped numbers. If blocked, locate the indicated label, protect the other spelling in the original and retry. Office XML checks also cover attributes. PDF readback checks the text layer only. Inspect images and contextual clues manually. This check cannot find every unknown identity and never changes how codes are restored.
 - Open **Rechercher** with `Ctrl+K` to navigate or find projects and files by name. **Documents** lists copies and restorations across projects. Check the type before sharing a file. Restorations can contain the original values.
 - **Journal** shows local activity. Deleting a project removes its history-derived rows. The CSV includes project titles and must be treated as confidential. **Guides et aide** works offline.
 - **Réglages → Détection** applies to new analyses across projects. Disabled categories still require review. **Ne jamais masquer** can suppress suggestions, so review exceptions before switching cases. Existing vault mappings remain protected. If the Windows key is unavailable, an existing sealed dictionary blocks new analyses and settings changes until the key returns. Without a saved dictionary, new terms can be used in memory for the session.

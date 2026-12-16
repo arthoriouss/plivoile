@@ -33,7 +33,8 @@ import {
   type Span,
   type Term,
 } from "./engine";
-import { textCopy, type Source } from "./documents";
+import { textCopy, verifyCopy, type Source } from "./documents";
+import { residuals } from "./residuals";
 import { save } from "./storage";
 
 // To paste before the documents in the AI tool, so that the codes come back
@@ -423,6 +424,15 @@ export function Review({
     setBusy(true);
     try {
       const text = transform(source.text, spans);
+      if (!back) {
+        const [left] = residuals(text, active);
+        if (left)
+          return onMessage(
+            "Une variante d’une valeur protégée subsiste dans la copie (" +
+              label(left) +
+              "). Vérifiez la casse, les accents et les espaces dans l’original, puis ajoutez la variante à protéger. Export bloqué.",
+          );
+      }
       const stem = back ? "restitution" : "copie";
       const office = source.office;
       const written = textOut
@@ -440,10 +450,11 @@ export function Review({
         throw Error("Écart entre le texte et le document. Export bloqué.");
       const blob =
         written?.blob ?? new Blob([text], { type: "text/plain;charset=utf-8" });
+      const format = textOut ? "docx" : (office?.format ?? "txt");
+      if (!back) await verifyCopy(blob, format, text, active);
       // The mappings are kept before the copy leaves: never a copy whose
       // codes cannot be restored.
       await record();
-      const format = textOut ? "docx" : (office?.format ?? "txt");
       if (!(await save(blob, stem + "." + format))) return;
       const action = back ? "restitution" : "copie";
       let noted = true;

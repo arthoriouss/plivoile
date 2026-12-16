@@ -3,6 +3,7 @@
 // metadata that names people, and the parts that cannot be checked.
 import { strToU8, unzipSync, zipSync, type Zippable } from "fflate";
 import { transform, type Span } from "./engine";
+import { residualCheck } from "./residuals";
 import type { Crop } from "./pdfPixels";
 
 export const maxOfficeFile = 20_000_000;
@@ -509,14 +510,22 @@ export function writePackage(
     if (rels || name === "[Content_Types].xml")
       list.push(...unlink(name, xml, dropped));
     const next = apply(xml, list);
-    const left = protect.length ? values(next) : "";
-    for (const value of protect)
-      if (value && left.includes(value))
+    if (protect.length) {
+      const left = values(next);
+      // Preserve exact checks even inside attributes. Exclude marker syntax
+      // from the additional folded scan (e.g. the category LIBRE).
+      const variant = residualCheck(
+        left.replace(/\[\[[A-Z]+_[0-9A-F]{12}\]\]/g, "\0"),
+      );
+      if (
+        protect.some(
+          (value) => value && (left.includes(value) || variant(value)),
+        )
+      )
         fail(
-          "Une valeur protégée subsiste dans une partie du document (" +
-            name +
-            ") : export bloqué. Signalez ce cas.",
+          "Une valeur protégée ou une variante subsiste dans le document Office. Vérifiez aussi les propriétés et les contenus masqués. Export bloqué.",
         );
+    }
     out[name] = strToU8(next);
   }
   return new Blob([new Uint8Array(zipSync(out))], { type: options.mime });

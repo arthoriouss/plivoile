@@ -1,4 +1,6 @@
 import { strToU8, zipSync } from "fflate";
+import type { Entry } from "./engine";
+import { residuals } from "./residuals";
 import { readDocx } from "./docx";
 import { readXlsx } from "./xlsx";
 import { fail, maxOfficeFile, type Office, type Written } from "./ooxml";
@@ -125,4 +127,37 @@ export function textCopy(text: string, protect: string[]): Written {
     text,
     note: "Copie texte : le texte lu dans le PDF, sans les images des pages.",
   };
+}
+
+// Inspect the serialized copy before recording the project or opening a save dialog.
+export async function verifyCopy(
+  blob: Blob,
+  format: "txt" | Office["format"],
+  expected: string,
+  active: Entry[],
+) {
+  let actual: string;
+  try {
+    if (format === "txt")
+      actual = new TextDecoder("utf-8", {
+        fatal: true,
+        ignoreBOM: true,
+      }).decode(await blob.arrayBuffer());
+    else {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (format === "pdf") {
+        const { copyPageTexts } = await import("./pdfRead");
+        actual = (await copyPageTexts(bytes)).join("\n\n");
+      } else
+        actual = (format === "docx" ? readDocx(bytes) : readXlsx(bytes)).text;
+    }
+  } catch {
+    return fail("Impossible de relire la copie générée. Export bloqué.");
+  }
+  if (!actual.trim() || (format !== "pdf" && actual !== expected))
+    fail("Le texte relu diffère de la copie prévue. Export bloqué.");
+  if (residuals(actual, active).length)
+    fail(
+      "Une variante d’une valeur protégée subsiste dans la copie. Vérifiez la casse, les accents et les espaces dans l’original, puis ajoutez la variante à protéger. Export bloqué.",
+    );
 }

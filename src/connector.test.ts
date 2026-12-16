@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { detect, locate, makeEntry, transform } from "./engine";
 import { word } from "./documents";
-import { checkedCopies, connect, residuals, type Reply } from "./connector";
+import { residuals } from "./residuals";
+import { checkedCopies, connect, type Reply } from "./connector";
 import {
   createHistory,
   memoryBackend,

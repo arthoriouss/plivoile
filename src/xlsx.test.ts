@@ -219,18 +219,21 @@ describe("Excel modifié en place", () => {
     expect(() => protect(data)).toThrow(/nom/);
   });
 
-  it("bloque l’export quand une valeur subsiste hors du texte lu", () => {
-    const data = pack({
-      "xl/sharedStrings.xml": strings(t("Camille Bérard")),
-      "xl/worksheets/sheet1.xml": sheet(
-        '<row r="1"><c r="A1" t="s"><v>0</v></c></row>',
-      ),
-      "xl/styles.xml":
-        head +
-        `<styleSheet ${S}><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;Camille Bérard&quot;"/></numFmts></styleSheet>`,
-    });
-    expect(() => protect(data)).toThrow(/subsiste/);
-  });
+  it.each(["Camille Bérard", "CAMILLE BERARD"])(
+    "bloque un résidu hors du texte Excel %#",
+    (variant) => {
+      const data = pack({
+        "xl/sharedStrings.xml": strings(t("Camille Bérard")),
+        "xl/worksheets/sheet1.xml": sheet(
+          '<row r="1"><c r="A1" t="s"><v>0</v></c></row>',
+        ),
+        "xl/styles.xml":
+          head +
+          `<styleSheet ${S}><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;${variant}&quot;"/></numFmts></styleSheet>`,
+      });
+      expect(() => protect(data)).toThrow(/subsiste/);
+    },
+  );
 
   it("inclut les feuilles masquées et le signale", () => {
     const data = pack({

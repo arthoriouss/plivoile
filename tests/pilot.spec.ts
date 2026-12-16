@@ -1751,3 +1751,28 @@ test("sans clé Windows, un dictionnaire existant bloque l’analyse sans être 
     await page.evaluate(() => localStorage.getItem("detection-dictionary")),
   ).toBe("sealed");
 });
+
+test("une variante résiduelle bloque le téléchargement jusqu’à sa protection", async ({
+  page,
+}) => {
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await page
+    .getByLabel("Texte", { exact: true })
+    .fill("référence boréaliste puis borealiste");
+  await button(page, "Analyser").click();
+  const add = async (value: string) => {
+    await page.getByLabel("Valeur à protéger").fill(value);
+    await button(page, "Ajouter").click();
+  };
+  await add("boréaliste");
+  await button(page, "Exporter la copie").click();
+  await expect(
+    page.getByText(/variante d’une valeur protégée subsiste/),
+  ).toBeVisible();
+  expect(downloads).toBe(0);
+  await add("borealiste");
+  const [copy] = await download(page, "Exporter la copie");
+  expect(copy.toString()).not.toMatch(/bor[ée]aliste/);
+  expect(downloads).toBe(1);
+});
