@@ -4,8 +4,10 @@ import {
   ArrowRight,
   Check,
   ChevronRight,
+  FileDown,
   FileText,
   FileUp,
+  Files,
   FolderLock,
   FolderOpen,
   Briefcase as HistoryIcon,
@@ -14,7 +16,9 @@ import {
   LockKeyhole,
   Moon,
   MoreHorizontal,
+  Plus,
   ScanSearch,
+  Search,
   Settings,
   Shield,
   Sun,
@@ -51,8 +55,10 @@ import { useMissions } from "./useMissions";
 import { WorkspaceVaultDialog } from "./WorkspaceVaultDialog";
 import { NlpReviewPilot } from "./NlpReviewPilot";
 import { PdfReviewPilot } from "./PdfReviewPilot";
+import { CommandPalette, type Command } from "./CommandPalette";
+import { DocumentsView, documentRows, downloadKept } from "./DocumentsView";
 import "./app.css";
-type Page = "home" | "decode" | "history" | "settings";
+type Page = "home" | "decode" | "history" | "documents" | "settings";
 const updated = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" });
 const sample =
   "Note de synthèse — Exercice 2026\n\nLa société Orme SAS est représentée par M. Jean Martin. Le contrat Horizon a été renouvelé le 6 mai.\n\nLe chiffre d’affaires atteint 2\u00a0500\u00a0000\u00a0€.\n\nContact : jean.martin@example.org";
@@ -120,12 +126,21 @@ function App() {
         "Quitter la révision en cours ? Les correspondances restent en mémoire.",
       )
     )
-      return;
+      return false;
     setJob(null);
     setPage(next);
     setNotice("");
     setDraft("");
+    return true;
   }
+  // Something to do once the page a command opened has rendered.
+  const [after, setAfter] = useState<{ run: () => void } | null>(null);
+  useEffect(() => {
+    if (!after) return;
+    setAfter(null);
+    after.run();
+  }, [after]);
+  const [palette, setPalette] = useState(false);
   const missions = useMissions(store, saves);
   // Mappings not yet in the history: lost if the mission is closed.
   const unsaved = known.length !== (mission.current?.entries.length ?? 0);
@@ -561,7 +576,12 @@ function App() {
     workspace ||
     nlpPilot ||
     pending;
-  const link = (target: Page, label: string, icon: ReactNode) => (
+  const link = (
+    target: Page,
+    label: string,
+    icon: ReactNode,
+    count?: number,
+  ) => (
     <li>
       <button
         aria-current={page === target ? "page" : undefined}
@@ -570,9 +590,112 @@ function App() {
       >
         {icon}
         <span className="label">{label}</span>
+        {count !== undefined && <span className="badge">{count}</span>}
       </button>
     </li>
   );
+  const documents = documentRows(missions);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  // Ctrl+K opens the search, except over another dialog.
+  const modal = vault || workspace || nlpPilot || pdfPilot;
+  useEffect(() => {
+    const open = (e: KeyboardEvent) => {
+      if (
+        !(e.ctrlKey || e.metaKey) ||
+        e.altKey ||
+        e.shiftKey ||
+        e.key.toLowerCase() !== "k"
+      )
+        return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!modal) setPalette(true);
+    };
+    window.addEventListener("keydown", open, true);
+    return () => window.removeEventListener("keydown", open, true);
+  }, [modal]);
+  // Titles and file names only, in memory: no content, no vault value.
+  const commands: Command[] = [
+    ...(
+      [
+        ["home", "Accueil", <House />],
+        ["decode", "Décoder une réponse d’IA", <KeyRound />],
+        ["history", "Projets", <HistoryIcon />],
+        ["documents", "Documents", <Files />],
+        ["settings", "Réglages", <Settings />],
+      ] as [Page, string, ReactNode][]
+    ).map(([target, label, icon]): Command => ({
+      id: "page-" + target,
+      group: "Navigation",
+      label,
+      icon,
+      run: () => void go(target),
+    })),
+    {
+      id: "new-project",
+      group: "Actions",
+      label: "Nouveau projet",
+      icon: <Plus />,
+      run: () => {
+        if (go("history"))
+          setAfter({
+            run: () =>
+              document
+                .querySelector<HTMLInputElement>(
+                  'input[aria-label="Nom du nouveau projet"]',
+                )
+                ?.focus(),
+          });
+      },
+    },
+    {
+      id: "open-file",
+      group: "Actions",
+      label: "Ouvrir un fichier",
+      detail: "PDF, Word, Excel ou texte",
+      icon: <FileUp />,
+      run: () => {
+        if (go("home")) setAfter({ run: () => picker.current?.click() });
+      },
+    },
+    {
+      id: "theme",
+      group: "Actions",
+      label: dark ? "Passer au thème clair" : "Passer au thème sombre",
+      icon: dark ? <Sun /> : <Moon />,
+      run: () => toggleTheme(!dark),
+    },
+    ...(missions ?? []).map((m): Command => ({
+      id: "project-" + m.id,
+      group: "Projets",
+      label: projectTitle(m),
+      detail:
+        (m.done ? "Terminé" : "En cours") +
+        " · " +
+        m.events.length +
+        " document" +
+        (m.events.length > 1 ? "s" : ""),
+      icon: <HistoryIcon />,
+      run: () => void openMission(m, false),
+    })),
+    ...documents.map(({ mission: m, event: e, key }): Command => ({
+      id: "doc-" + key,
+      group: "Documents",
+      label: e.name,
+      detail:
+        (e.action === "copie" ? "Copie IA" : "Restitution") +
+        " · " +
+        e.format.toUpperCase() +
+        " · " +
+        projectTitle(m) +
+        (e.file ? " · télécharger" : ""),
+      icon: e.action === "copie" ? <FileUp /> : <FileDown />,
+      run: () => {
+        if (!e.file || !store) return void go("documents");
+        void attempt(() => downloadKept(store, m, e));
+      },
+    })),
+  ];
   const recent = (missions ?? []).slice(0, 4);
   return (
     <div className={dark ? "app dark" : "app"}>
@@ -581,9 +704,29 @@ function App() {
           <img src="/plivoile.svg" alt="" />
           <span className="label">Plivoile</span>
         </div>
+        <button
+          ref={searchButton}
+          className="search"
+          aria-keyshortcuts="Control+K"
+          title="Rechercher (Ctrl+K)"
+          onClick={() => setPalette(true)}
+        >
+          <Search />
+          <span className="label">Rechercher</span>
+          <span className="label keys" aria-hidden="true">
+            <kbd>Ctrl</kbd>
+            <kbd>K</kbd>
+          </span>
+        </button>
         <h2 id="nav-space">Espace</h2>
         <ul aria-labelledby="nav-space">
           {link("home", "Accueil", <House />)}
+          {link(
+            "documents",
+            "Documents",
+            <Files />,
+            documents.length || undefined,
+          )}
           {link("history", "Projets", <HistoryIcon />)}
         </ul>
         <h2 id="nav-tools">Outils</h2>
@@ -600,7 +743,9 @@ function App() {
         <ol
           className="steps"
           aria-label="Étapes"
-          hidden={page === "history" || page === "settings"}
+          hidden={
+            page === "history" || page === "documents" || page === "settings"
+          }
         >
           {steps.map((step, i) => (
             <li
@@ -730,6 +875,8 @@ function App() {
               setMissionId(null);
             }}
           />
+        ) : page === "documents" ? (
+          <DocumentsView store={store} missions={missions} />
         ) : page === "settings" ? (
           <SettingsView
             dark={dark}
@@ -949,6 +1096,9 @@ function App() {
           </div>
         )}
       </main>
+      {palette && (
+        <CommandPalette commands={commands} onClose={() => setPalette(false)} />
+      )}
       {nlpPilot && <NlpReviewPilot onClose={() => setNlpPilot(false)} />}
       {pdfPilot && <PdfReviewPilot onClose={() => setPdfPilot(false)} />}
       {workspace && (
