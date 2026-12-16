@@ -1249,3 +1249,38 @@ label.check input {
     justify-self: start;
   }
 }
+
+/* What a restitution brought back, and what the reply left out. */
+.report {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+  line-height: 1.45;
+}
+.report summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.report details p {
+  margin: 6px 0;
+  color: var(--sub);
+}
+.report ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 220px;
+  overflow: auto;
+}
+.report li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}

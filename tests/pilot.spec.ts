@@ -606,6 +606,48 @@ test("un marqueur inconnu bloque la restitution", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("inconnu");
   await expect(button(page, "Enregistrer la restitution")).toBeDisabled();
 });
+test("une réponse d’IA aux codes reformulés est restituée avec un rapport", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await button(page, "Laisser visible").click();
+  await button(page, "Copier la consigne pour l’IA").click();
+  await expect(page.getByRole("status")).toContainText("Consigne copiée");
+  const brief = await page.evaluate(() => navigator.clipboard.readText());
+  expect(brief).toContain("à l’identique");
+  expect(brief).not.toMatch(/\[\[[A-Z]+_[0-9A-F]{12}\]\]/);
+  const [copyFile] = await download(page, "Exporter la copie");
+  const codes = copyFile.toString().match(/\[\[[A-Z]+_[0-9A-F]{12}\]\]/g)!;
+  const person = codes.find((c) => c.startsWith("[[PER_"))!;
+  // The AI writes a new document: one code in bold without its brackets.
+  const reply =
+    "Synthèse pour **" + person.slice(2, -2) + "** : rendez-vous confirmé.";
+  await button(page, "Retour").click();
+  await button(page, "Restituer").click();
+  await page.getByLabel("Texte", { exact: true }).fill(reply);
+  await button(page, "Vérifier").click();
+  await expect(page.locator(".report")).toContainText(
+    "1 code replacé par sa valeur d’origine, dont 1 que l’IA avait reformulé",
+  );
+  await expect(page.locator(".report summary")).toContainText(
+    "n’apparaissent pas dans cette réponse",
+  );
+  const [restored] = await download(page, "Enregistrer la restitution");
+  expect(restored.toString()).toBe(
+    "Synthèse pour **Jean Martin** : rendez-vous confirmé.",
+  );
+  // One digit changed: blocked, with the line to correct.
+  await button(page, "Retour").click();
+  await button(page, "Restituer").click();
+  const near = person.slice(0, -3) + (person.at(-3) === "A" ? "B" : "A") + "]]";
+  await page.getByLabel("Texte", { exact: true }).fill("Bonjour\n" + near);
+  await button(page, "Vérifier").click();
+  await expect(page.getByRole("alert")).toContainText("Ligne 2");
+  await expect(button(page, "Enregistrer la restitution")).toBeDisabled();
+});
 // Stand-in for the local hybrid worker: no Python, no model, no network.
 // slow: never answers until cancelled.
 type Engine = "ok" | "fails" | "absent" | "slow";
