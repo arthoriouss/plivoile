@@ -10,12 +10,30 @@ $keys = Join-Path $HOME '.tauri\plivoile'
 $private = Join-Path $keys 'update.key'
 $conf = Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json
 if ((Get-Content -Raw "$private.pub").Trim() -cne $conf.plugins.updater.pubkey) { throw 'Wrong key' }
-& npm.cmd run check
-if ($LASTEXITCODE) { throw 'Tests failed' }
-& cargo test --release --locked --manifest-path src-tauri/Cargo.toml
-if ($LASTEXITCODE) { throw 'Rust tests failed' }
-& npm.cmd run bundle
-if ($LASTEXITCODE -or !(Test-Path -LiteralPath $file)) { throw 'Build failed' }
+# The release ships the local engine staged by
+# scripts/build-engine-installer.ps1 -StageOnly. The binary only starts an
+# engine folder whose manifest has the digest compiled into it.
+$stage = Join-Path $PWD 'engine-stage'
+$manifestFile = Join-Path $stage 'engine-manifest.json'
+if (!(Test-Path -LiteralPath $manifestFile)) { throw 'Stage the engine first: scripts/build-engine-installer.ps1 -StageOnly' }
+$anchor = (Get-FileHash -LiteralPath $manifestFile -Algorithm SHA256).Hash.ToLowerInvariant()
+$names = 'PLIVOILE_ENGINE_MANIFEST_SHA256', 'PLIVOILE_TEST_STAGED_ENGINE', 'PLIVOILE_TEST_STAGED_ANCHOR'
+try {
+    $env:PLIVOILE_ENGINE_MANIFEST_SHA256 = $anchor
+    $env:PLIVOILE_TEST_STAGED_ENGINE = $stage
+    $env:PLIVOILE_TEST_STAGED_ANCHOR = $anchor
+    & npm.cmd run check
+    if ($LASTEXITCODE) { throw 'Tests failed' }
+    & cargo test --release --locked --manifest-path src-tauri/Cargo.toml
+    if ($LASTEXITCODE) { throw 'Rust tests failed' }
+    & cargo test --release --locked --manifest-path src-tauri/Cargo.toml staged_release_engine -- --nocapture --test-threads 1
+    if ($LASTEXITCODE) { throw 'Staged engine rejected' }
+    if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file, "$file.sig" -ErrorAction SilentlyContinue }
+    & .\node_modules\.bin\tauri.cmd build --bundles nsis --config src-tauri/tauri.engine.json
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath $file)) { throw 'Build failed' }
+} finally {
+    foreach ($name in $names) { Remove-Item "Env:\$name" -ErrorAction SilentlyContinue }
+}
 $secure = Get-Content -Raw (Join-Path $keys 'password.dpapi')
 $secret = ConvertTo-SecureString -String $secure.Trim()
 try {
@@ -40,4 +58,5 @@ $manifest = @{
 } | ConvertTo-Json -Depth 6
 [IO.File]::WriteAllText((Join-Path $dir 'latest.json'), $manifest, [Text.UTF8Encoding]::new($false))
 Get-FileHash -LiteralPath $file -Algorithm SHA256
+Write-Output ('Installer with engine manifest {0}: {1:N0} MB' -f $anchor, ((Get-Item -LiteralPath $file).Length / 1MB))
 Write-Output "Ready for review in $dir. Nothing published."

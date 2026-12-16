@@ -11,7 +11,7 @@ This roadmap describes priorities, not a delivery schedule or a guarantee of res
 
 ## Starting point
 
-The distributed 0.1.0 pilot supports pasted text, TXT and simple DOCX files with rule-based detection, human review and an encrypted vault. The Windows test installer also ships a local hybrid engine (French rules, Presidio business recognizers and GLiNER ONNX FP16) that completes the rules during review, warms up at launch and stops on exit. A vault can now be sealed with a per-user Windows key (no passphrase on that computer) or with a passphrase to open it elsewhere.
+The distributed 0.1.0 pilot supports pasted text, TXT and simple DOCX files with rule-based detection, human review and an encrypted vault. From 0.2.1 the signed Windows release, like the test installer, ships a local hybrid engine (French rules, Presidio business recognizers and GLiNER ONNX FP16) that completes the rules during review, warms up at launch and stops on exit. Every update downloads the whole package; a separately signed engine download is the next step if updates become frequent. A vault can now be sealed with a per-user Windows key (no passphrase on that computer) or with a passphrase to open it elsewhere.
 
 The Python lab also includes CamemBERT and spaCy comparisons, PaddleOCR Small/Medium, and Excel and PDF pilots. Excel, PDF, OCR and complex Word structures are not features of the distributed binary.
 

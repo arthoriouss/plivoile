@@ -2,6 +2,8 @@
 
 ## Côté collaborateur
 
+Le paquet contient le moteur local (règles françaises, reconnaisseurs Presidio et GLiNER ONNX FP16). Il pèse donc quelques centaines de Mo, et chaque mise à jour retélécharge le paquet entier.
+
 Installer une première fois le paquet Windows x64 depuis [GitHub Releases](https://github.com/arthoriouss/plivoile/releases/latest). La recherche de mises à jour se fait sur demande, ou au démarrage après activation de la case correspondante. GitHub reçoit alors une requête réseau. Le traitement des documents fonctionne sans cette recherche.
 
 Enregistrer le coffre et les travaux en cours, puis fermer la mission. Choisir **Installer et relancer** et confirmer. Tauri télécharge et vérifie l’installateur. NSIS met à jour l’installation de l’utilisateur. Aucun téléchargement manuel d’un nouvel installeur n’est nécessaire après la première installation. Pas de redémarrage forcé pendant une mission. Un échec réseau doit laisser la version installée utilisable.
@@ -16,8 +18,13 @@ Enregistrer le coffre et les travaux en cours, puis fermer la mission. Choisir *
 ## Poste de publication
 
 1. Préparer une révision revue sur main. Mettre à jour la version x.y.z dans package.json et src-tauri/Cargo.toml puis synchroniser les deux fichiers de verrouillage. Utiliser un tag inédit. Conserver l’identifiant d’application.
-2. Exécuter npm ci puis installer le navigateur de test et lancer la procédure ci-dessous depuis le compte Windows de signature. Inspecter le script et les dépendances avant toute signature.
-3. Le script contrôle le projet, construit NSIS, signe localement la version, vérifie la signature avec la clé publique embarquée, rejette une altération de test et écrit latest.json. Rien n’est publié à ce stade.
+2. Exécuter npm ci puis installer le navigateur de test. Préparer le moteur dans engine-stage (dépendances épinglées et vérifiées par empreinte, poids GLiNER), sans rien construire d’autre. Le script refuse un dossier engine-stage existant : le supprimer d’abord pour repartir d’un moteur propre. Inspecter les scripts et les dépendances avant toute signature.
+
+```powershell
+.\scripts\build-engine-installer.ps1 -StageOnly
+```
+
+3. Lancer la procédure ci-dessous depuis le compte Windows de signature. Le script inscrit dans le binaire l’empreinte du manifeste du moteur, contrôle le projet, démarre le moteur préparé (un fichier en trop ou modifié le fait rejeter), construit NSIS avec src-tauri/tauri.engine.json, signe localement la version, vérifie la signature avec la clé publique embarquée, rejette une altération de test et écrit latest.json. Rien n’est publié à ce stade.
 
 ```powershell
 .\scripts\prepare-release.ps1
