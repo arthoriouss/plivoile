@@ -9,7 +9,7 @@ const either = (words: string) =>
     .map((w) => "[" + w[0].toUpperCase() + w[0] + "]" + w.slice(1))
     .join("|");
 const streets = either(
-  "rue|avenue|boulevard|bd|place|chemin|allée|impasse|quai|route|cours|square|passage|sentier|résidence|faubourg",
+  "rue|avenue|boulevard|bd|place|chemin|allée|impasse|quai|route|cours|square|passage|sentier|sente|venelle|ruelle|esplanade|promenade|parvis|hameau|lieu-dit|résidence|faubourg",
 );
 // A legal form or a collective name before the name itself.
 const forms =
@@ -70,6 +70,11 @@ const given = (
 const surname = "[A-ZÀ-ÖØ-Þ][\\p{L}'’]+(?:-[A-ZÀ-ÖØ-Þ][\\p{L}'’]+)?";
 const rules: [string, RegExp][] = [
   ["EMAIL", /[\w.%+-]+@[\w.-]+\.[a-z]{2,}/giu],
+  // OCR spreads an address out: "lea @ example . invalid".
+  [
+    "EMAIL",
+    /[\w%+-]+(?:\.[\w%+-]+)* ?@ ?[\w-]+(?: ?\. ?[\w-]+)*? ?\. ?[a-z]{2,}\b/giu,
+  ],
   ["IBAN", /\bFR\d{2}(?:[ \u00a0]?[A-Z0-9]){23}\b/gi],
   // Other European IBANs: country, check digits, then groups of four.
   [
@@ -92,7 +97,19 @@ const rules: [string, RegExp][] = [
   ["TVA", /\bFR[ \u00a0]?[0-9A-Z]{2}(?:[ \u00a0]?\d){9}\b/gi],
   ["SIRET", /\b\d{3} ?\d{3} ?\d{3} ?\d{5}\b/g],
   ["SIREN", /\b\d{3} ?\d{3} ?\d{3}\b/g],
-  ["TEL", /(?<!\d ?)(?:\+33[ .-]?|0)[1-9](?:[ .-]?\d{2}){4}(?!\d)/g],
+  [
+    "TEL",
+    /(?<!\d ?)(?:\+33[ .-]?(?:\(0\)[ .-]?)?|0)[1-9](?:[ .-]?\d{2}){4}(?!\d)/g,
+  ],
+  // After a label, OCR may read a digit as O, I or l: "06.00.00.00.0O".
+  [
+    "TEL",
+    /(?<=\b(?:T[ée]l|TÉL)[\w.]*\s*:?\s*)0[1-9](?:[ .-]?[\dOIl]{2}){4}(?![\dOIl])/gu,
+  ],
+  [
+    "SIREN",
+    /(?<=\bSI ?REN\s*:?\s*)(?=(?:[ ]?[\dOIl]){9}(?![\dOIl]))(?=(?:\D*\d){6})[\dOIl]{3} ?[\dOIl]{3} ?[\dOIl]{3}/gu,
+  ],
   // A name before its legal form, small words included: "Brasserie des
   // Tilleuls SAS". `detect` trims a leading common word.
   [

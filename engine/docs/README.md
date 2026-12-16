@@ -62,6 +62,7 @@ Scripts et dépendances dans [engine/experiments](../experiments/README.md).
 
 - [French business recognizer experiment](experiments/BUSINESS_RECOGNIZERS.md)
 - [French CamemBERT PII experiment](experiments/CAMEMBERT.md)
+- [Other models in the desktop pipeline](experiments/DESKTOP_MODEL_COMPARISON.md)
 - [NLP evaluation on PPB extension A](experiments/EXTENDED_NLP.md)
 - [Local GLiNER experiment](experiments/GLINER.md)
 - [Hybrid review policy v1](experiments/HYBRID_REVIEW.md)
