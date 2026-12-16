@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import {
@@ -29,6 +30,7 @@ import type { Source } from "./documents";
 import { save } from "./storage";
 import type { MissionEvent } from "./history";
 import type { Analysis } from "./hybrid";
+import { clearMirror, echoed, follow, mirror, offsetOf } from "./syncPanes";
 
 export type Job = {
   source: Source;
@@ -99,21 +101,28 @@ function Sheet({
   hits: Hit[];
   render: (hit: Hit, raw: string) => ReactNode;
 }) {
-  let pos = 0;
-  const parts = hits.map((h) => {
-    const before = text.slice(pos, h.start);
-    pos = h.end;
-    return (
-      <span key={h.start}>
-        {before}
-        {render(h, text.slice(h.start, h.end))}
+  // Each segment carries the source offsets it shows, to link both sheets.
+  const plain = (from: number, to: number) =>
+    to > from && (
+      <span key={"t" + from} data-at={from} data-end={to} data-plain="">
+        {text.slice(from, to)}
       </span>
     );
+  let pos = 0;
+  const parts = hits.flatMap((h) => {
+    const before = plain(pos, h.start);
+    pos = h.end;
+    return [
+      before,
+      <span key={h.start} data-at={h.start} data-end={h.end}>
+        {render(h, text.slice(h.start, h.end))}
+      </span>,
+    ];
   });
   return (
     <div>
       {parts}
-      {text.slice(pos)}
+      {plain(pos, text.length)}
     </div>
   );
 }
@@ -144,6 +153,48 @@ export function Review({
   const list = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => root.current?.focus(), []);
+  // Side by side, both sheets show the same passage and a selection in one
+  // is highlighted in the other.
+  const sheetLeft = useRef<HTMLDivElement>(null);
+  const sheetRight = useRef<HTMLDivElement>(null);
+  const linked = view === "split";
+  const frame = useRef(0);
+  function scrolled(from: HTMLDivElement | null, to: HTMLDivElement | null) {
+    if (!linked || !from || !to || echoed(from)) return;
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => follow(from, to));
+  }
+  useEffect(() => {
+    if (!linked) return clearMirror();
+    function selected() {
+      const selection = document.getSelection();
+      const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+      const [left, right] = [sheetLeft.current, sheetRight.current];
+      const from = [left, right].find(
+        (s) => s && range && s.contains(range.commonAncestorContainer),
+      );
+      // A click inside a sheet decides for itself; elsewhere it clears.
+      if (!range || !from) return range && clearMirror();
+      if (range.collapsed) return;
+      const start = offsetOf(range.startContainer, range.startOffset, "start");
+      const end = offsetOf(range.endContainer, range.endOffset, "end");
+      if (start === undefined || end === undefined) return;
+      mirror(from === left ? right! : left!, start, end);
+    }
+    document.addEventListener("selectionchange", selected);
+    return () => {
+      document.removeEventListener("selectionchange", selected);
+      cancelAnimationFrame(frame.current);
+      clearMirror();
+    };
+  }, [linked]);
+  // A click on a value shows the same value in the other sheet.
+  function clicked(e: MouseEvent, other: HTMLDivElement | null) {
+    if (!linked || !other || !document.getSelection()?.isCollapsed) return;
+    const segment = (e.target as Element).closest<HTMLElement>("[data-at]");
+    if (!segment || segment.dataset.plain !== undefined) return clearMirror();
+    mirror(other, Number(segment.dataset.at), Number(segment.dataset.end));
+  }
   const names = useMemo(() => labels(mission), [mission]);
   // Recompute the document only when what is protected changes, never on
   // each keystroke in the passphrase or manual field (100k-char documents).
@@ -325,7 +376,13 @@ export function Review({
             : "Lecture seule · sélectionnez pour protéger"}
         </span>
       </header>
-      <div className="sheet" onMouseUp={back ? undefined : pick}>
+      <div
+        className="sheet"
+        ref={sheetLeft}
+        onMouseUp={back ? undefined : pick}
+        onScroll={() => scrolled(sheetLeft.current, sheetRight.current)}
+        onClick={(e) => clicked(e, sheetRight.current)}
+      >
         <Sheet
           text={source.text}
           hits={hits}
@@ -350,7 +407,12 @@ export function Review({
           {back ? "Valeurs d’origine replacées" : "Ce que l’IA recevra"}
         </span>
       </header>
-      <div className="sheet">
+      <div
+        className="sheet"
+        ref={sheetRight}
+        onScroll={() => scrolled(sheetRight.current, sheetLeft.current)}
+        onClick={(e) => clicked(e, sheetLeft.current)}
+      >
         {problem && !back ? (
           <p className="sub">{problem}</p>
         ) : (

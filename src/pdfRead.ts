@@ -22,6 +22,8 @@ const maxCopy = 24_000_000;
 const maxPixels = 16_000_000;
 // 216 dpi keeps small figures sharp; long documents stay at 144 dpi so that
 // the copy fits under its size limit.
+// Paths on a textless page from which it is taken for drawn text.
+const outlined = 40;
 const sharp = 3,
   plain = 2,
   longDoc = 15;
@@ -75,11 +77,16 @@ export async function readPdf(data: Uint8Array): Promise<Office> {
       annotationMode: pdfjs.AnnotationMode.DISABLE,
     });
     const pictures = ops.fnArray.filter((f) => imageOps.has(f)).length;
-    if (!items.some((i) => i.str.trim()) && pictures)
+    // Text drawn as outlines, as "Microsoft Print to PDF" may do, has no
+    // text layer either: many paths and no text are as unreadable as a scan.
+    const paths = ops.fnArray.filter(
+      (f) => f === pdfjs.OPS.constructPath,
+    ).length;
+    if (!items.some((i) => i.str.trim()) && (pictures || paths >= outlined))
       fail(
         "Page " +
           n +
-          " sans texte lisible : PDF numérisé. La reconnaissance de texte n’est pas encore prise en charge.",
+          " sans texte lisible : le texte y est une image ou un dessin (PDF numérisé, ou imprimé avec « Microsoft Print to PDF »). Depuis Word, utilisez Fichier › Enregistrer sous › PDF. La reconnaissance de texte n’est pas encore prise en charge.",
       );
     images += pictures;
     pages.push({ page, items, first: count });
