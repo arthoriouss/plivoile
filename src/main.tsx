@@ -20,7 +20,8 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { detect, type Entry } from "./engine";
+import { detectWith, type Entry, type Preferences } from "./engine";
+import { detectionPreferences, loadDetection } from "./detection";
 import {
   analyzeHybrid,
   cancelHybrid,
@@ -111,6 +112,7 @@ function App() {
   useEffect(() => {
     if (hybridPossible()) warm();
     void deviceKey().then(setHere);
+    void loadDetection();
     void history().then(setStore);
   }, []);
   function go(next: Page) {
@@ -265,7 +267,11 @@ function App() {
     const back = restoring;
     if (back && !vault.length)
       throw Error("Ouvrez le coffre de la mission avant de restaurer.");
-    const entries = back ? vault : detect(source.text, vault);
+    // The detection settings apply to a new copy, never to a restitution.
+    const prefs = back ? undefined : detectionPreferences();
+    const { entries, withheld } = prefs
+      ? detectWith(source.text, vault, prefs)
+      : { entries: vault, withheld: [] };
     const next = [...vault, ...entries.filter((e) => !vault.includes(e))];
     if (next.length > 500)
       throw Error("Limite de 500 valeurs par mission atteinte.");
@@ -279,13 +285,14 @@ function App() {
       back,
       analysis: deep ? "pending" : "rules",
       ...(kept && { originals: kept }),
+      ...(prefs && { withheld, visible: prefs.never }),
     });
     setDraft("");
-    if (deep) void deepen(id, source.text);
+    if (deep && prefs) void deepen(id, source.text, prefs);
   }
   // Rules show at once; the local hybrid engine adds its candidates later.
   // A failure leaves the rules in place and says so: never a silent fallback.
-  async function deepen(id: number, text: string) {
+  async function deepen(id: number, text: string, prefs: Preferences) {
     const shipped = await engineExpected();
     const candidates = shipped
       ? await analyzeHybrid(text).catch(() => null)
@@ -300,10 +307,14 @@ function App() {
       candidates,
       known,
       job.entries.length + 500 - known.length,
+      prefs,
     );
     const added = merged.entries.filter((e) => !known.includes(e));
     setKnown([...known, ...added]);
-    setJob({ ...job, ...merged, analysis: "complete" });
+    const withheld = [...(job.withheld ?? [])];
+    for (const w of merged.withheld)
+      if (!withheld.some((o) => o.value === w.value)) withheld.push(w);
+    setJob({ ...job, ...merged, withheld, analysis: "complete" });
   }
   // The rules stay; the worker is killed, then loaded again for later.
   function cancelDeep() {

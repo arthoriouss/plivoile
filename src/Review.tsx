@@ -27,8 +27,11 @@ import {
   suggest,
   transform,
   makeEntry,
+  fold,
+  dictionaryHits,
   type Entry,
   type Span,
+  type Term,
 } from "./engine";
 import { textCopy, type Source } from "./documents";
 import { save } from "./storage";
@@ -75,6 +78,10 @@ export type Job = {
   analysis: Analysis;
   // Engine candidates offered for confirmation, such as places.
   hints?: string[];
+  // Values of a kind the settings leave out, offered for confirmation.
+  withheld?: Term[];
+  // Values the settings leave visible: never suggested.
+  visible?: string[];
   // Engine candidates that crossed another protected value.
   dropped?: number;
   // For a restitution: original pixels kept with the project's PDF copies.
@@ -247,11 +254,28 @@ export function Review({
       const active = entries.filter((e) => !ignored.includes(e.token));
       const visible = entries.filter((e) => ignored.includes(e.token));
       const values = new Set(entries.map((e) => e.value));
+      // Values the settings leave visible, as the document writes them:
+      // no suggestion inside them either ("Orme" of "Orme SAS").
+      const left = dictionaryHits(
+        text,
+        (job.visible ?? []).map((value) => ({ value, kind: "LIBRE" })),
+      ).map((t) => ({ ...t, token: "" }));
+      const leftFolded = new Set(left.map((t) => fold(t.value)));
       const hints = back
         ? []
         : [
-            ...new Set([...(job.hints ?? []), ...suggest(text, entries)]),
-          ].filter((s) => !dismissed.includes(s) && !values.has(s));
+            ...new Set([
+              ...(job.withheld ?? []).map((w) => w.value),
+              ...(job.hints ?? []),
+              ...suggest(text, [...entries, ...left]),
+            ]),
+          ].filter(
+            (s) =>
+              !dismissed.includes(s) &&
+              !values.has(s) &&
+              (!leftFolded.has(fold(s)) ||
+                job.withheld?.some((w) => w.value === s)),
+          );
       let spans: Span[] = [];
       let problem = "";
       try {
@@ -276,7 +300,16 @@ export function Review({
         ]),
       );
       return { active, visible, hints, spans, problem, hits, counts };
-    }, [source.text, entries, ignored, dismissed, back, job.hints]);
+    }, [
+      source.text,
+      entries,
+      ignored,
+      dismissed,
+      back,
+      job.hints,
+      job.withheld,
+      job.visible,
+    ]);
   const label = (e: Entry) => names.get(e.token) ?? kindName(e.kind);
   // What a reply leaves out, and the codes the AI had reshaped.
   const absent = useMemo(
@@ -300,6 +333,8 @@ export function Review({
   // The places of the suggestion on show, and the one last shown, so that
   // Entrée walks through them in both sheets.
   const hint = hints[0];
+  // A value of a kind left out in the settings, and that kind.
+  const heldKind = job.withheld?.find((w) => w.value === hint)?.kind;
   const places = useMemo(
     () =>
       hint === undefined
@@ -681,7 +716,14 @@ export function Review({
           {!!hints.length && (
             <div className="suggestion">
               <strong>« {hints[0]} » est peut-être sensible</strong>
-              {job.hints?.includes(hints[0]) ? (
+              {heldKind ? (
+                <p>
+                  Catégorie « {kindName(heldKind)} » (
+                  {count(counts.get(hints[0]) ?? 0, "occurrence")}), non
+                  pseudonymisée d’office dans vos réglages. Protégez cette
+                  valeur pour ce document ou laissez-la visible.
+                </p>
+              ) : job.hints?.includes(hints[0]) ? (
                 <p>
                   Lieu repéré par l’analyse approfondie (
                   {count(counts.get(hints[0]) ?? 0, "occurrence")}). Adresse
@@ -721,7 +763,8 @@ export function Review({
                     settle(() =>
                       protect(
                         hints[0],
-                        job.hints?.includes(hints[0]) ? "LOC" : undefined,
+                        heldKind ??
+                          (job.hints?.includes(hints[0]) ? "LOC" : undefined),
                       ),
                     )
                   }
