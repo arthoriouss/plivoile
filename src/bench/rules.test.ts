@@ -15,12 +15,27 @@ describe("synthetic benchmark of the detection rules", () => {
     if (process.env.PLIVOILE_BENCH) print(report, "RULES");
   });
 
-  // Floors only rise: a rule change that loses coverage fails here.
-  // The holdout split was never used to write the rules: it is the honest
-  // figure. Measured: 75.5 % overall, 72 % holdout, 16 false positives.
-  it("keeps the measured coverage", () => {
-    expect(rate(report.total)).toBeGreaterThanOrEqual(0.81);
-    expect(rate(report.bySplit.holdout)).toBeGreaterThanOrEqual(0.74);
+  // Coverage includes larger spans. Track boundaries and category separately.
+  it("keeps the measured coverage and exact matches", () => {
+    expect(rate(report.total)).toBeGreaterThanOrEqual(838 / 989);
+    expect(rate(report.bySplit.holdout)).toBeGreaterThanOrEqual(392 / 503);
+    expect(report.total.exact).toBeGreaterThanOrEqual(832);
+    expect(report.total.typed).toBeGreaterThanOrEqual(824);
+    expect(report.bySplit.holdout.typed).toBeGreaterThanOrEqual(387);
+    expect(report.total.completeCases).toBeGreaterThanOrEqual(329);
+    expect(report.bySplit.holdout.completeCases).toBeGreaterThanOrEqual(141);
     expect(report.total.falsePositives).toBeLessThanOrEqual(16);
+    expect(report.negativeCasesWithHits).toBeLessThanOrEqual(16);
+  });
+
+  it("preserves the gains in the targeted categories", () => {
+    for (const [kind, count] of Object.entries({
+      PER: 155,
+      ORG: 155,
+      ADR: 53,
+      EMP: 37,
+      REF: 165,
+    }))
+      expect(report.byKind[kind].typed).toBeGreaterThanOrEqual(count);
   });
 });

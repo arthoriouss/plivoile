@@ -74,6 +74,59 @@ const given = (
   .flatMap((w) => [w, w.toUpperCase()])
   .join("|");
 const surname = "[A-ZÀ-ÖØ-Þ][\\p{L}'’]+(?:-[A-ZÀ-ÖØ-Þ][\\p{L}'’]+)?";
+// Field labels are case-insensitive in ordinary, title and uppercase forms.
+// Keep the value case-sensitive and stay on one line.
+const variants = (list: string) => either(list) + "|" + list.toUpperCase();
+const personField = variants(
+  "nom|nom et prénom|prénom et nom|salarié|salariée|employé|employée|collaborateur|collaboratrice|signataire|bénéficiaire|mandataire|gérant|gérante|associé|associée|dirigeant|dirigeante",
+);
+const upper = "[A-ZÀ-ÖØ-Þ]";
+const namePart = upper + "[\\p{L}’']+(?:-" + upper + "[\\p{L}’']+)*";
+const nameEnding = "(?![\\p{L}\\d’'-])";
+const titled =
+  "Mme\\.?|Mlle\\.?|M\\.|Monsieur|Madame|Dr\\.?|Maître|MME|MONSIEUR|MADAME";
+const missingName =
+  "(?:[Nn]on (?:[Rr]enseigné|[Cc]ommuniqué|[Dd]isponible)|NON (?:RENSEIGNÉ|COMMUNIQUÉ|DISPONIBLE))";
+const fullName =
+  "(?!" +
+  missingName +
+  ")(?!(?:" +
+  titled +
+  ") )(?:" +
+  upper +
+  "\\.|" +
+  namePart +
+  ") (?:de [lL]a |DE LA |de |du |des |DE |DU |DES )?" +
+  namePart +
+  nameEnding;
+// A payroll identifier can start with digits. Keep a plain year or an
+// unlabelled sequence out of this rule.
+const payrollLabel = variants(
+  "matricule|matricule salarié|matricule interne|matricule de paie|matricule de la paie|code salarié|code interne|code personnel|identifiant salarié|identifiant du salarié|identifiant employé|identifiant interne|identifiant RH|matricule RH|code RH",
+);
+const payrollId =
+  /(?=[A-Z0-9-]{3,30}(?![A-Z0-9-]))(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])[A-Z0-9]+(?:-[A-Z0-9]+){0,3}(?![\p{L}\d/-])/gu;
+// Address words can contain a single OCR digit between letters. Keep the
+// original spelling and require a numbered street before accepting them.
+const roadWord = upper + "[\\p{L}’'-]*(?:\\d\\p{L}[\\p{L}’'-]*)?";
+const roadLink =
+  "(?:(?:de|du|des|la|le|les|aux|au|et|sur|en|DE|DU|DES|LA|LE|LES|AUX|AU|ET|SUR|EN) ){0,3}(?:[dlDL]['’])?";
+const roadName = roadLink + roadWord + "(?: " + roadLink + roadWord + "){0,3}";
+const postalAddress = new RegExp(
+  "\\b\\d{1,4}(?: ?(?:bis|ter|BIS|TER))?,? (?:" +
+    streets +
+    "|" +
+    streets.toUpperCase() +
+    ") " +
+    roadName +
+    "(?:, (?:\\d{5} )?" +
+    cap +
+    "(?: " +
+    cap +
+    "){0,2})?",
+  "gu",
+);
+const city = "(?:(?:Le|La|Les|LE|LA|LES) )?" + namePart + nameEnding;
 const rules: [string, RegExp][] = [
   ["EMAIL", /[\w.%+-]+@[\w.-]+\.[a-z]{2,}/giu],
   // OCR spreads an address out: "lea @ example . invalid".
@@ -99,6 +152,10 @@ const rules: [string, RegExp][] = [
     "NIR",
     /(?<!\d)(?<!\d )[0-9] ?\d{2} ?\d{2} ?(?:\d{2}|2[AB]) ?\d{3} ?\d{3}(?: ?\d{2})?(?![\d])/g,
   ],
+  [
+    "NIR",
+    /(?<=\bNIR[ \t]{0,4}:?[ \t]{0,4})[12][ .-]\d{2}[ .-]\d{2}[ .-](?:\d{2}|2[AB])[ .-]\d{3}[ .-]\d{3}(?:[ .-]\d{2})?(?!\d)/gi,
+  ],
   // A date after a birth: "née le 04/05/1990", "Date de naissance : 4 mai 1990".
   [
     "DOB",
@@ -108,6 +165,12 @@ const rules: [string, RegExp][] = [
     ),
   ],
   ["TVA", /\bFR[ \u00a0]?[0-9A-Z]{2}(?:[ \u00a0]?\d){9}\b/gi],
+  // Punctuation in grouped company identifiers needs an explicit label.
+  [
+    "SIRET",
+    /(?<=\bSIRET[ \t]{0,4}:?[ \t]{0,4})\d{3}[ .-]\d{3}[ .-]\d{3}[ .-]\d{5}\b/gi,
+  ],
+  ["SIREN", /(?<=\bSIREN[ \t]{0,4}:?[ \t]{0,4})\d{3}[ .-]\d{3}[ .-]\d{3}\b/gi],
   ["SIRET", /\b\d{3} ?\d{3} ?\d{3} ?\d{5}\b/g],
   ["SIREN", /\b\d{3} ?\d{3} ?\d{3}\b/g],
   [
@@ -134,7 +197,31 @@ const rules: [string, RegExp][] = [
   ],
   [
     "PER",
-    /(?<=(?:Mme|M\.|Monsieur|Madame) )[A-ZÀ-ÖØ-Þ][\p{L}'’-]+ [A-ZÀ-ÖØ-Þ][\p{L}'’-]+/gu,
+    new RegExp(
+      "(?<=(?<!\\p{L})(?:(?:" +
+        personField +
+        ")[ \\t]{0,4}[:=][ \\t]{0,4}|(?:" +
+        titled +
+        ") ))" +
+        fullName,
+      "gu",
+    ),
+  ],
+  // Other contact fields take initials only, to avoid ordinary headings.
+  [
+    "PER",
+    new RegExp(
+      "(?<=(?<!\\p{L})(?:" +
+        variants(
+          "responsable|contact|interlocuteur|interlocutrice|auteur|auteure|visa|rédacteur|rédactrice|destinataire|référent|gestionnaire",
+        ) +
+        ")[ \\t]{0,4}:[ \\t]{0,4})(?!M\\.)" +
+        upper +
+        "\\. " +
+        namePart +
+        nameEnding,
+      "gu",
+    ),
   ],
   [
     "PER",
@@ -148,7 +235,7 @@ const rules: [string, RegExp][] = [
   [
     "PER",
     new RegExp(
-      `(?<=\\b(?:par|de|à|Visa|signée?|[Bb]énéficiaire|[Ss]alariée?|[Nn]om)[ :]{1,3})(?!M\\.)[A-ZÀ-ÖØ-Þ]\\. ${surname}`,
+      `(?<=\\b(?:par|PAR|de|DE|à|À|Visa|VISA|signée?|[Bb]énéficiaire|[Ss]alariée?|[Nn]om)[ :]{1,3})(?!M\\.)[A-ZÀ-ÖØ-Þ]\\. ${surname}`,
       "gu",
     ),
   ], // Below: structures of letters and notices. Each stays on one line.
@@ -160,13 +247,7 @@ const rules: [string, RegExp][] = [
       "gu",
     ),
   ],
-  [
-    "ADR",
-    new RegExp(
-      `\\b\\d{1,4}(?: ?(?:bis|ter))?,? (?:${streets}) (?:${link} ?)*${cap}(?: (?:${link} ?)*${cap}){0,3}(?:, (?:\\d{5} )?${cap}(?: ${cap}){0,2})?`,
-      "gu",
-    ),
-  ],
+  ["ADR", postalAddress],
   [
     "LOC",
     new RegExp(
@@ -175,8 +256,42 @@ const rules: [string, RegExp][] = [
     ),
   ],
   [
+    "LOC",
+    new RegExp(
+      "(?<=(?<!\\p{L})(?:" +
+        variants(
+          "fait|signé|née|né|naissance|demeurant|domicilié|domiciliée|résidant|siège social",
+        ) +
+        ") (?:à|À) )" +
+        city,
+      "gu",
+    ),
+  ],
+  [
+    "LOC",
+    new RegExp(
+      "(?<=(?<!\\p{L})(?:à|À) )" + city + "(?=,? (?:le|LE) \\d{1,2}\\b)",
+      "gu",
+    ),
+  ],
+  [
+    "EMP",
+    new RegExp(
+      "(?<=(?<!\\p{L})(?:" +
+        payrollLabel +
+        ")(?:[ \\t]{0,4}[:=][ \\t]{0,4}|[ \\t]{1,4}))" +
+        payrollId.source,
+      "gu",
+    ),
+  ],
+  [
     "REF",
-    /(?<=\b(?:N°|n°|Réf\.?|[Rr]éférence)[^\S\n]*:?\s*)(?=[A-Z0-9/-]*\d)[A-Z0-9][A-Z0-9/-]{3,}[A-Z0-9]/gu,
+    /(?<=\b(?:N°|n°|[Rr]éf\.?|RÉF\.?|[Rr]éférence|RÉFÉRENCE)[^\S\n]*:?\s*)(?=[A-Z0-9/-]*\d)[A-Z0-9][A-Z0-9/-]{3,}[A-Z0-9]/gu,
+  ],
+  // A file or voucher reference must contain both letters and digits.
+  [
+    "REF",
+    /(?<=\b(?:[Dd]ossier|DOSSIER|[Pp]ièce|PIÈCE)[ \t]{0,4}:?[ \t]{0,4})(?=[A-Z0-9/-]{4,32}(?![A-Z0-9/-]))(?=[A-Z0-9/-]*[A-Z])(?=[A-Z0-9/-]*\d)[A-Z0-9]+(?:[/-][A-Z0-9]+){1,3}(?![\p{L}\d/-])/gu,
   ],
   // The same shape after a payroll label is an employee number.
   [
@@ -349,10 +464,23 @@ function rulesOnly(text: string, known: Entry[]): Entry[] {
       source.slice(m.index, m.index! + m[0].length);
     for (const [kind, re] of rules)
       for (const m of plain.matchAll(re)) {
+        // A raw match ending inside a decomposed letter can otherwise take
+        // precedence over the complete name found on the NFC pass.
+        if (
+          source !== composed &&
+          /\p{M}/u.test(source[m.index! + m[0].length] ?? "")
+        )
+          continue;
         let value = original(m);
-        // The common words trimmed are a prefix: keep the original suffix.
-        if (kind === "ORG")
-          value = value.slice(m[0].length - trimLead(m[0]).length);
+        // Apply both boundaries to the original, including non-breaking spaces.
+        if (kind === "ORG") {
+          const boundary = m[0].search(nextPerson);
+          const company = boundary > 0 ? m[0].slice(0, boundary) : m[0];
+          value = value.slice(
+            company.length - trimLead(company).length,
+            company.length,
+          );
+        }
         const kept = held(value);
         if (!kept) continue;
         value = kept;
@@ -374,8 +502,25 @@ function rulesOnly(text: string, known: Entry[]): Entry[] {
   }
   return [...found.values()].filter((e) => text.includes(e.value));
 }
+// An organisation followed by "et" and a full person name must not
+// absorb the person into its marker. Leave trade names like "et Fils".
+const nextPerson = new RegExp(
+  " (?:et|ET) (?=(?:" +
+    titled +
+    ") |(?:" +
+    given +
+    ") (?!(?:" +
+    given +
+    ")\\b)" +
+    namePart +
+    nameEnding +
+    ")",
+  "u",
+);
+const namedGroup = new RegExp("^(?:Les|LES) (?:" + heads + ") ", "u");
 // "Note de Brume SAS": the common word and its link are not the name.
 function trimLead(value: string) {
+  if (namedGroup.test(value)) return value;
   const words = value.split(" ");
   let i = 0;
   while (i < words.length - 2 && ordinary.has(words[i])) {

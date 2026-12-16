@@ -15,8 +15,12 @@ export type Case = {
   expected: [number, number, string][];
 };
 export type Tally = {
+  positiveCases: number;
+  completeCases: number;
   gold: number;
   covered: number;
+  exact: number;
+  typed: number;
   suggested: number;
   falsePositives: number;
 };
@@ -45,8 +49,12 @@ function units(text: string) {
 }
 
 const empty = (): Tally => ({
+  positiveCases: 0,
+  completeCases: 0,
   gold: 0,
   covered: 0,
+  exact: 0,
+  typed: 0,
   suggested: 0,
   falsePositives: 0,
 });
@@ -91,9 +99,8 @@ export function measure(
   for (const c of selected) {
     const map = units(c.text);
     const { entries, hints: advised } = analyze(c);
-    const spans = locate(c.text, entries).map(
-      (s) => [s.start, s.end] as [number, number],
-    );
+    const replacements = locate(c.text, entries);
+    const spans = replacements.map((s) => [s.start, s.end] as [number, number]);
     // Suggestions are shown to the reviewer, who confirms each one.
     const hints = [...advised, ...suggest(c.text, entries)].flatMap((value) =>
       locate(c.text, [{ value, token: "", kind: "HINT" }]).map(
@@ -103,15 +110,27 @@ export function measure(
     const gold = c.expected.map(
       ([a, b, kind]) => [map[a], map[b], kind] as const,
     );
+    const missedBefore = report.missed.length;
     for (const [start, end, kind] of gold) {
+      const exact = replacements.find(
+        (s) => s.start === start && s.end === end,
+      );
       const ok = covers(spans, start, end);
       const hinted = !ok && covers([...spans, ...hints], start, end);
       for (const t of tallies(c, kind)) {
         t.gold++;
         if (ok) t.covered++;
+        if (exact) t.exact++;
+        if (exact?.entry.kind === kind) t.typed++;
         if (hinted) t.suggested++;
       }
       if (!ok) report.missed.push({ id: c.id, kind });
+    }
+    if (gold.length) {
+      for (const tally of tallies(c)) {
+        tally.positiveCases++;
+        if (report.missed.length === missedBefore) tally.completeCases++;
+      }
     }
     const wrong = spans.filter(
       ([a, b]) => !gold.some(([s, e]) => a < e && b > s),
@@ -137,19 +156,26 @@ const percent = (n: number) => Math.round(n * 1000) / 10;
 
 /** Aggregate tables for the console: counts only, never case text. */
 export function print(report: Report, title: string) {
-  const row = (t: Tally) => ({
+  const row = (t: Tally, byKind = false) => ({
     gold: t.gold,
+    covered: t.covered,
+    exact: t.exact,
+    typed: t.typed,
     "couvert %": percent(rate(t)),
     "+suggéré %": percent((t.covered + t.suggested) / (t.gold || 1)),
-    "faux pos.": t.falsePositives,
+    ...(!byKind && {
+      "faux pos.": t.falsePositives,
+      complete: t.completeCases,
+      positive: t.positiveCases,
+    }),
   });
   const table = (group: Record<string, Tally>) =>
     Object.fromEntries(
       Object.entries(group)
         .sort()
-        .map(([k, t]) => [k, row(t)]),
+        .map(([k, t]) => [k, row(t, group === report.byKind)]),
     );
-  console.log(title, row(report.total));
+  console.log(title, report.cases, row(report.total));
   for (const group of [
     report.byKind,
     report.bySplit,
