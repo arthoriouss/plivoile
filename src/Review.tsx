@@ -35,6 +35,9 @@ import {
 } from "./engine";
 import { textCopy, verifyCopy, type Source } from "./documents";
 import { residuals } from "./residuals";
+import { connector } from "./connector";
+import { PrivacySummary, type Confirmation } from "./PrivacySummary";
+import { summarizePrivacy } from "./privacyStats";
 import { save } from "./storage";
 
 // To paste before the documents in the AI tool, so that the codes come back
@@ -91,6 +94,7 @@ export type Job = {
 type Props = {
   job: Job;
   mission: Entry[];
+  missionId: string | null;
   // Saves the mission to its project, with the export once it is written;
   // the written file is kept with the project, to download it again.
   record: (
@@ -176,6 +180,7 @@ function Sheet({
 export function Review({
   job,
   mission,
+  missionId,
   record,
   kept,
   onExit,
@@ -191,6 +196,8 @@ export function Review({
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [manual, setManual] = useState("");
   const [picked, setPicked] = useState("");
+  const privacy = useRef<HTMLDialogElement>(null);
+  const [summary, setSummary] = useState<Confirmation>();
   const [busy, setBusy] = useState(false);
   const [partialOk, setPartialOk] = useState(false);
   const [imagesOk, setImagesOk] = useState(false);
@@ -249,68 +256,76 @@ export function Review({
   const names = useMemo(() => labels(mission), [mission]);
   // Recompute the document only when what is protected changes, never on
   // each keystroke in the passphrase or manual field (100k-char documents).
-  const { active, visible, hints, spans, problem, hits, counts } =
-    useMemo(() => {
-      const text = source.text;
-      const active = entries.filter((e) => !ignored.includes(e.token));
-      const visible = entries.filter((e) => ignored.includes(e.token));
-      const values = new Set(entries.map((e) => e.value));
-      // Values the settings leave visible, as the document writes them:
-      // no suggestion inside them either ("Orme" of "Orme SAS").
-      const left = dictionaryHits(
-        text,
-        (job.visible ?? []).map((value) => ({ value, kind: "LIBRE" })),
-      ).map((t) => ({ ...t, token: "" }));
-      const leftFolded = new Set(left.map((t) => fold(t.value)));
-      const hints = back
-        ? []
-        : [
-            ...new Set([
-              ...(job.withheld ?? []).map((w) => w.value),
-              ...(job.hints ?? []),
-              ...suggest(text, [...entries, ...left]),
-            ]),
-          ].filter(
-            (s) =>
-              !dismissed.includes(s) &&
-              !values.has(s) &&
-              (!leftFolded.has(fold(s)) ||
-                job.withheld?.some((w) => w.value === s)),
-          );
-      let spans: Span[] = [];
-      let problem = "";
-      try {
-        spans = back ? restore(text, entries) : locate(text, active);
-        if (!spans.length)
-          problem = "Sélectionnez au moins une valeur à protéger.";
-      } catch (e) {
-        problem = located(text, e);
-      }
-      const hits = back
-        ? spans.map((s) => ({ ...s, kind: "prot" as const }))
-        : marks(
-            text,
-            spans,
-            [...visible.map((e) => e.value), ...dismissed],
-            hints,
-          );
-      const counts = new Map(
-        [...entries.map((e) => e.value), ...hints.slice(0, 1)].map((v) => [
-          v,
-          find(text, v).length,
-        ]),
-      );
-      return { active, visible, hints, spans, problem, hits, counts };
-    }, [
-      source.text,
-      entries,
-      ignored,
-      dismissed,
-      back,
-      job.hints,
-      job.withheld,
-      job.visible,
-    ]);
+  const {
+    active,
+    visible,
+    hints,
+    spans,
+    problem,
+    hits,
+    counts,
+    left: exceptions,
+  } = useMemo(() => {
+    const text = source.text;
+    const active = entries.filter((e) => !ignored.includes(e.token));
+    const visible = entries.filter((e) => ignored.includes(e.token));
+    const values = new Set(entries.map((e) => e.value));
+    // Values the settings leave visible, as the document writes them:
+    // no suggestion inside them either ("Orme" of "Orme SAS").
+    const left = dictionaryHits(
+      text,
+      (job.visible ?? []).map((value) => ({ value, kind: "LIBRE" })),
+    ).map((t) => ({ ...t, token: "" }));
+    const leftFolded = new Set(left.map((t) => fold(t.value)));
+    const hints = back
+      ? []
+      : [
+          ...new Set([
+            ...(job.withheld ?? []).map((w) => w.value),
+            ...(job.hints ?? []),
+            ...suggest(text, [...entries, ...left]),
+          ]),
+        ].filter(
+          (s) =>
+            !dismissed.includes(s) &&
+            !values.has(s) &&
+            (!leftFolded.has(fold(s)) ||
+              job.withheld?.some((w) => w.value === s)),
+        );
+    let spans: Span[] = [];
+    let problem = "";
+    try {
+      spans = back ? restore(text, entries) : locate(text, active);
+      if (!spans.length)
+        problem = "Sélectionnez au moins une valeur à protéger.";
+    } catch (e) {
+      problem = located(text, e);
+    }
+    const hits = back
+      ? spans.map((s) => ({ ...s, kind: "prot" as const }))
+      : marks(
+          text,
+          spans,
+          [...visible.map((e) => e.value), ...dismissed],
+          hints,
+        );
+    const counts = new Map(
+      [...entries.map((e) => e.value), ...hints.slice(0, 1)].map((v) => [
+        v,
+        find(text, v).length,
+      ]),
+    );
+    return { active, visible, hints, spans, problem, hits, counts, left };
+  }, [
+    source.text,
+    entries,
+    ignored,
+    dismissed,
+    back,
+    job.hints,
+    job.withheld,
+    job.visible,
+  ]);
   const label = (e: Entry) => names.get(e.token) ?? kindName(e.kind);
   // What a reply leaves out, and the codes the AI had reshaped.
   const absent = useMemo(
@@ -422,7 +437,9 @@ export function Review({
     if (busy) return;
     if (blocked) return showBlocker();
     setBusy(true);
+    const dialog = privacy.current;
     try {
+      if (!back) dialog?.showModal();
       const text = transform(source.text, spans);
       if (!back) {
         const [left] = residuals(text, active);
@@ -451,7 +468,38 @@ export function Review({
       const blob =
         written?.blob ?? new Blob([text], { type: "text/plain;charset=utf-8" });
       const format = textOut ? "docx" : (office?.format ?? "txt");
-      if (!back) await verifyCopy(blob, format, text, active);
+      if (!back) {
+        await verifyCopy(blob, format, text, active);
+        const stats = summarizePrivacy(source.text, spans, [
+          ...visible.map((e) => e.value),
+          ...dismissed,
+          ...exceptions.map((e) => e.value),
+        ]);
+        const link = missionId && connector();
+        const connected =
+          link && missionId
+            ? await link
+                .projects()
+                .then((ids) => ids.includes(missionId))
+                .catch(() => null)
+            : false;
+        // The confirmation applies to the very bytes checked above.
+        const confirmed = await new Promise<boolean>((decide) => {
+          setSummary({
+            stats,
+            format,
+            connection:
+              connected === null
+                ? "unknown"
+                : connected
+                  ? "connected"
+                  : "local",
+            decide,
+          });
+        });
+        setSummary(undefined);
+        if (!confirmed) return;
+      }
       // The mappings are kept before the copy leaves: never a copy whose
       // codes cannot be restored.
       await record();
@@ -487,6 +535,7 @@ export function Review({
     } catch (err) {
       onMessage(err instanceof Error ? err.message : String(err));
     } finally {
+      dialog?.close();
       setBusy(false);
     }
   }
@@ -1026,6 +1075,36 @@ export function Review({
           )}
         </footer>
       </aside>
+      {!back && (
+        <dialog
+          ref={privacy}
+          className="privacy-dialog"
+          aria-labelledby={summary ? "privacy-title" : "privacy-progress"}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (event.key === "Enter" && (event.ctrlKey || event.metaKey))
+              event.preventDefault();
+          }}
+          onCancel={(event) => {
+            event.preventDefault();
+            summary?.decide(false);
+          }}
+        >
+          {summary ? (
+            <PrivacySummary
+              summary={summary}
+              analysis={analysis}
+              images={images > 0}
+              dropped={job.dropped ?? 0}
+              kept={kept}
+            />
+          ) : (
+            <p id="privacy-progress" role="status">
+              {busy ? "Traitement de la copie…" : "Préparation de la copie…"}
+            </p>
+          )}
+        </dialog>
+      )}
     </div>
   );
 }

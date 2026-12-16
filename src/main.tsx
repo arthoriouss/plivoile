@@ -637,7 +637,7 @@ function App() {
         return;
       e.preventDefault();
       e.stopPropagation();
-      if (!modal) setPalette(true);
+      if (!modal && !document.querySelector("dialog[open]")) setPalette(true);
     };
     window.addEventListener("keydown", open, true);
     return () => window.removeEventListener("keydown", open, true);
@@ -932,6 +932,7 @@ function App() {
           <Review
             job={job}
             mission={known}
+            missionId={missionId}
             record={record}
             kept={store?.persistent !== false}
             onExit={() => {

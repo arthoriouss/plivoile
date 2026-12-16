@@ -2162,3 +2162,151 @@ label.check input {
 .shortcuts td:first-child {
   white-space: nowrap;
 }
+
+/* Confidentiality checkpoint, above the review and its keyboard shortcuts. */
+.privacy-dialog {
+  width: min(550px, calc(100vw - 32px));
+  max-height: calc(100dvh - 40px);
+  border: 1px solid var(--line);
+  padding: 0;
+  border-radius: 16px;
+  color: var(--ink);
+  background: var(--card);
+  box-shadow: 0 20px 70px rgb(0 0 0 / 0.23);
+}
+.privacy-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.privacy-dialog::backdrop {
+  background: rgb(10 15 30 / 0.48);
+}
+#privacy-progress {
+  padding: 24px;
+}
+.privacy-body {
+  padding: 24px 26px 18px;
+  overflow: auto;
+}
+.privacy-kicker,
+.privacy-heading,
+.privacy-visible h3,
+.privacy-actions,
+.privacy-check,
+.privacy-visible dl > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.privacy-kicker {
+  color: var(--prot-ink);
+  font-weight: 600;
+}
+.privacy-kicker svg {
+  width: 19px;
+  height: 19px;
+}
+.privacy-body h2 {
+  font-size: 22px;
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+  margin: 9px 0 4px;
+  outline: none;
+}
+.privacy-protected,
+.privacy-visible {
+  padding: 14px 16px;
+  border-radius: 10px;
+  margin-top: 16px;
+}
+.privacy-protected {
+  background: var(--prot-tint);
+  color: var(--prot-ink);
+}
+.privacy-heading,
+.privacy-visible dl > div,
+.privacy-actions {
+  justify-content: space-between;
+}
+.privacy-heading {
+  flex-wrap: wrap;
+}
+.privacy-heading strong,
+.privacy-visible h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.privacy-protected ul {
+  padding: 0;
+  margin: 10px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+}
+.privacy-protected li {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--card);
+  font-size: 12px;
+}
+.privacy-protected b {
+  margin-left: 5px;
+}
+.privacy-visible {
+  margin-top: 12px;
+  background: var(--soft);
+}
+.privacy-visible dl {
+  margin: 10px 0;
+}
+.privacy-visible dl > div {
+  padding: 2px 0;
+}
+.privacy-visible dd {
+  margin: 0;
+  font-weight: 600;
+}
+.privacy-visible dd.privacy-count {
+  color: var(--risk-ink);
+  background: var(--risk-tint);
+  padding: 1px 7px;
+  border-radius: 5px;
+}
+.privacy-visible p {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+  color: var(--sub);
+  font-size: 12px;
+}
+.privacy-check {
+  margin: 14px 0 4px;
+  font-weight: 500;
+}
+.privacy-check svg {
+  color: var(--ok);
+}
+.privacy-warning {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--risk-tint);
+  color: var(--risk-ink);
+}
+.privacy-actions {
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding: 16px 26px;
+}
+.privacy-actions button {
+  height: 36px;
+}
+@media (max-width: 460px) {
+  .privacy-actions button {
+    width: 100%;
+  }
+  .privacy-body,
+  .privacy-actions {
+    padding: 16px;
+  }
+}
