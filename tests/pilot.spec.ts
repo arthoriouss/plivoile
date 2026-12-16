@@ -490,6 +490,30 @@ test("PDF numérisé : texte reconnu, valeur masquée dans la copie", async ({
   expect(copy).not.toContain("paul.durand");
   expect(pdf.toString("latin1")).not.toContain("paul.durand");
 });
+test("PDF numérisé : IBAN aux groupes mal découpés masqué", async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  const input = page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]');
+  await input.setInputFiles({
+    name: "rib.pdf",
+    mimeType: "application/pdf",
+    buffer: await scanPdf(page, [
+      "Relevé d'identité bancaire du cabinet",
+      "Compte FR76 3000 4012 3400 0125478539 60",
+      "Règlement à trente jours",
+    ]),
+  });
+  await expect(button(page, "Exporter la copie")).toBeVisible({
+    timeout: 120000,
+  });
+  await page.locator("#images-ok").check();
+  const [pdf] = await download(page, "Exporter la copie");
+  const copy = layer(pdf);
+  expect(copy).toMatch(/\[\[IBAN_[0-9A-F]{12}\]\]/);
+  expect(copy).toContain("trente jours");
+  expect(copy).not.toMatch(/4012|0125478539/);
+});
 test("PDF numérisé de travers : page lue une fois tournée", async ({
   page,
 }) => {

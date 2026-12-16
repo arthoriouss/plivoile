@@ -330,7 +330,8 @@ async function render(
     ...item,
     style: styleOf(p.page, item.fontName),
   }));
-  const pixels = new Pixels(ctx, viewport.transform);
+  const margin = p.ocr ? recognized : printed;
+  const pixels = new Pixels(ctx, viewport.transform, margin);
   const { covers, texts: layer } = layoutPage(
     runs,
     (i) => texts.get(p.first + i),
@@ -355,7 +356,12 @@ async function render(
     ctx.save();
     ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
     ctx.fillStyle = rgb(back);
-    ctx.fillRect(-pad, low, c.box + 2 * pad + tail, high - low);
+    ctx.fillRect(
+      -margin.pad,
+      low,
+      c.box + 2 * margin.pad + margin.tail,
+      high - low,
+    );
     ctx.restore();
   }
   for (const { c, ink } of painted) {
@@ -441,10 +447,16 @@ function styleOf(page: PDFPageProxy, name: string) {
 
 // A cover, in em of its run: a little wider than the run, from below the
 // descenders to above the accents, short of the lines above and below.
-const pad = 0.15,
-  tail = 0.3,
-  low = -0.25,
+const low = -0.25,
   high = 0.95;
+/** Room a cover takes beyond its run: `pad` each side, `tail` after it. */
+type Margin = { pad: number; tail: number };
+// The width of a run of the PDF is that of its font, which the last glyph
+// may pass.
+const printed: Margin = { pad: 0.15, tail: 0.3 };
+// A run read by text recognition ends where its ink ends, and the next word
+// may start a quarter of an em later: a wider cover would eat into it.
+const recognized: Margin = { pad: 0.06, tail: 0 };
 type Rgb = [number, number, number];
 const rgb = (c: Rgb) => `rgb(${c.map(Math.round).join(",")})`;
 const far = (c: Rgb, d: Uint8ClampedArray, i: number) =>
@@ -459,9 +471,11 @@ const white: Rgb = [255, 255, 255];
 class Pixels {
   private ctx: CanvasRenderingContext2D;
   private view: number[];
-  constructor(ctx: CanvasRenderingContext2D, view: number[]) {
+  private margin: Margin;
+  constructor(ctx: CanvasRenderingContext2D, view: number[], margin: Margin) {
     this.ctx = ctx;
     this.view = view;
+    this.margin = margin;
   }
   /** Pixel bounds of a rectangle in em of a run, clamped to the canvas. */
   private bounds(t: Matrix, x0: number, x1: number, y0: number, y1: number) {
@@ -486,6 +500,7 @@ class Pixels {
   }
   /** Most frequent colour just around a cover: the page behind the text. */
   background(t: Matrix, box: number): Rgb {
+    const { pad, tail } = this.margin;
     const b = this.bounds(t, -pad, box + pad + tail, low, high);
     const ring = 3;
     const left = Math.max(0, b.left - ring),
@@ -552,6 +567,7 @@ class Pixels {
     const m = pdfjs.Util.transform(this.view, t);
     if (m[1] !== 0 || m[2] !== 0 || m[0] <= 0 || m[3] >= 0) return from;
     const back = this.background(t, from);
+    const { pad, tail } = this.margin;
     // Past the run's own last glyph, which may reach a little beyond it.
     const b = this.bounds(t, from + pad + tail, 1e6, low, high);
     if (b.w <= 0 || b.h <= 0) return from;

@@ -76,6 +76,13 @@ const rules: [string, RegExp][] = [
     /[\w%+-]+(?:\.[\w%+-]+)* ?@ ?[\w-]+(?: ?\. ?[\w-]+)*? ?\. ?[a-z]{2,}\b/giu,
   ],
   ["IBAN", /\bFR\d{2}(?:[ \u00a0]?[A-Z0-9]){23}\b/gi],
+  // OCR may glue, split or misread the groups of an IBAN, as when a frame
+  // overlaps its line: "FR76 3000 4012 3400 012547853960". Fourteen digits
+  // at least, so that a VAT number stays one.
+  [
+    "IBAN",
+    /\bFR\d{2}(?=(?:[ \u00a0]?[\dOIl]){14})(?:[ \u00a0]?[\dOIl]+)+(?![\dOIl])/gu,
+  ],
   // Other European IBANs: country, check digits, then groups of four.
   [
     "IBAN",
