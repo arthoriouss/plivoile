@@ -10,6 +10,7 @@ import {
 import {
   ArrowDownToLine,
   ArrowLeft,
+  ClipboardCopy,
   FileText,
   Info,
   Plus,
@@ -19,7 +20,9 @@ import {
   kindName,
   labels,
   locate,
+  missing,
   restore,
+  RestoreError,
   suggest,
   transform,
   makeEntry,
@@ -28,6 +31,29 @@ import {
 } from "./engine";
 import type { Source } from "./documents";
 import { save } from "./storage";
+
+// To paste before the documents in the AI tool, so that the codes come back
+// intact. Holds no value of the document.
+export const aiBrief =
+  "Ces documents sont pseudonymisés. Chaque code entre doubles crochets, comme [[PER_…]] ou [[ORG_…]], remplace une donnée confidentielle : personne, société, adresse, IBAN, numéro. Dans toutes tes réponses et dans tout document que tu produis :\n" +
+  "1. Recopie chaque code à l’identique, crochets compris, sans espace ni mise en forme à l’intérieur.\n" +
+  "2. Ne traduis pas, n’abrège pas, n’accorde pas et ne fusionne jamais deux codes ; n’en invente aucun.\n" +
+  "3. Pour désigner une personne, une société ou un lieu, réutilise son code plutôt qu’un pronom ou une description.\n" +
+  "4. Ne cherche pas à deviner la valeur d’origine d’un code.\n" +
+  "Les montants ne sont pas masqués : tu peux calculer avec.";
+// Where a reply breaks, as a line and an excerpt the user can search for.
+function located(text: string, e: unknown) {
+  const message = e instanceof Error ? e.message : String(e);
+  if (!(e instanceof RestoreError)) return message;
+  const line = text.slice(0, e.at).split("\n").length;
+  const excerpt = text
+    .slice(e.at, e.at + 40)
+    .split("\n")[0]
+    .trim();
+  return (
+    message + " Ligne " + line + (excerpt ? " : « " + excerpt + " »." : ".")
+  );
+}
 import type { MissionEvent } from "./history";
 import type { Analysis } from "./hybrid";
 import { clearMirror, echoed, follow, mirror, offsetOf } from "./syncPanes";
@@ -216,7 +242,7 @@ export function Review({
         if (!spans.length)
           problem = "Sélectionnez au moins une valeur à protéger.";
       } catch (e) {
-        problem = (e as Error).message;
+        problem = located(text, e);
       }
       const hits = back
         ? spans.map((s) => ({ ...s, kind: "prot" as const }))
@@ -235,6 +261,24 @@ export function Review({
       return { active, visible, hints, spans, problem, hits, counts };
     }, [source.text, entries, ignored, dismissed, back, job.hints]);
   const label = (e: Entry) => names.get(e.token) ?? kindName(e.kind);
+  // What a reply leaves out, and the codes the AI had reshaped.
+  const absent = useMemo(
+    () => (back && !problem ? missing(spans, entries) : []),
+    [back, problem, spans, entries],
+  );
+  const loose = spans.filter((s) => s.loose).length;
+  async function copyBrief() {
+    try {
+      await navigator.clipboard.writeText(aiBrief);
+      onMessage(
+        "Consigne copiée. Collez-la dans l’IA avant vos documents pour qu’elle garde les codes intacts.",
+      );
+    } catch {
+      onMessage(
+        "Le presse-papiers n’est pas accessible : consigne non copiée.",
+      );
+    }
+  }
 
   function protect(value: string, kind?: string) {
     value = value.trim();
@@ -507,10 +551,17 @@ export function Review({
           <h2>{back ? "Restitution" : "Vérification"}</h2>
           <div className="chips">
             {back ? (
-              <span className="chip prot">
-                {count(spans.length, "marqueur")} replacé
-                {spans.length > 1 ? "s" : ""}
-              </span>
+              <>
+                <span className="chip prot">
+                  {count(spans.length, "marqueur")} replacé
+                  {spans.length > 1 ? "s" : ""}
+                </span>
+                {!!absent.length && (
+                  <span className="chip todo">
+                    {absent.length} absent{absent.length > 1 ? "s" : ""}
+                  </span>
+                )}
+              </>
             ) : (
               <>
                 <span className="chip prot">
@@ -586,6 +637,48 @@ export function Review({
                 >
                   Laisser les {hints.length} suggestions visibles
                 </button>
+              )}
+            </div>
+          )}
+          {back && !problem && (
+            <div className="report">
+              <p>
+                {spans.length
+                  ? count(spans.length, "code") +
+                    " replacé" +
+                    (spans.length > 1 ? "s" : "") +
+                    " par sa valeur d’origine"
+                  : "Aucun code replacé"}
+                {loose
+                  ? ", dont " +
+                    loose +
+                    " que l’IA avait reformulé" +
+                    (loose > 1 ? "s" : "") +
+                    " (crochets perdus ou mise en forme) : leur identifiant est exact."
+                  : "."}
+              </p>
+              {absent.length ? (
+                <details>
+                  <summary>
+                    {absent.length > 1
+                      ? absent.length +
+                        " valeurs du projet n’apparaissent pas dans cette réponse"
+                      : "Une valeur du projet n’apparaît pas dans cette réponse"}
+                  </summary>
+                  <p>
+                    Normal si la réponse ne parle pas de tout. Sinon, l’IA a
+                    peut-être omis ou remplacé un code.
+                  </p>
+                  <ul>
+                    {absent.map((e) => (
+                      <li key={e.token}>
+                        <span className="pill">{label(e)}</span> {e.value}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : (
+                <p>Toutes les valeurs du projet sont présentes.</p>
               )}
             </div>
           )}
@@ -738,11 +831,18 @@ export function Review({
             {back ? "Enregistrer la restitution" : "Exporter la copie"}
           </button>
           {!back && (
-            <small>
-              <Info />
-              Dans le fichier exporté, chaque libellé devient un marqueur [[…]]
-              que Plivoile sait restituer.
-            </small>
+            <>
+              <button className="secondary full" onClick={copyBrief}>
+                <ClipboardCopy />
+                Copier la consigne pour l’IA
+              </button>
+              <small>
+                <Info />
+                Dans le fichier exporté, chaque libellé devient un marqueur
+                [[…]] que Plivoile sait restituer. Collez la consigne dans l’IA
+                pour qu’elle les recopie à l’identique.
+              </small>
+            </>
           )}
         </footer>
       </aside>

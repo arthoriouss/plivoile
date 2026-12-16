@@ -5,6 +5,8 @@ import {
   locate,
   makeEntry,
   restore,
+  RestoreError,
+  missing,
   suggest,
   transform,
 } from "./engine";
@@ -37,19 +39,65 @@ describe("Pseudonymisation locale", () => {
       "rien",
       a.token.toLowerCase(),
       a.token + " [[FAUX]]",
-      a.token.slice(1),
+      a.token.slice(0, -3) + "]]",
     ])
       expect(() => restore(text, [a])).toThrow();
     expect(() => detect(a.token)).toThrow();
   });
-  it("signale un marqueur sans crochets ou tronqué", () => {
+  it("signale un marqueur tronqué et dit où", () => {
     const a = makeEntry("Horizon");
     const bare = a.token.slice(2, -2);
     for (const text of [
-      a.token + " " + bare,
-      a.token + " " + bare.slice(0, -4).toLowerCase(),
-    ])
+      a.token + "\n" + bare.slice(0, -4),
+      a.token + "\n" + bare.toLowerCase(),
+    ]) {
       expect(() => restore(text, [a])).toThrow(/incomplet/);
+      try {
+        restore(text, [a]);
+      } catch (e) {
+        expect(e).toBeInstanceOf(RestoreError);
+        expect((e as RestoreError).at).toBe(a.token.length + 1);
+      }
+    }
+  });
+  it("restitue un code exact rendu sans crochets, échappé ou en gras", () => {
+    const a = makeEntry("Horizon");
+    const b = makeEntry("Jeanne Morel", "PER");
+    const bare = b.token.slice(2, -2);
+    const text =
+      "Projet " +
+      bare +
+      ", **" +
+      bare +
+      "**, \\[\\[" +
+      bare +
+      "\\]\\] et " +
+      a.token +
+      " (" +
+      "[" +
+      bare +
+      "])";
+    const spans = restore(text, [a, b]);
+    expect(transform(text, spans)).toBe(
+      "Projet Jeanne Morel, **Jeanne Morel**, Jeanne Morel et Horizon (Jeanne Morel)",
+    );
+    expect(spans.filter((s) => s.loose)).toHaveLength(4);
+  });
+  it("ne restitue jamais un code proche ou d’une autre mission", () => {
+    const a = makeEntry("Horizon");
+    const other = makeEntry("Ailleurs");
+    // One digit changed: no value is restored by similarity.
+    const near = a.token.slice(2, -3) + (a.token.at(-3) === "A" ? "B" : "A");
+    expect(() => restore("Voir " + near, [a])).toThrow(/incomplet/);
+    expect(() => restore("Voir " + other.token, [a])).toThrow(/inconnu/);
+    // Glued to a word, an exact code still restores.
+    const glued = "Préparé par" + a.token.slice(2, -2) + "]";
+    expect(transform(glued, restore(glued, [a]))).toBe("Préparé parHorizon");
+  });
+  it("liste les valeurs du projet absentes d’une réponse", () => {
+    const a = makeEntry("Horizon");
+    const b = makeEntry("Jeanne Morel", "PER");
+    expect(missing(restore(a.token, [a, b]), [a, b])).toEqual([b]);
   });
   it("accepte un identifiant ordinaire proche d’un marqueur", () => {
     const a = makeEntry("Horizon");

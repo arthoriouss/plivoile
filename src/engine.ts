@@ -1,5 +1,11 @@
 export type Entry = { value: string; token: string; kind: string };
-export type Span = { start: number; end: number; entry: Entry };
+export type Span = {
+  start: number;
+  end: number;
+  entry: Entry;
+  // Restored from a code that had lost its brackets or gained formatting.
+  loose?: boolean;
+};
 const cap = "[A-ZÀ-ÖØ-Þ][\\p{L}'’-]*";
 // Small words inside a name: "rue de la Gare", "SCI Les Tilleuls d’Alsace".
 const link = "(?:de|du|des|la|le|les|d['’]|l['’]|aux|au|et|sur|en)";
@@ -360,27 +366,69 @@ function damagedMarker(known: Entry[]) {
     "iu",
   );
 }
-export function restore(text: string, known: Entry[], required = true) {
-  const byToken = new Map(known.map((e) => [e.token, e]));
-  const spans: Span[] = [];
-  const remaining = text.replace(
-    /\[\[[A-Z]+_[0-9A-F]{12}\]\]/g,
-    (token: string, start: number) => {
-      const entry = byToken.get(token);
-      if (!entry) throw Error("Marqueur inconnu ou issu d’une autre mission.");
-      spans.push({
-        start,
-        end: start + token.length,
-        entry: { ...entry, token: entry.value },
-      });
-      return "";
-    },
+// Where a reply cannot be restored, so that the user can find the place.
+export class RestoreError extends Error {
+  constructor(
+    message: string,
+    readonly at: number,
+  ) {
+    super(message);
+  }
+}
+// A code as an AI may hand it back: brackets lost, escaped by Markdown
+// ("\\[\\["), wrapped in bold or glued to a word. Only the exact kind and
+// twelve-digit identifier of a vault entry restores: never a near match.
+function looseMarker(known: Entry[]) {
+  const kinds = [...new Set(known.map((e) => e.kind))]
+    .filter((k) => /^[A-Z]+$/.test(k))
+    .sort((a, b) => b.length - a.length);
+  return new RegExp(
+    "(?:\\\\?\\[){0,2}(?:" +
+      kinds.join("|") +
+      ")_[0-9A-F]{12}(?![\\p{L}\\d_])(?:\\\\?\\]){0,2}",
+    "gu",
   );
-  if (/\[\[|\]\]/.test(remaining) || damagedMarker(known).test(remaining))
-    throw Error("Marqueur incomplet ou modifié. Corrigez le livrable.");
+}
+export function restore(text: string, known: Entry[], required = true) {
+  const byId = new Map(known.map((e) => [e.token.slice(2, -2), e]));
+  const spans: Span[] = [];
+  // Restored codes become blanks of the same length, so that what is left
+  // keeps the positions of the reply.
+  const remaining = !byId.size
+    ? text
+    : text.replace(looseMarker(known), (found: string, start: number) => {
+        const entry = byId.get(found.replace(/[\\[\]]/g, ""));
+        if (!entry) return found;
+        spans.push({
+          start,
+          end: start + found.length,
+          entry: { ...entry, token: entry.value },
+          ...(found === entry.token ? {} : { loose: true }),
+        });
+        return "\u0001".repeat(found.length);
+      });
+  const unknown = /\[\[[A-Z]+_[0-9A-F]{12}\]\]/.exec(remaining);
+  if (unknown)
+    throw new RestoreError(
+      "Marqueur inconnu ou issu d’une autre mission.",
+      unknown.index,
+    );
+  const broken =
+    /\[\[|\]\]/.exec(remaining) ?? damagedMarker(known).exec(remaining);
+  if (broken)
+    throw new RestoreError(
+      "Marqueur incomplet ou modifié. Corrigez le livrable.",
+      broken.index,
+    );
   if (required && !spans.length)
     throw Error("Aucun marqueur reconnu dans ce livrable.");
   return spans;
+}
+// The values of the mission that a reply does not mention: an AI may have
+// dropped a person or a company.
+export function missing(spans: Span[], known: Entry[]) {
+  const back = new Set(spans.map((s) => s.entry.value));
+  return known.filter((e) => !back.has(e.value));
 }
 const names: Record<string, string> = {
   EMAIL: "E-mail",
