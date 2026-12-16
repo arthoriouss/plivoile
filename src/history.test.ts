@@ -133,6 +133,22 @@ describe("historique des missions", () => {
     ).rejects.toThrow();
   });
 
+  it("garde les pixels d’origine d’une copie image à part, et les relit", async () => {
+    const store = createHistory(memoryBackend(), await key(), true);
+    const m = mission();
+    expect(m.events[0].originals).toBeUndefined();
+    const pixels = new Uint8Array([1, 2, 3]);
+    const originals = await store.keep(m.id, pixels);
+    const copied: Mission = { ...m, events: [{ ...m.events[0], originals }] };
+    await store.save(copied);
+    const [read] = (await store.list()).missions;
+    expect(read).toEqual(copied);
+    expect(await store.file(m.id, read.events[0].originals!)).toEqual(pixels);
+    await expect(
+      store.save({ ...m, events: [{ ...m.events[0], originals: "../x" }] }),
+    ).rejects.toThrow();
+  });
+
   it("scelle chaque fichier gardé et refuse un fichier altéré ou déplacé", async () => {
     const { backend, kept } = spy();
     const store = createHistory(backend, await key(), true);

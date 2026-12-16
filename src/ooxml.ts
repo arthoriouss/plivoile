@@ -3,6 +3,7 @@
 // metadata that names people, and the parts that cannot be checked.
 import { strToU8, unzipSync, zipSync, type Zippable } from "fflate";
 import { transform, type Span } from "./engine";
+import type { Crop } from "./pdfPixels";
 
 export const maxOfficeFile = 20_000_000;
 const maxUnzipped = 120_000_000;
@@ -16,6 +17,8 @@ export type Written = {
   text: string;
   /** How the copy was made, when the user should know it. */
   note?: string;
+  /** Pixels hidden by the copy's covers, to keep with the project. */
+  crops?: Crop[];
 };
 export type Office = {
   format: "docx" | "xlsx" | "pdf";
@@ -24,7 +27,12 @@ export type Office = {
   notes: string[];
   /** Confirmation asked before export, instead of the image one. */
   check?: string;
-  write: (spans: Spans, protect: string[]) => Written | Promise<Written>;
+  /** `originals`: pixels kept with the project, for a restitution. */
+  write: (
+    spans: Spans,
+    protect: string[],
+    originals?: Crop[],
+  ) => Written | Promise<Written>;
 };
 /** Word and Excel copies are written at once. */
 export type OfficeNow = Omit<Office, "write"> & {
