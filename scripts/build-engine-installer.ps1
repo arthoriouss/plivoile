@@ -1,8 +1,10 @@
-# Build an unsigned TEST installer that bundles the local engine.
+# Build an unsigned TEST installer that bundles the local engine, or with
+# -StageOnly prepare engine-stage for scripts/prepare-release.ps1.
 # Execute only from a reviewed checkout. Downloads pinned, hash-checked
 # dependencies and the GLiNER weights, then builds locally. Publishes nothing.
 param(
-    [string]$Python = '3.12'
+    [string]$Python = '3.12',
+    [switch]$StageOnly
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
@@ -46,6 +48,10 @@ try {
         Remove-Item Env:\HF_HUB_OFFLINE, Env:\TRANSFORMERS_OFFLINE -ErrorAction SilentlyContinue
     }
     $anchor = (Get-FileHash -LiteralPath (Join-Path $stage 'engine-manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($StageOnly) {
+        Write-Output "Engine staged in $stage (manifest $anchor). Nothing built or published."
+        return
+    }
     $env:PLIVOILE_ENGINE_MANIFEST_SHA256 = $anchor
     $env:PLIVOILE_TEST_STAGED_ENGINE = $stage
     $env:PLIVOILE_TEST_STAGED_ANCHOR = $anchor
