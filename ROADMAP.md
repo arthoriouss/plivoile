@@ -1,6 +1,6 @@
 # Plivoile roadmap
 
-Last updated: December 15, 2026.
+Last updated: December 16, 2026.
 
 This roadmap describes priorities, not a delivery schedule or a guarantee of results. The goal is to make Plivoile useful for accounting and statutory audit firms before making its engine more sophisticated.
 
@@ -11,9 +11,9 @@ This roadmap describes priorities, not a delivery schedule or a guarantee of res
 
 ## Starting point
 
-The distributed 0.1.0 pilot supports pasted text, TXT and simple DOCX files with rule-based detection, human review and an encrypted vault. From 0.2.1 the signed Windows release, like the test installer, ships a local hybrid engine (French rules, Presidio business recognizers and GLiNER ONNX FP16) that completes the rules during review, warms up at launch and stops on exit. Every update downloads the whole package; a separately signed engine download is the next step if updates become frequent. A vault can now be sealed with a per-user Windows key (no passphrase on that computer) or with a passphrase to open it elsewhere.
+The [Windows 0.3.0 pilot](README.md#what-the-windows-pilot-includes) accepts text, DOCX, XLSX and PDF, including local French OCR on pages without a text layer. The release installer bundles a hybrid engine with Presidio recognizers and GLiNER ONNX FP16. Updates currently download the full package. The optional [MCP connector](docs/mcp-connector.md) shares reviewed project copies with a separate client.
 
-The Python lab also includes CamemBERT and spaCy comparisons, PaddleOCR Small/Medium, and Excel and PDF pilots. Excel, PDF, OCR and complex Word structures are not features of the distributed binary.
+Availability in the fictional-data pilot does not establish Office fidelity, reliable OCR masking or suitability for client work. The lab also compares CamemBERT, spaCy and PaddleOCR. Their benchmark results do not describe the installed application.
 
 The status of individual pull requests lives on GitHub, not in this file. Branch CI results do not replace integrated main validation or user-machine acceptance testing.
 
@@ -43,7 +43,7 @@ Exit criteria: integrated checks pass, known limits are documented, no blocking 
 
 ## Phase 2 — Product integration
 
-Next priority, in small, independently testable increments. Default order, to adjust with Phase 1 feedback: standalone runtime, then hybrid detection in the workflow, then Word and Excel, then PDF, which carries the most risk.
+Next priority, in small, independently testable increments. Prioritize acceptance testing of the packaged runtime and review flow, then Word, Excel and PDF. Adjust this order using Phase 1 feedback.
 
 - [x] Prepare a standalone Windows runtime with provisioned models, verified versions and hashes, documented licenses, and no manual Python installation or downloads during analysis.
 - [x] Connect hybrid detection to the user workflow, preserve candidates and their sources, and make overlaps and decisions visible. Never export on the basis of an incomplete analysis presented as successful.
@@ -54,7 +54,7 @@ Next priority, in small, independently testable increments. Default order, to ad
 - [ ] Preserve existing vault compatibility, exports without overwriting and recovery after failure or cancellation.
 - [x] Mission history: list past missions, their vaults and generated copies and restorations from the interface, so the user can reopen a vault or find a file without browsing folders. Store only an encrypted local index; never filenames or excerpts in logs. Offer deletion and say plainly that a vault sealed with the Windows key is lost if the Windows account changes. Done as projects: one project per mission, with a name, an ongoing or done status, documents added under the same vault, and each written copy or restitution kept sealed with the project so it can be downloaded again.
 
-Exit criteria: an integrated experimental workflow works on a clean, offline Windows machine, with positive and negative tests per format. Enable a feature in a distribution only after validating its scope and limits.
+Exit criteria: an integrated experimental workflow works on a clean, offline Windows machine, with positive and negative tests per format. Validate scope and limitations before expanding availability beyond the fictional-data pilot.
 
 ## Phase 3 — User acceptance testing
 
@@ -81,7 +81,7 @@ Acceptance criteria for an optimization: a before/after comparison on comparable
 
 ## Technical reference points
 
-Measured baseline: [FP32 benchmark #53](https://github.com/arthoriouss/plivoile/actions/runs/49403856284), Linux runner, public synthetic corpora. The 192 v2 and A/B/C extension scenarios include development and holdout cases, excluding v1 and variants. Extension C was not included in the #53 baseline benchmark.
+Historical research baseline: [FP32 benchmark #53](https://github.com/arthoriouss/plivoile/actions/runs/49403856284), Linux runner, public synthetic corpora. The 192 v2 and A/B/C extension scenarios include development and holdout cases, excluding v1 and variants. Extension C was not included in the #53 baseline benchmark.
 
 | Metric                            | Baseline |  Indicative long-term target |
 | --------------------------------- | -------: | ---------------------------: |
@@ -93,6 +93,8 @@ Measured baseline: [FP32 benchmark #53](https://github.com/arthoriouss/plivoile/
 | Mean short v2 analysis            |   144 ms |                     < 200 ms |
 | Mean long v2 analysis             |   3.84 s | Define after Windows testing |
 | Authored v2 + extension scenarios |      192 |              1,000 gradually |
+
+For the separate desktop evaluation, see the [rules and recorded hybrid results](engine/README.md). Recorded responses do not test the installed Windows runtime. Do not compare coverage directly with exact recall.
 
 These are research reference points, not delivery commitments or sufficient privacy criteria. Sampled RSS is not a true peak. Linux timings do not predict Windows timings. Public holdouts are not blind tests. A high score guarantees neither a copy free of sensitive data nor restoration quality. Update the baseline after a validated comparison without erasing its history.
 
