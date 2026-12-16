@@ -1756,6 +1756,42 @@ test("réglages de détection au clavier : catégories et dictionnaire", async (
   await expect(button(page, "Exporter la copie")).toBeEnabled();
 });
 
+test("profils métier au clavier : un profil règle les catégories", async ({
+  page,
+}) => {
+  await tabTo(page, button(page, "Réglages"));
+  await page.keyboard.press("Enter");
+  await tabTo(page, button(page, "Détection"));
+  await page.keyboard.press("Enter");
+  const strict = page.getByRole("radio", { name: /^Protection renforcée/ });
+  const custom = page.getByRole("radio", { name: /^Personnalisé/ });
+  await expect(strict).toBeChecked();
+  await expect(custom).toBeDisabled();
+  // The arrow keys move through the profiles, as in any radio group.
+  await tabTo(page, strict);
+  await page.keyboard.press("ArrowDown");
+  const accounting = page.getByRole("radio", { name: /^Expertise comptable/ });
+  await expect(accounting).toBeChecked();
+  await expect(page.getByRole("status")).toHaveText(
+    "Profil « Expertise comptable » appliqué.",
+  );
+  await expect(
+    page.getByRole("heading", { name: "Catégories pseudonymisées 12/14" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("checkbox", { name: /^Références/ }),
+  ).not.toBeChecked();
+  // A category changed by hand: the choice becomes custom.
+  const emails = page.getByRole("checkbox", { name: /^E-mails/ });
+  await tabTo(page, emails);
+  await page.keyboard.press("Space");
+  await expect(custom).toBeChecked();
+  await expect(accounting).not.toBeChecked();
+  await tabTo(page, button(page, "Tout pseudonymiser"));
+  await page.keyboard.press("Enter");
+  await expect(strict).toBeChecked();
+});
+
 test("sans clé Windows, un dictionnaire existant bloque l’analyse sans être effacé", async ({
   page,
 }) => {

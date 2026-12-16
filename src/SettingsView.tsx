@@ -8,6 +8,8 @@ import {
   MAX_TERMS,
   forgetDictionary,
   keyUnavailable,
+  profileOf,
+  profiles,
   termKinds,
   termProblem,
   updateDetection,
@@ -148,6 +150,7 @@ function DetectionSettings() {
   const [saved, setSaved] = useState("");
   const locked = status !== "kept" && status !== "session";
   const on = detectedKinds.filter((k) => !prefs.off.includes(k)).length;
+  const profile = profileOf(prefs.off);
 
   async function change(next: Preferences, done: string) {
     setProblem(undefined);
@@ -209,6 +212,54 @@ function DetectionSettings() {
           >
             <span className="tag ok">Réversible</span>
           </Row>
+        </div>
+      </section>
+      <section aria-labelledby="settings-profile">
+        <h2 id="settings-profile">Profil métier</h2>
+        <div className="settings-list">
+          <p className="settings-note">
+            Un profil choisit les catégories masquées d’office et celles
+            seulement proposées, que vous protégez ou laissez visibles à la
+            révision. Montants et dates ne sont pas détectés : ils restent
+            visibles quel que soit le profil.
+          </p>
+          <fieldset className="kinds profiles" disabled={locked}>
+            <legend className="sr-only">Profil métier</legend>
+            {profiles.map((p) => (
+              <label key={p.id} className="kind">
+                <input
+                  type="radio"
+                  name="profile"
+                  checked={profile?.id === p.id}
+                  onChange={() =>
+                    void change(
+                      { ...prefs, off: [...p.signalled] },
+                      "Profil « " + p.name + " » appliqué.",
+                    )
+                  }
+                />
+                <span>
+                  {p.name}
+                  <span className="sub">{p.help}</span>
+                </span>
+              </label>
+            ))}
+            <label className="kind">
+              <input
+                type="radio"
+                name="profile"
+                checked={!profile}
+                disabled={!!profile}
+                readOnly
+              />
+              <span>
+                Personnalisé
+                <span className="sub">
+                  Cochez ou décochez les catégories ci-dessous.
+                </span>
+              </span>
+            </label>
+          </fieldset>
         </div>
       </section>
       <section aria-labelledby="settings-kinds">
