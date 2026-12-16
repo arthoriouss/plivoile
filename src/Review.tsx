@@ -10,16 +10,20 @@ import {
 import {
   ArrowDownToLine,
   ArrowLeft,
+  ClipboardCopy,
   FileText,
   Info,
   Plus,
+  Search,
   ShieldCheck,
 } from "lucide-react";
 import {
   kindName,
   labels,
   locate,
+  missing,
   restore,
+  RestoreError,
   suggest,
   transform,
   makeEntry,
@@ -28,9 +32,39 @@ import {
 } from "./engine";
 import { textCopy, type Source } from "./documents";
 import { save } from "./storage";
+
+// To paste before the documents in the AI tool, so that the codes come back
+// intact. Holds no value of the document.
+export const aiBrief =
+  "Ces documents sont pseudonymisés. Chaque code entre doubles crochets, comme [[PER_…]] ou [[ORG_…]], remplace une donnée confidentielle : personne, société, adresse, IBAN, numéro. Dans toutes tes réponses et dans tout document que tu produis :\n" +
+  "1. Recopie chaque code à l’identique, crochets compris, sans espace ni mise en forme à l’intérieur.\n" +
+  "2. Ne traduis pas, n’abrège pas, n’accorde pas et ne fusionne jamais deux codes ; n’en invente aucun.\n" +
+  "3. Pour désigner une personne, une société ou un lieu, réutilise son code plutôt qu’un pronom ou une description.\n" +
+  "4. Ne cherche pas à deviner la valeur d’origine d’un code.\n" +
+  "Les montants ne sont pas masqués : tu peux calculer avec.";
+// Where a reply breaks, as a line and an excerpt the user can search for.
+function located(text: string, e: unknown) {
+  const message = e instanceof Error ? e.message : String(e);
+  if (!(e instanceof RestoreError)) return message;
+  const line = text.slice(0, e.at).split("\n").length;
+  const excerpt = text
+    .slice(e.at, e.at + 40)
+    .split("\n")[0]
+    .trim();
+  return (
+    message + " Ligne " + line + (excerpt ? " : « " + excerpt + " »." : ".")
+  );
+}
 import type { MissionEvent } from "./history";
 import type { Analysis } from "./hybrid";
-import { clearMirror, echoed, follow, mirror, offsetOf } from "./syncPanes";
+import {
+  clearMirror,
+  echoed,
+  follow,
+  mirror,
+  offsetOf,
+  spotlight,
+} from "./syncPanes";
 
 export type Job = {
   source: Source;
@@ -221,7 +255,7 @@ export function Review({
         if (!spans.length)
           problem = "Sélectionnez au moins une valeur à protéger.";
       } catch (e) {
-        problem = (e as Error).message;
+        problem = located(text, e);
       }
       const hits = back
         ? spans.map((s) => ({ ...s, kind: "prot" as const }))
@@ -240,6 +274,64 @@ export function Review({
       return { active, visible, hints, spans, problem, hits, counts };
     }, [source.text, entries, ignored, dismissed, back, job.hints]);
   const label = (e: Entry) => names.get(e.token) ?? kindName(e.kind);
+  // What a reply leaves out, and the codes the AI had reshaped.
+  const absent = useMemo(
+    () => (back && !problem ? missing(spans, entries) : []),
+    [back, problem, spans, entries],
+  );
+  const loose = spans.filter((s) => s.loose).length;
+  async function copyBrief() {
+    try {
+      await navigator.clipboard.writeText(aiBrief);
+      onMessage(
+        "Consigne copiée. Collez-la dans l’IA avant vos documents pour qu’elle garde les codes intacts.",
+      );
+    } catch {
+      onMessage(
+        "Le presse-papiers n’est pas accessible : consigne non copiée.",
+      );
+    }
+  }
+
+  // The places of the suggestion on show, and the one last shown, so that
+  // Entrée walks through them in both sheets.
+  const hint = hints[0];
+  const places = useMemo(
+    () =>
+      hint === undefined
+        ? []
+        : hits.filter(
+            (h) =>
+              h.kind === "hint" && source.text.slice(h.start, h.end) === hint,
+          ),
+    [hits, hint, source.text],
+  );
+  const [shown, setShown] = useState({ hint: "", at: -1 });
+  const at = shown.hint === hint ? shown.at : -1;
+  function showNext() {
+    if (hint === undefined || !places.length) return;
+    const i = (at + 1) % places.length;
+    spotlight(
+      [sheetLeft.current, sheetRight.current],
+      places[i].start,
+      places[i].end,
+    );
+    setShown({ hint, at: i });
+  }
+  // Once the reader walks the suggestions, the next one is shown as soon as
+  // the last is settled.
+  const walking = useRef(false);
+  useEffect(() => {
+    if (!walking.current) return;
+    if (hint === undefined) return clearMirror();
+    showNext();
+    // Only a new suggestion moves the sheets, never a new render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hint]);
+  function settle(action: () => void) {
+    walking.current = true;
+    action();
+  }
 
   function protect(value: string, kind?: string) {
     value = value.trim();
@@ -282,7 +374,9 @@ export function Review({
     else if (images > 0 && !imagesOk)
       root.current?.querySelector<HTMLElement>("#images-ok")?.focus();
     else if (hints.length)
-      list.current?.querySelector<HTMLElement>(".suggestion button")?.focus();
+      list.current
+        ?.querySelector<HTMLElement>(".suggestion .actions button")
+        ?.focus();
   }
   async function exportCopy() {
     if (busy) return;
@@ -352,6 +446,18 @@ export function Review({
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       void exportCopy();
+    } else if (
+      e.key === "Enter" &&
+      !e.shiftKey &&
+      !e.altKey &&
+      hint !== undefined &&
+      !(e.target as HTMLElement).closest(
+        "button, a, input, select, textarea, summary, label",
+      )
+    ) {
+      e.preventDefault();
+      walking.current = true;
+      showNext();
     } else if (!typing && (e.key === "j" || e.key === "k")) {
       const boxes = [
         ...(list.current?.querySelectorAll<HTMLElement>(
@@ -492,6 +598,11 @@ export function Review({
           <div className="keys" aria-label="Raccourcis clavier">
             {!back && (
               <>
+                {hint !== undefined && (
+                  <span>
+                    <kbd>Entrée</kbd> voir la suggestion
+                  </span>
+                )}
                 <span>
                   <kbd>J</kbd>
                   <kbd>K</kbd> valeur suivante
@@ -518,10 +629,17 @@ export function Review({
           <h2>{back ? "Restitution" : "Vérification"}</h2>
           <div className="chips">
             {back ? (
-              <span className="chip prot">
-                {count(spans.length, "marqueur")} replacé
-                {spans.length > 1 ? "s" : ""}
-              </span>
+              <>
+                <span className="chip prot">
+                  {count(spans.length, "marqueur")} replacé
+                  {spans.length > 1 ? "s" : ""}
+                </span>
+                {!!absent.length && (
+                  <span className="chip todo">
+                    {absent.length} absent{absent.length > 1 ? "s" : ""}
+                  </span>
+                )}
+              </>
             ) : (
               <>
                 <span className="chip prot">
@@ -570,14 +688,35 @@ export function Review({
                   projet ou personne ?
                 </p>
               )}
+              {!!places.length && (
+                <button
+                  className="locate"
+                  onClick={() => {
+                    walking.current = true;
+                    showNext();
+                  }}
+                >
+                  <Search aria-hidden />
+                  {at < 0
+                    ? "Voir dans le document"
+                    : places.length > 1
+                      ? "Occurrence suivante"
+                      : "Revoir dans le document"}
+                  <span className="where" aria-live="polite">
+                    {at >= 0 && at + 1 + " sur " + places.length}
+                  </span>
+                </button>
+              )}
               <div className="actions">
                 <button
                   className="primary"
                   aria-label={"Protéger « " + hints[0] + " »"}
                   onClick={() =>
-                    protect(
-                      hints[0],
-                      job.hints?.includes(hints[0]) ? "LOC" : undefined,
+                    settle(() =>
+                      protect(
+                        hints[0],
+                        job.hints?.includes(hints[0]) ? "LOC" : undefined,
+                      ),
                     )
                   }
                 >
@@ -585,7 +724,9 @@ export function Review({
                 </button>
                 <button
                   className="secondary"
-                  onClick={() => setDismissed([...dismissed, hints[0]])}
+                  onClick={() =>
+                    settle(() => setDismissed([...dismissed, hints[0]]))
+                  }
                 >
                   Laisser visible
                 </button>
@@ -597,6 +738,48 @@ export function Review({
                 >
                   Laisser les {hints.length} suggestions visibles
                 </button>
+              )}
+            </div>
+          )}
+          {back && !problem && (
+            <div className="report">
+              <p>
+                {spans.length
+                  ? count(spans.length, "code") +
+                    " replacé" +
+                    (spans.length > 1 ? "s" : "") +
+                    " par sa valeur d’origine"
+                  : "Aucun code replacé"}
+                {loose
+                  ? ", dont " +
+                    loose +
+                    " que l’IA avait reformulé" +
+                    (loose > 1 ? "s" : "") +
+                    " (crochets perdus ou mise en forme) : leur identifiant est exact."
+                  : "."}
+              </p>
+              {absent.length ? (
+                <details>
+                  <summary>
+                    {absent.length > 1
+                      ? absent.length +
+                        " valeurs du projet n’apparaissent pas dans cette réponse"
+                      : "Une valeur du projet n’apparaît pas dans cette réponse"}
+                  </summary>
+                  <p>
+                    Normal si la réponse ne parle pas de tout. Sinon, l’IA a
+                    peut-être omis ou remplacé un code.
+                  </p>
+                  <ul>
+                    {absent.map((e) => (
+                      <li key={e.token}>
+                        <span className="pill">{label(e)}</span> {e.value}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : (
+                <p>Toutes les valeurs du projet sont présentes.</p>
               )}
             </div>
           )}
@@ -768,11 +951,18 @@ export function Review({
             {back ? "Enregistrer la restitution" : "Exporter la copie"}
           </button>
           {!back && (
-            <small>
-              <Info />
-              Dans le fichier exporté, chaque libellé devient un marqueur [[…]]
-              que Plivoile sait restituer.
-            </small>
+            <>
+              <button className="secondary full" onClick={copyBrief}>
+                <ClipboardCopy />
+                Copier la consigne pour l’IA
+              </button>
+              <small>
+                <Info />
+                Dans le fichier exporté, chaque libellé devient un marqueur
+                [[…]] que Plivoile sait restituer. Collez la consigne dans l’IA
+                pour qu’elle les recopie à l’identique.
+              </small>
+            </>
           )}
         </footer>
       </aside>

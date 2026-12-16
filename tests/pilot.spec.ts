@@ -119,6 +119,49 @@ test("une suggestion non tranchée bloque l’export, une phrase courte le coffr
   await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
   await expect(save).toBeEnabled();
 });
+test("une suggestion se montre dans les deux feuilles, Entrée passe à la suivante", async ({
+  page,
+}) => {
+  const filler = "Le chiffre d’affaires progresse cette année.\n\n".repeat(80);
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
+    name: "note.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(
+      filler +
+        "Le contrat Horizon a été renouvelé.\n\n" +
+        filler +
+        "Le contrat Horizon reste ouvert.\n\nContact : jean.martin@example.org",
+    ),
+  });
+  await expect(
+    page.getByText("« Horizon » est peut-être sensible"),
+  ).toBeVisible();
+  const shown = () =>
+    page.evaluate(() =>
+      [...(CSS.highlights.get("plivoile-sync") ?? [])].map(String),
+    );
+  const top = () =>
+    page
+      .locator(".sheet")
+      .first()
+      .evaluate((s) => s.scrollTop);
+  const locate = page.locator(".suggestion .locate");
+  await expect(locate).toHaveText("Voir dans le document");
+  await page.locator(".review").focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(shown).toEqual(["Horizon", "Horizon"]);
+  await expect(locate).toContainText("Occurrence suivante1 sur 2");
+  const first = await top();
+  expect(first).toBeGreaterThan(0);
+  await page.keyboard.press("Enter");
+  await expect(locate).toContainText("2 sur 2");
+  await expect.poll(top).toBeGreaterThan(first);
+  await expect.poll(shown).toEqual(["Horizon", "Horizon"]);
+  // Settled, the suggestion leaves nothing highlighted behind it.
+  await button(page, "Laisser visible").click();
+  await expect(page.locator(".suggestion")).toHaveCount(0);
+  await expect.poll(shown).toEqual([]);
+});
 test("Word modifié en place, images confirmées, puis restitué dans le même document", async ({
   page,
 }) => {
@@ -612,6 +655,48 @@ test("un marqueur inconnu bloque la restitution", async ({ page }) => {
   await page.getByLabel("Texte", { exact: true }).fill("[[PER_000000000000]]");
   await button(page, "Vérifier").click();
   await expect(page.getByRole("alert")).toContainText("inconnu");
+  await expect(button(page, "Enregistrer la restitution")).toBeDisabled();
+});
+test("une réponse d’IA aux codes reformulés est restituée avec un rapport", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await button(page, "Laisser visible").click();
+  await button(page, "Copier la consigne pour l’IA").click();
+  await expect(page.getByRole("status")).toContainText("Consigne copiée");
+  const brief = await page.evaluate(() => navigator.clipboard.readText());
+  expect(brief).toContain("à l’identique");
+  expect(brief).not.toMatch(/\[\[[A-Z]+_[0-9A-F]{12}\]\]/);
+  const [copyFile] = await download(page, "Exporter la copie");
+  const codes = copyFile.toString().match(/\[\[[A-Z]+_[0-9A-F]{12}\]\]/g)!;
+  const person = codes.find((c) => c.startsWith("[[PER_"))!;
+  // The AI writes a new document: one code in bold without its brackets.
+  const reply =
+    "Synthèse pour **" + person.slice(2, -2) + "** : rendez-vous confirmé.";
+  await button(page, "Retour").click();
+  await button(page, "Restituer").click();
+  await page.getByLabel("Texte", { exact: true }).fill(reply);
+  await button(page, "Vérifier").click();
+  await expect(page.locator(".report")).toContainText(
+    "1 code replacé par sa valeur d’origine, dont 1 que l’IA avait reformulé",
+  );
+  await expect(page.locator(".report summary")).toContainText(
+    "n’apparaissent pas dans cette réponse",
+  );
+  const [restored] = await download(page, "Enregistrer la restitution");
+  expect(restored.toString()).toBe(
+    "Synthèse pour **Jean Martin** : rendez-vous confirmé.",
+  );
+  // One digit changed: blocked, with the line to correct.
+  await button(page, "Retour").click();
+  await button(page, "Restituer").click();
+  const near = person.slice(0, -3) + (person.at(-3) === "A" ? "B" : "A") + "]]";
+  await page.getByLabel("Texte", { exact: true }).fill("Bonjour\n" + near);
+  await button(page, "Vérifier").click();
+  await expect(page.getByRole("alert")).toContainText("Ligne 2");
   await expect(button(page, "Enregistrer la restitution")).toBeDisabled();
 });
 // Stand-in for the local hybrid worker: no Python, no model, no network.
