@@ -271,10 +271,12 @@ test("Excel modifié en place puis restitué dans le même classeur", async ({
   );
 });
 // Fictional one-page PDF written by hand: two lines of Helvetica text.
-function simplePdf(lines: string[]) {
-  const content = lines
-    .map((l, i) => `BT /F1 14 Tf 72 ${760 - 24 * i} Td (${l}) Tj ET`)
-    .join("\n");
+function simplePdf(lines: string[], drawn = "") {
+  const content =
+    drawn ||
+    lines
+      .map((l, i) => `BT /F1 14 Tf 72 ${760 - 24 * i} Td (${l}) Tj ET`)
+      .join("\n");
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -372,6 +374,24 @@ test("PDF protégé ou numérisé : refus explicite", async ({ page }) => {
     buffer: Buffer.from("%PDF-1.4\nrien\n%%EOF\n"),
   });
   await expect(page.getByRole("status")).toContainText("PDF illisible");
+});
+test("PDF au texte dessiné, sans image : refus explicite", async ({ page }) => {
+  // Each letter drawn as its own shape, as "Microsoft Print to PDF" may do.
+  const shapes = Array.from(
+    { length: 60 },
+    (_, i) =>
+      `${72 + (i % 30) * 14} ${760 - Math.floor(i / 30) * 24} 9 12 re f`,
+  ).join("\n");
+  const input = page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]');
+  await input.setInputFiles({
+    name: "imprime.pdf",
+    mimeType: "application/pdf",
+    buffer: simplePdf([], shapes),
+  });
+  await expect(page.getByRole("status")).toContainText(
+    "Microsoft Print to PDF",
+    { timeout: 30000 },
+  );
 });
 test("un marqueur inconnu bloque la restitution", async ({ page }) => {
   await button(page, "Essayer un exemple").click();
@@ -724,4 +744,90 @@ test("le bouton de choix du coffre garde son icône sur la même ligne", async (
   const pick = page.locator(".filebutton");
   const box = await pick.boundingBox();
   expect(box?.height).toBeLessThanOrEqual(34);
+});
+// Long enough to scroll; each address shows as a shorter label in the copy.
+const longNote = Array.from(
+  { length: 90 },
+  (_, i) =>
+    `Paragraphe ${i + 1} : écrire à contact.dossier${i + 1}@cabinet-fictif.fr pour la revue du dossier annuel, puis classer la réponse.`,
+).join("\n\n");
+// Source offset of the text at the top of a sheet.
+const topOffset = (sheet: import("@playwright/test").Locator) =>
+  sheet.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const x = box.left + parseFloat(getComputedStyle(el).paddingLeft) + 2;
+    const caret = document.caretRangeFromPoint(x, box.top + 2);
+    const segment = caret?.startContainer.parentElement?.closest("[data-at]");
+    if (!caret || !segment || !el.contains(segment)) return -1;
+    const at = Number(segment.getAttribute("data-at"));
+    return segment.hasAttribute("data-plain") ? at + caret.startOffset : at;
+  });
+const synced = (page: Page) =>
+  page.evaluate(() => {
+    const h = CSS.highlights.get("plivoile-sync");
+    return h ? [...h].map((r) => r.toString()).join("") : "";
+  });
+test("côte à côte, défilement et sélection suivent dans les deux volets", async ({
+  page,
+}) => {
+  await page.getByLabel("Texte", { exact: true }).fill(longNote);
+  await button(page, "Analyser").click();
+  const [left, right] = [
+    page.locator(".sheet").first(),
+    page.locator(".sheet").nth(1),
+  ];
+  await expect(right.locator(".pill").first()).toBeVisible();
+  // Scrolling one sheet brings the same passage to the top of the other,
+  // although the labels are shorter than the addresses they replace.
+  for (const [from, to] of [
+    [left, right],
+    [right, left],
+  ]) {
+    await from.evaluate((el) => {
+      el.scrollTop = el.scrollHeight * 0.55;
+    });
+    await expect
+      .poll(async () =>
+        Math.abs((await topOffset(from)) - (await topOffset(to))),
+      )
+      .toBeLessThan(120);
+  }
+  expect(await right.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  // A word selected in the original is highlighted in the copy.
+  await left.evaluate((el) => {
+    const segment = [...el.querySelectorAll("[data-plain]")].find((s) =>
+      s.textContent!.includes("Paragraphe 40 "),
+    )!;
+    const text = segment.firstChild!;
+    const start = text.textContent!.indexOf("revue");
+    const range = document.createRange();
+    range.setStart(text, start);
+    range.setEnd(text, start + "revue".length);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  await expect.poll(() => synced(page)).toBe("revue");
+  // A selection across an address shows its label whole in the copy.
+  await left.evaluate((el) => {
+    const mark = el.querySelector("mark.prot")!;
+    const range = document.createRange();
+    range.setStart(mark.firstChild!, 3);
+    range.setEnd(mark.firstChild!, 8);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  await expect.poll(() => synced(page)).toMatch(/^E-mail/);
+  // A click on a label in the copy shows the address in the original.
+  await page.evaluate(() => getSelection()!.removeAllRanges());
+  const pill = right.locator(".pill").nth(5);
+  await pill.scrollIntoViewIfNeeded();
+  await pill.click();
+  await expect
+    .poll(() => synced(page))
+    .toBe("contact.dossier6@cabinet-fictif.fr");
+  // Elsewhere, a click clears it; one view alone has nothing to link.
+  await page.locator(".sheet").first().locator("[data-plain]").first().click();
+  await expect.poll(() => synced(page)).toBe("");
+  await button(page, "Original").click();
+  await expect(page.locator(".sheet")).toHaveCount(1);
 });
