@@ -125,6 +125,17 @@ export function confidenceOf(lines: OcrLine[]) {
 
 const legible = /[\p{L}\p{N}]/u;
 
+/** Whether a line was read too poorly to tell what it holds. */
+function unreadable(line: OcrLine) {
+  const words = line.words.filter(
+    (w) => legible.test(w.text) && !leader.test(w.text),
+  );
+  const doubtful = words.filter(
+    (w) => w.confidence < unsure && w.text.trim().length > 1,
+  ).length;
+  return doubtful >= 2 && confidenceOf([{ ...line, words }]).mean < refused;
+}
+
 /**
  * The first line read too poorly, counted from 1, or 0. A page may read well
  * on the whole and hold one line that could not be read, as where a frame
@@ -132,28 +143,27 @@ const legible = /[\p{L}\p{N}]/u;
  * a letter or a digit are left out: lines and specks read as "|" or "—".
  */
 export function illegibleLine(lines: OcrLine[]) {
-  for (const [i, line] of lines.entries()) {
-    const words = line.words.filter(
-      (w) => legible.test(w.text) && !leader.test(w.text),
-    );
-    const doubtful = words.filter(
-      (w) => w.confidence < unsure && w.text.trim().length > 1,
-    ).length;
-    if (doubtful >= 2 && confidenceOf([{ ...line, words }]).mean < refused)
-      return i + 1;
-  }
-  return 0;
+  return lines.findIndex(unreadable) + 1;
 }
 
-/** Refuses a page read too poorly to protect what it holds. */
+/** The text of a line as the copy reads it: words split by one space. */
+export const lineText = (line: OcrLine) =>
+  line.words
+    .map((w) => w.text.trim())
+    .filter(Boolean)
+    .join(" ");
+
+/**
+ * Refuses a page read too poorly to protect what it holds. A page that reads
+ * well may still hold lines that could not be read: their text is returned,
+ * to be masked whole unless a person checks them against the original.
+ */
 export function checkPage(n: number, lines: OcrLine[]) {
   const c = confidenceOf(lines);
-  if (c.chars && c.mean >= refused && illegibleLine(lines))
-    fail(
-      "Page " +
-        n +
-        " : une ligne n’a pas pu être lue de façon fiable, par exemple sous un cadre qui chevauche le texte. Une valeur qu’elle contient resterait visible dans la copie : export impossible. Utilisez le PDF d’origine ou corrigez la mise en page.",
-    );
+  const illegible =
+    c.chars && c.mean >= refused
+      ? lines.filter(unreadable).map(lineText).filter(Boolean)
+      : [];
   if (c.chars && c.mean < refused)
     fail(
       "Page " +
@@ -162,7 +172,7 @@ export function checkPage(n: number, lines: OcrLine[]) {
         Math.round(c.mean) +
         " % de confiance). Une valeur mal lue resterait visible dans la copie : export impossible. Utilisez un scan plus net (300 dpi, page droite) ou le PDF d’origine.",
     );
-  return c;
+  return { ...c, illegible };
 }
 
 /**

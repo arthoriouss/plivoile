@@ -26,7 +26,7 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { detectWith, type Entry, type Preferences } from "./engine";
+import { detectWith, maskLines, type Entry, type Preferences } from "./engine";
 import { detectionPreferences, loadDetection } from "./detection";
 import {
   analyzeHybrid,
@@ -292,9 +292,15 @@ function App() {
       throw Error("Ouvrez le coffre de la mission avant de restaurer.");
     // The detection settings apply to a new copy, never to a restitution.
     const prefs = back ? undefined : detectionPreferences();
-    const { entries, withheld } = prefs
+    const detected = prefs
       ? detectWith(source.text, vault, prefs)
       : { entries: vault, withheld: [] };
+    const { withheld } = detected;
+    // Lines text recognition could not read are masked whole, whatever the
+    // settings: only a person who checked the original may leave one visible.
+    const entries = back
+      ? detected.entries
+      : maskLines(source.office?.illegible ?? [], detected.entries, vault);
     const next = [...vault, ...entries.filter((e) => !vault.includes(e))];
     if (next.length > 500)
       throw Error("Limite de 500 valeurs par mission atteinte.");

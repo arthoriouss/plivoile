@@ -99,6 +99,8 @@ export async function readPdf(
   const ocr = recognizer();
   const read: number[] = [];
   let uncertain = 0;
+  const illegible: string[] = [];
+  const illegiblePages: number[] = [];
   try {
     for (let n = 1; n <= doc.numPages; n++) {
       const page = await doc.getPage(n);
@@ -148,7 +150,12 @@ export async function readPdf(
             }
           }
         canvas.width = canvas.height = 0;
-        uncertain += checkPage(n, lines).uncertain;
+        const checked = checkPage(n, lines);
+        uncertain += checked.uncertain;
+        if (checked.illegible.length) {
+          illegible.push(...checked.illegible);
+          illegiblePages.push(n);
+        }
         items = ocrRuns(
           lines,
           (x, y) => viewport.convertToPdfPoint(...back(x, y)) as number[],
@@ -218,8 +225,22 @@ export async function readPdf(
                 (uncertain > 1 ? " mots incertains" : " mot incertain")
               : "") +
             ". Relisez le texte extrait : une valeur mal lue n’est pas détectée et resterait visible dans l’image de la copie.",
+          ...(illegible.length
+            ? [
+                (illegible.length > 1
+                  ? illegible.length + " lignes illisibles"
+                  : "Une ligne illisible") +
+                  " (page" +
+                  (illegiblePages.length > 1 ? "s " : " ") +
+                  illegiblePages.join(", ") +
+                  ") " +
+                  (illegible.length > 1 ? "sont masquées" : "est masquée") +
+                  " en entier dans la copie, par exemple sous un cadre qui chevauche le texte. Ne laissez une ligne visible qu’après l’avoir vérifiée dans l’original.",
+              ]
+            : []),
         ]
       : [],
+    ...(illegible.length && { illegible: [...new Set(illegible)] }),
     check: read.length
       ? "J’ai comparé chaque page de la copie à l’original : aucune donnée à protéger n’y reste visible, y compris dans les pages lues par reconnaissance de texte."
       : "J’ai vérifié " +

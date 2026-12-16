@@ -28,6 +28,8 @@ export type Office = {
   notes: string[];
   /** A PDF with pages read by text recognition. */
   scanned?: boolean;
+  /** Lines read too poorly to tell what they hold: masked whole by default. */
+  illegible?: string[];
   /** Confirmation asked before export, instead of the image one. */
   check?: string;
   /** `originals`: pixels kept with the project, for a restitution. */
