@@ -26,6 +26,6 @@ it.skipIf(!path || !existsSync(path))("hybrid pipeline coverage", () => {
   print(report, "HYBRID");
   // Floors measured with the gliner-multi-v21 recording; the model's own
   // guesses without context are hints, not markers.
-  expect(rate(report.total)).toBeGreaterThanOrEqual(0.89);
+  expect(rate(report.total)).toBeGreaterThanOrEqual(0.91);
   expect(report.total.falsePositives).toBeLessThanOrEqual(16);
 });

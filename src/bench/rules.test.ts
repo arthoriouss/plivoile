@@ -19,7 +19,7 @@ describe("synthetic benchmark of the detection rules", () => {
   // The holdout split was never used to write the rules: it is the honest
   // figure. Measured: 75.5 % overall, 72 % holdout, 16 false positives.
   it("keeps the measured coverage", () => {
-    expect(rate(report.total)).toBeGreaterThanOrEqual(0.78);
+    expect(rate(report.total)).toBeGreaterThanOrEqual(0.81);
     expect(rate(report.bySplit.holdout)).toBeGreaterThanOrEqual(0.74);
     expect(report.total.falsePositives).toBeLessThanOrEqual(16);
   });

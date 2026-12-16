@@ -208,6 +208,22 @@ describe("Aide à la vérification", () => {
 describe("Règles sans valeur connue", () => {
   const found = (text: string) =>
     detect(text).map((e) => e.kind + " " + e.value);
+  it("tolère le bruit OCR après une étiquette, pas ailleurs", () => {
+    expect(found("Contact : lea @ example . invalid")).toEqual([
+      "EMAIL lea @ example . invalid",
+    ]);
+    expect(found("Tél : 06.00.00.00.0O")).toEqual(["TEL 06.00.00.00.0O"]);
+    expect(found("SIREN : 000 000 0II")).toEqual(["SIREN 000 000 0II"]);
+    expect(found("Tél : +33 (0)1 00 00 00 00")).toEqual([
+      "TEL +33 (0)1 00 00 00 00",
+    ]);
+    expect(found("Domicilié au 8 sente des Nuées")).toEqual([
+      "ADR 8 sente des Nuées",
+    ]);
+    // Without a label, letters among digits are not a number.
+    expect(found("Lot 06.00.00.00.0O et code OIOIOIOII.")).toEqual([]);
+    expect(found("Rendez-vous @ 10h au bureau.")).toEqual([]);
+  });
   it("lit les accents décomposés et garde la forme du document", () => {
     const text =
       "Élise est née le 04/05/1990, signé Élise Brumelune.".normalize("NFD");
