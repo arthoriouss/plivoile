@@ -13,6 +13,7 @@ import {
   FileText,
   Info,
   Plus,
+  Search,
   ShieldCheck,
 } from "lucide-react";
 import {
@@ -30,7 +31,14 @@ import type { Source } from "./documents";
 import { save } from "./storage";
 import type { MissionEvent } from "./history";
 import type { Analysis } from "./hybrid";
-import { clearMirror, echoed, follow, mirror, offsetOf } from "./syncPanes";
+import {
+  clearMirror,
+  echoed,
+  follow,
+  mirror,
+  offsetOf,
+  spotlight,
+} from "./syncPanes";
 
 export type Job = {
   source: Source;
@@ -236,6 +244,46 @@ export function Review({
     }, [source.text, entries, ignored, dismissed, back, job.hints]);
   const label = (e: Entry) => names.get(e.token) ?? kindName(e.kind);
 
+  // The places of the suggestion on show, and the one last shown, so that
+  // Entrée walks through them in both sheets.
+  const hint = hints[0];
+  const places = useMemo(
+    () =>
+      hint === undefined
+        ? []
+        : hits.filter(
+            (h) =>
+              h.kind === "hint" && source.text.slice(h.start, h.end) === hint,
+          ),
+    [hits, hint, source.text],
+  );
+  const [shown, setShown] = useState({ hint: "", at: -1 });
+  const at = shown.hint === hint ? shown.at : -1;
+  function showNext() {
+    if (hint === undefined || !places.length) return;
+    const i = (at + 1) % places.length;
+    spotlight(
+      [sheetLeft.current, sheetRight.current],
+      places[i].start,
+      places[i].end,
+    );
+    setShown({ hint, at: i });
+  }
+  // Once the reader walks the suggestions, the next one is shown as soon as
+  // the last is settled.
+  const walking = useRef(false);
+  useEffect(() => {
+    if (!walking.current) return;
+    if (hint === undefined) return clearMirror();
+    showNext();
+    // Only a new suggestion moves the sheets, never a new render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hint]);
+  function settle(action: () => void) {
+    walking.current = true;
+    action();
+  }
+
   function protect(value: string, kind?: string) {
     value = value.trim();
     if (!value || !source.text.includes(value) || value.includes("\n"))
@@ -277,7 +325,9 @@ export function Review({
     else if (images > 0 && !imagesOk)
       root.current?.querySelector<HTMLElement>("#images-ok")?.focus();
     else if (hints.length)
-      list.current?.querySelector<HTMLElement>(".suggestion button")?.focus();
+      list.current
+        ?.querySelector<HTMLElement>(".suggestion .actions button")
+        ?.focus();
   }
   async function exportCopy() {
     if (busy) return;
@@ -341,6 +391,18 @@ export function Review({
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       void exportCopy();
+    } else if (
+      e.key === "Enter" &&
+      !e.shiftKey &&
+      !e.altKey &&
+      hint !== undefined &&
+      !(e.target as HTMLElement).closest(
+        "button, a, input, select, textarea, summary, label",
+      )
+    ) {
+      e.preventDefault();
+      walking.current = true;
+      showNext();
     } else if (!typing && (e.key === "j" || e.key === "k")) {
       const boxes = [
         ...(list.current?.querySelectorAll<HTMLElement>(
@@ -481,6 +543,11 @@ export function Review({
           <div className="keys" aria-label="Raccourcis clavier">
             {!back && (
               <>
+                {hint !== undefined && (
+                  <span>
+                    <kbd>Entrée</kbd> voir la suggestion
+                  </span>
+                )}
                 <span>
                   <kbd>J</kbd>
                   <kbd>K</kbd> valeur suivante
@@ -559,14 +626,35 @@ export function Review({
                   projet ou personne ?
                 </p>
               )}
+              {!!places.length && (
+                <button
+                  className="locate"
+                  onClick={() => {
+                    walking.current = true;
+                    showNext();
+                  }}
+                >
+                  <Search aria-hidden />
+                  {at < 0
+                    ? "Voir dans le document"
+                    : places.length > 1
+                      ? "Occurrence suivante"
+                      : "Revoir dans le document"}
+                  <span className="where" aria-live="polite">
+                    {at >= 0 && at + 1 + " sur " + places.length}
+                  </span>
+                </button>
+              )}
               <div className="actions">
                 <button
                   className="primary"
                   aria-label={"Protéger « " + hints[0] + " »"}
                   onClick={() =>
-                    protect(
-                      hints[0],
-                      job.hints?.includes(hints[0]) ? "LOC" : undefined,
+                    settle(() =>
+                      protect(
+                        hints[0],
+                        job.hints?.includes(hints[0]) ? "LOC" : undefined,
+                      ),
                     )
                   }
                 >
@@ -574,7 +662,9 @@ export function Review({
                 </button>
                 <button
                   className="secondary"
-                  onClick={() => setDismissed([...dismissed, hints[0]])}
+                  onClick={() =>
+                    settle(() => setDismissed([...dismissed, hints[0]]))
+                  }
                 >
                   Laisser visible
                 </button>
