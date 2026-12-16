@@ -39,6 +39,7 @@ import { connector } from "./connector";
 import { PrivacySummary, type Confirmation } from "./PrivacySummary";
 import { summarizePrivacy } from "./privacyStats";
 import { save } from "./storage";
+import { find, marks, outside, type Hit } from "./marks";
 
 // To paste before the documents in the AI tool, so that the codes come back
 // intact. Holds no value of the document.
@@ -110,37 +111,8 @@ type Props = {
   onCancel: () => void;
 };
 type View = "original" | "split" | "copy";
-type Mark = { start: number; end: number; kind: "prot" | "risk" | "hint" };
-type Hit = Mark & { entry?: Entry };
 
 const count = (n: number, word: string) => n + " " + word + (n > 1 ? "s" : "");
-function find(text: string, value: string) {
-  const hits: number[] = [];
-  for (let i = text.indexOf(value); i !== -1; i = text.indexOf(value, i + 1))
-    hits.push(i);
-  return hits;
-}
-// Combine protected spans with visible values and suggestions, first come wins.
-function marks(
-  text: string,
-  spans: Span[],
-  visible: string[],
-  hints: string[],
-) {
-  const all: Hit[] = spans.map((s) => ({ ...s, kind: "prot" }));
-  for (const [list, kind] of [
-    [visible, "risk"],
-    [hints, "hint"],
-  ] as const)
-    for (const value of list)
-      for (const start of find(text, value))
-        all.push({ start, end: start + value.length, kind });
-  all.sort((a, b) => a.start - b.start);
-  const kept: Hit[] = [];
-  for (const m of all)
-    if (!kept.length || m.start >= kept.at(-1)!.end) kept.push(m);
-  return kept;
-}
 
 function Sheet({
   text,
@@ -301,21 +273,32 @@ export function Review({
     } catch (e) {
       problem = located(text, e);
     }
-    const hits = back
+    // A suggestion already hidden wherever it appears has nothing to decide.
+    const offered = hints.filter((h) => outside(text, spans, h));
+    const hits: Hit[] = back
       ? spans.map((s) => ({ ...s, kind: "prot" as const }))
       : marks(
           text,
           spans,
           [...visible.map((e) => e.value), ...dismissed],
-          hints,
+          offered,
         );
     const counts = new Map(
-      [...entries.map((e) => e.value), ...hints.slice(0, 1)].map((v) => [
+      [...entries.map((e) => e.value), ...offered.slice(0, 1)].map((v) => [
         v,
         find(text, v).length,
       ]),
     );
-    return { active, visible, hints, spans, problem, hits, counts, left };
+    return {
+      active,
+      visible,
+      hints: offered,
+      spans,
+      problem,
+      hits,
+      counts,
+      left,
+    };
   }, [
     source.text,
     entries,
