@@ -373,25 +373,161 @@ test("PDF protégé ou numérisé : refus explicite", async ({ page }) => {
     mimeType: "application/pdf",
     buffer: Buffer.from("%PDF-1.4\nrien\n%%EOF\n"),
   });
-  await expect(page.getByRole("status")).toContainText("PDF illisible");
+  // The dev server serves pdf.js slowly on first use.
+  await expect(page.getByRole("status")).toContainText("PDF illisible", {
+    timeout: 30000,
+  });
 });
-test("PDF au texte dessiné, sans image : refus explicite", async ({ page }) => {
-  // Each letter drawn as its own shape, as "Microsoft Print to PDF" may do.
-  const shapes = Array.from(
-    { length: 60 },
-    (_, i) =>
-      `${72 + (i % 30) * 14} ${760 - Math.floor(i / 30) * 24} 9 12 re f`,
-  ).join("\n");
+// A scan: one JPEG per page, no text layer. The page is drawn in the
+// browser from fictional lines, at 150 dpi.
+// A scanned page: an image of `lines`, scribbled over when `noise`, printed
+// sideways when `sideways`.
+async function scanPdf(
+  page: Page,
+  lines: string[],
+  { noise = false, sideways = false } = {},
+) {
+  const jpeg = await page.evaluate(
+    ([lines, noise, sideways]) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1240;
+      canvas.height = 1754;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#222";
+      ctx.font = "34px Arial";
+      if (sideways) {
+        ctx.translate(0, canvas.height);
+        ctx.rotate(-Math.PI / 2);
+      }
+      (lines as string[]).forEach((l, i) => ctx.fillText(l, 150, 220 + 60 * i));
+      // Scribbles in place of text: nothing a reader could make out.
+      if (noise) {
+        let seed = 7;
+        const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+        ctx.lineWidth = 3;
+        for (let i = 0; i < 400; i++) {
+          ctx.beginPath();
+          ctx.moveTo(150 + next() * 900, 200 + next() * 500);
+          ctx.lineTo(150 + next() * 900, 200 + next() * 500);
+          ctx.stroke();
+        }
+      }
+      return canvas.toDataURL("image/jpeg", 0.9).split(",")[1];
+    },
+    [lines, noise, sideways] as const,
+  );
+  const image = Buffer.from(jpeg, "base64");
+  const content = "q 595 0 0 842 0 0 cm /Im1 Do Q";
+  const parts: (string | Buffer)[] = [];
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im1 4 0 R >> >> /Contents 5 0 R >>",
+    [
+      `<< /Type /XObject /Subtype /Image /Width 1240 /Height 1754 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${image.length} >>\nstream\n`,
+      image,
+      "\nendstream",
+    ],
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+  ];
+  let size = 0;
+  const push = (p: string | Buffer) => {
+    parts.push(p);
+    size += typeof p === "string" ? Buffer.byteLength(p, "latin1") : p.length;
+  };
+  push("%PDF-1.4\n");
+  const offsets = objects.map((body, i) => {
+    const at = size;
+    push(`${i + 1} 0 obj\n`);
+    for (const p of [body].flat()) push(p);
+    push("\nendobj\n");
+    return at;
+  });
+  const xref = size;
+  push(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`);
+  for (const at of offsets) push(String(at).padStart(10, "0") + " 00000 n \n");
+  push(
+    `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`,
+  );
+  return Buffer.concat(
+    parts.map((p) => (typeof p === "string" ? Buffer.from(p, "latin1") : p)),
+  );
+}
+test("PDF numérisé : texte reconnu, valeur masquée dans la copie", async ({
+  page,
+}) => {
+  test.setTimeout(180000);
   const input = page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]');
   await input.setInputFiles({
-    name: "imprime.pdf",
+    name: "scan.pdf",
     mimeType: "application/pdf",
-    buffer: simplePdf([], shapes),
+    buffer: await scanPdf(page, [
+      "Compte rendu de la revue annuelle",
+      "Contact : paul.durand@exemple.fr",
+      "Prochaine visite en septembre",
+      "Sommaire ........................................ 2",
+    ]),
   });
+  await expect(button(page, "Exporter la copie")).toBeVisible({
+    timeout: 120000,
+  });
+  await expect(
+    page.getByText("Page 1 lue par reconnaissance de texte"),
+  ).toBeVisible();
+  await expect(
+    page.locator("label.check", { has: page.locator("#images-ok") }),
+  ).toContainText("pages lues par reconnaissance de texte");
+  await page.locator("#images-ok").check();
+  const [pdf] = await download(page, "Exporter la copie");
   await expect(page.getByRole("status")).toContainText(
-    "Microsoft Print to PDF",
-    { timeout: 30000 },
+    "texte reconnu pour l’IA",
   );
+  const copy = layer(pdf);
+  expect(copy).toMatch(/\[\[EMAIL_[0-9A-F]{12}\]\]/);
+  expect(copy).toContain("revue annuelle");
+  expect(copy).not.toContain("paul.durand");
+  expect(pdf.toString("latin1")).not.toContain("paul.durand");
+});
+test("PDF numérisé de travers : page lue une fois tournée", async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  const input = page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]');
+  await input.setInputFiles({
+    name: "paysage.pdf",
+    mimeType: "application/pdf",
+    buffer: await scanPdf(
+      page,
+      ["Compte rendu de la revue annuelle", "Contact : paul.durand@exemple.fr"],
+      { sideways: true },
+    ),
+  });
+  await expect(button(page, "Exporter la copie")).toBeVisible({
+    timeout: 120000,
+  });
+  await page.locator("#images-ok").check();
+  const [pdf] = await download(page, "Exporter la copie");
+  const copy = layer(pdf);
+  expect(copy).toMatch(/\[\[EMAIL_[0-9A-F]{12}\]\]/);
+  expect(copy).toContain("revue annuelle");
+  expect(copy).not.toContain("paul.durand");
+});
+test("PDF au texte illisible : refus explicite après reconnaissance", async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  const input = page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]');
+  await input.setInputFiles({
+    name: "brouillon.pdf",
+    mimeType: "application/pdf",
+    buffer: await scanPdf(page, [], { noise: true }),
+  });
+  await expect(page.getByRole("status")).toContainText("texte reconnu", {
+    timeout: 120000,
+  });
+  await expect(button(page, "Exporter la copie")).toHaveCount(0);
 });
 test("un marqueur inconnu bloque la restitution", async ({ page }) => {
   await button(page, "Essayer un exemple").click();
