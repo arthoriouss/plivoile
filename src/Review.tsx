@@ -56,6 +56,7 @@ function located(text: string, e: unknown) {
   );
 }
 import type { MissionEvent } from "./history";
+import type { Crop } from "./pdfPixels";
 import type { Analysis } from "./hybrid";
 import {
   clearMirror,
@@ -76,6 +77,8 @@ export type Job = {
   hints?: string[];
   // Engine candidates that crossed another protected value.
   dropped?: number;
+  // For a restitution: original pixels kept with the project's PDF copies.
+  originals?: Crop[];
 };
 type Props = {
   job: Job;
@@ -83,8 +86,9 @@ type Props = {
   // Saves the mission to its project, with the export once it is written;
   // the written file is kept with the project, to download it again.
   record: (
-    event?: Omit<MissionEvent, "at" | "file">,
+    event?: Omit<MissionEvent, "at" | "file" | "originals">,
     written?: Blob,
+    crops?: Crop[],
   ) => Promise<void>;
   // False when the history only lasts for this session.
   kept: boolean;
@@ -395,6 +399,7 @@ export function Review({
             (part) =>
               back ? restore(part, entries, false) : locate(part, active),
             back ? [] : active.map((e) => e.value),
+            back ? job.originals : undefined,
           );
       if (written && written.text !== text)
         throw Error("Écart entre le texte et le document. Export bloqué.");
@@ -411,6 +416,7 @@ export function Review({
         await record(
           { action, name: job.name, format, values: spans.length },
           blob,
+          written?.crops,
         );
       } catch {
         noted = false;

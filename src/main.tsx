@@ -39,6 +39,7 @@ import {
   MAX_KEPT,
 } from "./history";
 import { HistoryView } from "./HistoryView";
+import { packCrops, unpackCrops, type Crop } from "./pdfPixels";
 import { connect, connector, type Reply } from "./connector";
 import { Review, type Job } from "./Review";
 import { Updater } from "./Updater";
@@ -132,8 +133,9 @@ function App() {
   // Mappings not yet in the history: lost if the mission is closed.
   const unsaved = known.length !== (mission.current?.entries.length ?? 0);
   async function record(
-    event?: Omit<MissionEvent, "at" | "file">,
+    event?: Omit<MissionEvent, "at" | "file" | "originals">,
     written?: Blob,
+    crops?: Crop[],
   ) {
     const store = await history();
     const now = Date.now();
@@ -150,12 +152,26 @@ function App() {
       file = await store
         .keep(base.id, new Uint8Array(await written.arrayBuffer()))
         .catch(() => undefined);
+    // Pixels that cannot be kept only stay covered at the restitution, which
+    // then says so.
+    let originals: string | undefined;
+    const packed = event && crops?.length ? packCrops(crops) : undefined;
+    if (packed && packed.length <= MAX_KEPT)
+      originals = await store.keep(base.id, packed).catch(() => undefined);
     const next: Mission = {
       ...base,
       updated: now,
       entries: latest.current.known,
       events: event
-        ? [...base.events, { ...event, at: now, ...(file && { file }) }]
+        ? [
+            ...base.events,
+            {
+              ...event,
+              at: now,
+              ...(file && { file }),
+              ...(originals && { originals }),
+            },
+          ]
         : base.events,
     };
     await store.save(next);
@@ -225,11 +241,28 @@ function App() {
     if (mission.current?.id === m.id) mission.current = next;
     setSaves((n) => n + 1);
   }
+  // The original pixels kept with the open project's PDF copies; a file
+  // that cannot be opened only leaves its values covered.
+  async function originals(source: Source) {
+    const m = mission.current;
+    if (!back || !m || source.office?.format !== "pdf") return undefined;
+    const store = await history();
+    const crops: Crop[] = [];
+    for (const e of m.events)
+      if (e.originals)
+        try {
+          crops.push(...unpackCrops(await store.file(m.id, e.originals)));
+        } catch {
+          // Missing or altered: those pixels are not put back.
+        }
+    return crops;
+  }
   // Restoring passes its own state: the project's opened just now.
   function start(
     source: Source,
     name: string,
     { back, known } = { back: backMode, known: knownNow },
+    kept?: Crop[],
   ) {
     if (back && !known.length)
       throw Error("Ouvrez le coffre de la mission avant de restaurer.");
@@ -246,6 +279,7 @@ function App() {
       entries,
       back,
       analysis: deep ? "pending" : "rules",
+      ...(kept && { originals: kept }),
     });
     setDraft("");
     if (deep) void deepen(id, source.text);
@@ -299,7 +333,7 @@ function App() {
     void attempt(async () => {
       const source = await readSource(selected, setNotice);
       setNotice("");
-      start(source, selected.name);
+      start(source, selected.name, undefined, await originals(source));
     });
   }
   function closeVault() {

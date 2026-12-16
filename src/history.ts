@@ -22,6 +22,9 @@ export type MissionEvent = {
   // The written file, kept sealed to download it again; absent before
   // projects, or when it could not be kept.
   file?: string;
+  // Original pixels under the covers of a PDF image copy, kept sealed to
+  // put them back at its restitution; absent for any other copy.
+  originals?: string;
 };
 // A project: one mission, its documents and the vault they share.
 // Fields added for projects are optional, so older missions still read.
@@ -87,7 +90,9 @@ function checked(id: string, value: unknown): Mission {
         typeof e.format === "string" &&
         number(e.values) &&
         (e.file === undefined ||
-          (typeof e.file === "string" && hex32.test(e.file))),
+          (typeof e.file === "string" && hex32.test(e.file))) &&
+        (e.originals === undefined ||
+          (typeof e.originals === "string" && hex32.test(e.originals))),
     ) ||
     !Array.isArray(m.entries) ||
     m.entries.length > 500

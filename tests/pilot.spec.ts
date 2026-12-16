@@ -632,6 +632,136 @@ test("PDF numérisé de travers : page lue une fois tournée", async ({
   expect(copy).toContain("revue annuelle");
   expect(copy).not.toContain("paul.durand");
 });
+// The page image of a one-page PDF written by Plivoile, or of a scan.
+function pageJpeg(pdf: Buffer) {
+  const raw = pdf.toString("latin1");
+  const m = /\/DCTDecode \/Length (\d+) >>\nstream\n/.exec(raw)!;
+  return pdf.subarray(m.index + m[0].length, m.index + m[0].length + +m[1]);
+}
+// The largest mean difference between two page images over blocks of
+// 12 pixels, both drawn at the size of the first: a code drawn over a value
+// stands out, JPEG noise does not.
+async function farthest(page: Page, a: Buffer, b: Buffer) {
+  return page.evaluate(
+    async ([a, b]) => {
+      const load = async (data: string) => {
+        const img = new Image();
+        img.src = "data:image/jpeg;base64," + data;
+        await img.decode();
+        return img;
+      };
+      const [first, second] = await Promise.all([load(a), load(b)]);
+      const w = first.naturalWidth,
+        h = first.naturalHeight;
+      const pixels = (img: HTMLImageElement) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d")!;
+        ctx.drawImage(img, 0, 0, w, h);
+        return ctx.getImageData(0, 0, w, h).data;
+      };
+      const x = pixels(first),
+        y = pixels(second);
+      const size = 12;
+      let most = 0;
+      for (let top = 0; top + size <= h; top += size)
+        for (let left = 0; left + size <= w; left += size) {
+          let sum = 0;
+          for (let j = top; j < top + size; j++)
+            for (let i = left; i < left + size; i++) {
+              const k = (j * w + i) * 4;
+              sum +=
+                Math.abs(x[k] - y[k]) +
+                Math.abs(x[k + 1] - y[k + 1]) +
+                Math.abs(x[k + 2] - y[k + 2]);
+            }
+          most = Math.max(most, sum / (3 * size * size));
+        }
+      return most;
+    },
+    [a.toString("base64"), b.toString("base64")] as const,
+  );
+}
+const scanned = [
+  "Compte rendu de la revue annuelle",
+  "Contact : paul.durand@exemple.fr",
+  "Prochaine visite en septembre",
+];
+async function scannedCopy(page: Page) {
+  const scan = await scanPdf(page, scanned);
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
+    name: "scan.pdf",
+    mimeType: "application/pdf",
+    buffer: scan,
+  });
+  await expect(button(page, "Exporter la copie")).toBeVisible({
+    timeout: 120000,
+  });
+  await button(page, "PDF").click();
+  await page.locator("#images-ok").check();
+  const [copy] = await download(page, "Exporter la copie");
+  expect(layer(copy)).toMatch(/\[\[EMAIL_[0-9A-F]{12}\]\]/);
+  return { scan: pageJpeg(scan), copy };
+}
+test("PDF numérisé : la restitution de la copie replace les pixels d’origine", async ({
+  page,
+}) => {
+  test.setTimeout(240000);
+  const { scan, copy } = await scannedCopy(page);
+  await button(page, "Retour").click();
+  await button(page, "Projets").click();
+  await button(page, "Restituer : scan.pdf").click();
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
+    name: "reponse.pdf",
+    mimeType: "application/pdf",
+    buffer: copy,
+  });
+  const [restored] = await download(page, "Enregistrer la restitution", 1);
+  await expect(page.getByRole("status")).toContainText(
+    "Pixels d’origine replacés sous chaque valeur",
+  );
+  expect(layer(restored)).toContain("paul.durand@exemple.fr");
+  expect(layer(restored)).not.toMatch(/\[\[EMAIL_/);
+  // The copy shows a code where the scan shows the address; the
+  // restitution shows the scan again.
+  expect(await farthest(page, scan, pageJpeg(copy))).toBeGreaterThan(40);
+  expect(await farthest(page, scan, pageJpeg(restored))).toBeLessThan(20);
+});
+test("PDF numérisé : sans pixels d’origine, la restitution le dit et redessine la valeur", async ({
+  page,
+}) => {
+  test.setTimeout(240000);
+  const { scan, copy } = await scannedCopy(page);
+  // A vault exported with a passphrase holds no pixels.
+  const vault = await exportVault(page);
+  await page.reload();
+  await button(page, "Restituer").click();
+  await page.locator('input[accept=".plivoile"]').setInputFiles({
+    name: "mission.plivoile",
+    mimeType: "application/octet-stream",
+    buffer: vault,
+  });
+  await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
+  await button(page, "Déverrouiller").click();
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
+    name: "reponse.pdf",
+    mimeType: "application/pdf",
+    buffer: copy,
+  });
+  const [restored] = await download(page, "Enregistrer la restitution");
+  await expect(page.getByRole("status")).toContainText(
+    "« paul.durand@exemple.fr » est redessinée sur l’image, sans les pixels d’origine",
+  );
+  expect(layer(restored)).toContain("paul.durand@exemple.fr");
+  expect(layer(restored)).not.toMatch(/\[\[EMAIL_/);
+  // The value is drawn again over the code: the image is neither the copy
+  // nor the scan.
+  expect(
+    await farthest(page, pageJpeg(copy), pageJpeg(restored)),
+  ).toBeGreaterThan(40);
+  expect(await farthest(page, scan, pageJpeg(restored))).toBeGreaterThan(20);
+});
 test("PDF au texte illisible : refus explicite après reconnaissance", async ({
   page,
 }) => {
