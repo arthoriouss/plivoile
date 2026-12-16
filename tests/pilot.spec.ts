@@ -828,17 +828,26 @@ test("Décoder : la réponse, puis le coffre ; une mauvaise phrase n’ouvre rie
   expect(restored.toString()).toBe(original);
 });
 test("navigation au clavier, projets récents et réglages", async ({ page }) => {
-  // The sidebar comes first in the tab order.
+  // The sidebar comes first in the tab order, its search field first.
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Rechercher")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(button(page, "Accueil")).toBeFocused();
   await expect(button(page, "Accueil")).toHaveAttribute("aria-current", "page");
   await page.keyboard.press("Tab");
+  await expect(button(page, "Documents")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Projets")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Journal")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(button(page, "Décoder une réponse d’IA")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(
     page.getByRole("heading", { name: "Décoder une réponse d’IA" }),
   ).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Guides et aide")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(button(page, "Réglages")).toBeFocused();
   await page.keyboard.press("Enter");
@@ -862,6 +871,221 @@ test("navigation au clavier, projets récents et réglages", async ({ page }) =>
   await expect(recent).toBeVisible();
   await recent.click();
   await expect(recent).toHaveAttribute("aria-current", "true");
+});
+test("le journal liste l’export sans aucune valeur du document", async ({
+  page,
+}) => {
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await button(page, "Laisser visible").click();
+  await download(page, "Exporter la copie");
+  await button(page, "Retour").click();
+  await exportVault(page);
+  await button(page, "Journal").click();
+  await expect(page.getByRole("heading", { name: "Journal" })).toBeVisible();
+  const rows = page.locator(".journal tbody tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("Coffre exporté");
+  await expect(rows.nth(1)).toContainText("Copie exportée");
+  await expect(rows.nth(1)).toContainText("Texte");
+  await expect(rows.nth(1).locator("td").nth(4)).toHaveText(/^[1-9]\d*$/);
+  const secrets = /Jean Martin|Horizon|example\.org|Orme SAS|2\s500\s000/;
+  await expect(page.locator(".journal")).not.toContainText(secrets);
+  const [csv] = await download(page, "Exporter en CSV");
+  const text = csv.toString("utf8");
+  expect(text).toMatch(/^\uFEFFDate;Action;Projet;Format;/);
+  expect(text).toContain(";Copie exportée;Texte collé;Texte;");
+  expect(text).toContain(";Coffre exporté;Texte collé;;");
+  expect(text).not.toMatch(secrets);
+});
+test("un journal vide le dit et n’exporte rien", async ({ page }) => {
+  await button(page, "Journal").click();
+  await expect(page.getByText("Aucune activité pour l’instant.")).toBeVisible();
+  await expect(button(page, "Exporter en CSV")).toBeDisabled();
+  await expect(page.locator(".journal table")).toHaveCount(0);
+});
+test("les guides s’ouvrent au clavier, sans réseau", async ({ page }) => {
+  const requests: string[] = [];
+  const origin = new URL(page.url()).origin;
+  page.on("request", (req) => {
+    if (new URL(req.url()).origin !== origin) requests.push(req.url());
+  });
+  await button(page, "Guides et aide").focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Guides et aide" }),
+  ).toBeVisible();
+  await expect(button(page, "Guides et aide")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  // The guides follow the header buttons in the tab order.
+  const first = page.locator(".guides summary").first();
+  for (
+    let i = 0;
+    i < 12 && !(await first.evaluate((e) => e === document.activeElement));
+    i++
+  )
+    await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  await expect(first).toHaveText("Premier projet");
+  const body = page.locator("#guide-premier-projet .guide-body");
+  await expect(body).toBeHidden();
+  await page.keyboard.press("Enter");
+  await expect(body).toBeVisible();
+  await page.keyboard.press("Tab");
+  const second = page.locator(".guides summary").nth(1);
+  await expect(second).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(page.locator("#guide-envoyer .guide-body")).toContainText(
+    "Copier la consigne pour l’IA",
+  );
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#guide-envoyer .guide-body")).toBeHidden();
+  await expect(page.locator(".guides summary")).toHaveText([
+    "Premier projet",
+    "Envoyer une copie à l’IA avec la consigne",
+    "Restituer une réponse et lire le rapport",
+    "PDF numérisés : copie texte ou copie PDF",
+    "Le connecteur MCP",
+    "Sauvegarder le coffre",
+  ]);
+  const keys = page.getByRole("table");
+  await expect(keys).toContainText("Pendant la révision : exporter la copie");
+  await expect(page.locator(".help a")).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+test("Ctrl+K ouvre la recherche, filtre, navigue et rend le focus", async ({
+  page,
+}) => {
+  const search = page.getByRole("dialog", { name: "Recherche" });
+  const field = search.getByRole("combobox", { name: "Rechercher" });
+  // From the keyboard: the search field takes the focus.
+  await button(page, "Essayer un exemple").focus();
+  await page.keyboard.press("Control+k");
+  await expect(search).toBeVisible();
+  await expect(field).toBeFocused();
+  await expect(search.getByRole("option")).not.toHaveCount(0);
+  // Accents and case ignored; arrows move, Enter opens.
+  await field.fill("regl");
+  const options = search.getByRole("option");
+  await expect(options).toHaveCount(1);
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await field.fill("pro");
+  await expect(search.getByRole("option", { name: "Projets" })).toBeVisible();
+  await field.fill("Décoder");
+  await page.keyboard.press("ArrowDown");
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await field.fill("réglages");
+  await page.keyboard.press("Enter");
+  await expect(search).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Réglages" })).toBeVisible();
+  await expect(button(page, "Réglages")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  // Tab stays in the dialog; Escape closes it and gives the focus back.
+  await button(page, "Rechercher").click();
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveCount(0);
+  await expect(button(page, "Rechercher")).toBeFocused();
+  // A command can switch the theme.
+  await page.keyboard.press("Control+k");
+  await field.fill("thème sombre");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".app")).toHaveClass(/dark/);
+});
+test("une recherche sans résultat le dit, sans rien ouvrir", async ({
+  page,
+}) => {
+  const home = page.getByRole("heading", { name: "Protéger un document" });
+  await expect(home).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("dialog", { name: "Recherche" });
+  await search.getByRole("combobox").fill("zzz introuvable");
+  await expect(search.getByRole("option")).toHaveCount(0);
+  await expect(search.getByRole("status")).toContainText("Aucun résultat");
+  // Enter with nothing selected changes nothing.
+  await page.keyboard.press("Enter");
+  await expect(search).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveCount(0);
+  await expect(home).toBeVisible();
+});
+test("Documents liste les copies de tous les projets, triables, et la recherche les trouve", async ({
+  page,
+}) => {
+  const documents = page.getByRole("button", { name: /^Documents/ });
+  await documents.click();
+  await expect(page.getByText("Aucun document pour l’instant")).toBeVisible();
+  await button(page, "Accueil").click();
+  // A copy from a named project, then one from pasted text.
+  await button(page, "Projets").click();
+  await page.getByLabel("Nom du nouveau projet").fill("Clôture Orme 2026");
+  await button(page, "Nouveau projet").click();
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await button(page, "Laisser visible").click();
+  await download(page, "Exporter la copie");
+  await button(page, "Retour").click();
+  await expect(documents).toHaveText(/^Documents\s*1$/);
+  await documents.click();
+  const rows = page.locator(".doc-table tbody tr");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Texte collé");
+  await expect(rows.first()).toContainText("Copie IA");
+  await expect(rows.first()).toContainText("Clôture Orme 2026");
+  await expect(rows.first()).toContainText("TXT");
+  // A second project; the newest document comes first.
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("dialog", { name: "Recherche" });
+  await search.getByRole("combobox").fill("nouveau projet");
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Nom du nouveau projet")).toBeFocused();
+  await page.getByLabel("Nom du nouveau projet").fill("Audit Aulne");
+  await page.keyboard.press("Enter");
+  await page
+    .getByLabel("Texte", { exact: true })
+    .fill("Contact : a@example.org");
+  await button(page, "Analyser").click();
+  await download(page, "Exporter la copie");
+  await button(page, "Retour").click();
+  await expect(documents).toHaveText(/^Documents\s*2$/);
+  await documents.click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("Audit Aulne");
+  const date = page.getByRole("columnheader", { name: "Date" });
+  await expect(date).toHaveAttribute("aria-sort", "descending");
+  // Sorted by project, A to Z then Z to A.
+  const project = page.getByRole("columnheader", { name: "Projet" });
+  await project.getByRole("button").click();
+  await expect(project).toHaveAttribute("aria-sort", "ascending");
+  await expect(date).toHaveAttribute("aria-sort", "none");
+  await expect(rows.nth(0)).toContainText("Audit Aulne");
+  await project.getByRole("button").click();
+  await expect(project).toHaveAttribute("aria-sort", "descending");
+  await expect(rows.nth(0)).toContainText("Clôture Orme 2026");
+  // A kept copy downloads again from the list.
+  const again = page.waitForEvent("download");
+  await rows
+    .nth(1)
+    .getByRole("button", { name: "Télécharger la copie IA : Texte collé" })
+    .click();
+  const copy = await readFile(await (await again).path());
+  expect(copy.toString()).toMatch(/^Contact : \[\[EMAIL_[0-9A-F]{12}\]\]$/);
+  // The search finds a project by its title, accents ignored, and opens it.
+  await page.keyboard.press("Control+k");
+  await search.getByRole("combobox").fill("cloture");
+  await expect(
+    search.getByRole("option", { name: /Clôture Orme 2026/ }),
+  ).toHaveCount(2);
+  await search.getByRole("option", { name: /^Clôture Orme 2026/ }).click();
+  await expect(page.getByText("Projet : Clôture Orme 2026")).toBeVisible();
 });
 test("une réponse d’IA aux codes reformulés est restituée avec un rapport", async ({
   page,

@@ -2,44 +2,49 @@
 
 [![Quality](https://github.com/arthoriouss/plivoile/actions/workflows/ci.yml/badge.svg)](https://github.com/arthoriouss/plivoile/actions/workflows/ci.yml) · Windows x64 · [MIT](LICENSE) · French-language interface
 
-Prepare a working copy for an AI assistant, review the data that remains visible, and restore the original values locally in the response. Plivoile does not connect to any AI provider.
+Prepare a pseudonymized working copy, review what remains visible and restore known codes in an AI reply on your computer. Each project keeps its own mappings across documents.
 
-**Version 0.3.0 pilot for fictional documents.** Detection relies on limited rules. A pseudonymized copy may still reveal an identity or contain confidential information. Do not use it with real client files.
+**Windows 0.3.0 pilot · fictional data only.** Detection can miss names, identifiers and indirect clues. A reviewed copy can still identify someone. Never use real client files.
 
-[Download the Windows pilot](https://github.com/arthoriouss/plivoile/releases/latest) · [Security](SECURITY.md) · [Updates](docs/releases.md) · [Contributing](AGENTS.md) · [Roadmap](ROADMAP.md)
+[Download 0.3.0](https://github.com/arthoriouss/plivoile/releases/tag/v0.3.0) · [Security](SECURITY.md) · [Updates](docs/releases.md) · [Contributing](AGENTS.md) · [Roadmap](ROADMAP.md)
 
-![AI copy preview and value review using a fictional example](docs/revision.png)
+![Review of a fictional example](docs/revision.png)
 
-## First try in five minutes
+## First try without an AI service
 
-The application interface is in French; the labels below match the actual controls.
+1. Verify the installer against the published SHA-256 hash. The pilot has no Authenticode certificate. Follow your organization's installation policy.
+2. On **Accueil**, choose **Essayer un exemple** and **Analyser**. Rules run first. Wait for the deeper local analysis and check its status. A partial or cancelled analysis can miss additional values.
+3. Resolve each suggestion with **Protéger** or **Laisser visible**. Select missed text in the original and press `P`. Check the full copy, including dates, amounts and locations that could identify someone together.
+4. Choose **Exporter la copie** and inspect the saved file. The original stays unchanged. Keep the vault and any restored output separate from the copy.
+5. Simulate a reply by copying the exported text and adding a sentence without changing the bracketed codes. Open **Décoder une réponse d’IA**, select the matching project and supply that reply. Check who each statement refers to before choosing **Enregistrer la restitution**.
+6. Use **Fermer le projet** before switching cases. Closing keeps the encrypted history if the Windows key is available. Delete the project from **Projets** when finished and manage files saved outside the app separately.
 
-1. Install Plivoile from the releases page. Verify the published SHA-256 hash. The pilot has no Authenticode certificate. Follow your organization's installation policies.
-2. Select **Protéger → Essayer un exemple → Analyser**. The original and the AI copy appear side by side. Protected values are highlighted in indigo and displayed with readable labels ("Personne 1", "Société 1"). The exported file contains the `[[…]]` markers.
-3. Plivoile flags "Horizon", a proper name that no rule recognizes. Select **Protéger** or **Laisser visible**. Export is blocked until every suggestion has been resolved. An unchecked value remains visible in plain text, highlighted in amber. Select text in the original and press `P`, or use the manual entry field, to protect another exact value.
-4. Review the entire copy, including amounts and dates, then select **Exporter la copie**. Plivoile saves the copy under a new name. In the desktop app, the mission and its mappings are kept automatically in **Historique**, encrypted for your Windows session in the app data folder. In a browser, the history lasts only for the session: export the vault from **Coffre** before closing.
-5. Simulate an AI response by adding a conclusion to the copy.
-6. In **Historique**, select **Restituer** on the mission, then import the response. To restore on another computer, export the vault from the history first: check **Protéger par une phrase secrète** (at least 12 characters) so it opens anywhere; without it, the `.plivoile` file opens only on this computer and Windows session. Open an exported vault from **Restituer**. Review the restored identities and save the result in a confidential location.
-7. Close the session using the "…" menu before switching clients. Closing the mission keeps it in the history; delete it there when the engagement ends. The theme and update-check preference are the only settings persisted by the interface.
+## What the Windows pilot includes
 
-## Pilot scope
+| Area        | Scope and limitations                                                                                                                                                                                                                                                                |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Input       | One file at a time, up to 100,000 characters. Paste text or import UTF-8 TXT (5 MB), DOCX, XLSX or PDF (20 MB each).                                                                                                                                                                 |
+| Detection   | French rules plus a local hybrid engine with Presidio recognizers and GLiNER ONNX FP16 in the packaged release. Review all results. Browser development and builds without the engine have different coverage.                                                                       |
+| Word        | Check text, headers and layout in Word. Resolve tracked changes first. Macros, embedded objects and ActiveX controls can block import.                                                                                                                                               |
+| Excel       | Review all sheets, including hidden ones. Check formulas and references. A protected value in an unsupported formula position can block export.                                                                                                                                      |
+| PDF         | Up to 50 pages. Pages without a text layer use local French OCR. Mean confidence below 65% blocks processing. Check every page visually, including images and masks. The copy may use rendered pages with a text layer.                                                              |
+| Restoration | Up to 500 distinct values per project. Only known identifiers restore. An absent project value may be unrelated to the reply. A valid code can be misplaced and figures can change.                                                                                                  |
+| Storage     | With a Windows key, desktop history is encrypted locally. Without it, projects last only for the session. For another computer, export a vault with a passphrase of at least 12 characters. A device-bound vault requires the original Windows key. Browser history is session-only. |
 
-| Feature     | Scope                                                                                                                                                                            |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Inputs      | Pasted text, UTF-8 TXT and simple DOCX files. One file at a time, up to 5 MB and 100,000 characters.                                                                             |
-| Detection   | Patterns for email addresses, French phone numbers, French IBANs, French VAT numbers, SIREN, SIRET, certain titles and legal company forms. No exhaustive identifier validation. |
-| Session     | Up to 500 distinct values. Exact, case-sensitive matching. Manual corrections and markers can be reused within the session.                                                      |
-| Word        | Rebuilt working DOCX with paragraphs, basic bold, italic and underline. Adjacent fragments are preserved. A merged value may inherit the style of the first fragment.            |
-| Restoration | Replacement of known markers, reporting of unknown codes and certain alterations. A moved or deleted token may go unnoticed.                                                     |
-| Privacy     | No remote application service. Encrypted local storage, read-only originals and native exports without overwriting.                                                              |
+Office and PDF support is still under evaluation. Successful export does not establish visual fidelity, exhaustive detection or irreversible redaction.
 
-**Word limitations.** The preview displays text. Named styles, pagination, dimensions, numbering and custom properties are not reproduced. Many complex structures are rejected, including tables, images and headers. Restoration does not merge changes back into the original template. Keep the original.
+### Optional AI access
 
-PDF, Excel, OCR, advanced French NLP, multi-user management and MCP remain outside this version.
+Plivoile does not call an AI provider directly. The [local MCP connector](docs/mcp-connector.md) makes the text of **all retained, checked copies in a connected project** available to a local MCP client. New exports can refresh that selection. The client may send text to a remote service. Review its settings and disconnect the project when finished. Disconnecting cannot recall text already read.
 
 ## Keyboard shortcuts
 
-On the review screen, use `J` and `K` to navigate values, `Space` to protect or leave a value visible, `P` after selecting text to protect it, and `Ctrl+Enter` to export. Switch between light and dark themes from the top bar. The "…" menu contains session closure, the experimental encrypted workspace and updates.
+Use `J` and `K` to navigate review values, `Space` to toggle protection, `P` to protect selected text and `Ctrl+Enter` to export. Switch themes in the app settings.
+
+## On main since 0.3.0
+
+- Open **Rechercher** with `Ctrl+K` to navigate or find projects and files by name. **Documents** lists copies and restorations across projects. Check the type before sharing a file. Restorations can contain the original values.
+- **Journal** shows local activity. Deleting a project removes its history-derived rows. The CSV includes project titles and must be treated as confidential. **Guides et aide** works offline.
 
 ## Development
 
@@ -67,16 +72,16 @@ Playwright tests cover the web interface of the pilot. Windows dialogs, WebView2
 
 The repository contains the distributed pilot and a research lab. Only the pilot is included in the Windows installation.
 
-| Directory   | Purpose                                                                                        | Shipped |
-| ----------- | ---------------------------------------------------------------------------------------------- | ------- |
-| `src`       | React interface and TypeScript engine: detection, transformation, DOCX and vault               | Yes     |
-| `src-tauri` | Native export without overwriting and signed updates                                           | Yes     |
-| `tests`     | Playwright web flows with data generated in memory                                             | No      |
-| `docs`      | [Updates and signing](docs/releases.md), architecture decisions in `docs/adr`                  | No      |
-| `scripts`   | Local preparation tools, without automatic publication                                         | No      |
-| `engine`    | Python lab: benchmarks, Word, Excel, PDF, OCR and local models. [Index](engine/docs/README.md) | No      |
+| Directory   | Purpose                                                                          | Shipped                      |
+| ----------- | -------------------------------------------------------------------------------- | ---------------------------- |
+| `src`       | React interface and TypeScript engine: detection, Office and PDF handling, vault | Yes                          |
+| `src-tauri` | Native export without overwriting and signed updates                             | Yes                          |
+| `tests`     | Playwright web flows with data generated in memory                               | No                           |
+| `docs`      | [Updates and signing](docs/releases.md), architecture decisions in `docs/adr`    | No                           |
+| `scripts`   | Local preparation tools, without automatic publication                           | No                           |
+| `engine`    | [Python lab](engine/docs/README.md) and packaged inference worker                | Worker and dependencies only |
 
-Lab components are not bundled. Debug bridges to the Python engine are compiled only outside release mode. An experiment joins the pilot only with residual-content, integrity and round-trip tests.
+The release installer includes a staged local engine. The research benchmarks and debug-only bridges stay outside the release. A plain development build can run with rules alone.
 
 ## Continuous integration
 
@@ -91,7 +96,7 @@ No workflow holds the signing key or publishes an update. Signing takes place ou
 
 ## Architecture and contributions
 
-The pilot engine is written in TypeScript. Rules and DOCX operations run in the WebView. Tauri and Rust handle native export and updates. No Python environment is required for the distributed pilot. Contribution conventions are defined in [AGENTS.md](AGENTS.md). The Noirdoc and Open201miles repositories informed the preliminary study. None of their modules are bundled in this pilot.
+The WebView handles review, document transformations and rule-based detection. Rust handles native exports, the local engine host, the optional MCP process and updates. Users do not need to install Python separately. Contribution conventions are defined in [AGENTS.md](AGENTS.md). The Noirdoc and Open201miles repositories informed the preliminary study. None of their modules are bundled in this pilot.
 
 Use English for technical contributions. Keep user-facing application text in French. See the [roadmap](ROADMAP.md) for priorities and deferred optimizations.
 

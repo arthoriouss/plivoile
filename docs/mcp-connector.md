@@ -9,12 +9,12 @@ An accountant asks Claude Desktop to work on a project's documents, for
 example to draft a balance sheet note. Claude reads the pseudonymised copies
 of that project, writes its answer back as a reply, and the accountant
 restores the reply in Plivoile. Codes such as `[[PER_<12 hex>]]` travel to the
-AI; real values never do.
+AI. Missed or deliberately visible information can travel with them. Review every retained copy before connecting. The client can forward text to a remote service.
 
 ## Hard rules
 
 1. The connector never exposes the vault, the original documents, the device
-   key, restitutions or any real value.
+   key or saved restitutions. Its residual check covers known vault values only.
 2. It is local only: MCP over stdio, no socket, no network.
 3. The user opts in per project, from the Projects page, and can revoke it.
 4. Every exposed copy has passed the app's export checks, then a second
@@ -117,7 +117,7 @@ included. Deleting the project revokes it too.
 | Threat                                                                       | Mitigation                                                                                                       |
 | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | The AI asks for a file outside the project (`..`, another id, the vault key) | Closed patterns, consent marker, fixed folder; refused without detail. Tested.                                   |
-| A copy still holds a real value                                              | Export checks at review, then residual check against the vault before publishing; publication is all-or-nothing. |
+| A copy still holds a known vault value                                       | Export checks at review, then residual check against the vault before publishing; publication is all-or-nothing. |
 | Real values in names                                                         | Neutral copy names; project shown by identifier only.                                                            |
 | Restitutions exposed                                                         | Only `copie` events are published; restored output never goes to the connector folder.                           |
 | A large or malformed request                                                 | Bounded lines (4 MB), bounded replies, JSON-RPC errors; no panic path on input.                                  |

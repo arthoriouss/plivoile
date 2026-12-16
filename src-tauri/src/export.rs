@@ -14,6 +14,7 @@ fn allowed(name: &str) -> bool {
             | "restitution.pdf"
             | "mission.plivoile"
             | "espace.plivoile"
+            | "journal.csv"
     )
 }
 
@@ -63,6 +64,8 @@ mod tests {
         assert!(allowed("copie.pdf"));
         assert!(allowed("espace.plivoile"));
         assert!(allowed("restitution.xlsx"));
+        assert!(allowed("journal.csv"));
+        assert!(!allowed("journal.xlsx"));
         assert!(!allowed("copie.xlsm"));
         assert!(!allowed("../copie.docx"));
         assert!(!allowed("mission.exe"));

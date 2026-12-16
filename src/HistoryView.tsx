@@ -23,6 +23,7 @@ import {
   type ConnectorBackend,
   type Reply,
 } from "./connector";
+import { logActivity } from "./journal";
 
 type Props = {
   store: History | null;
@@ -156,6 +157,7 @@ export function HistoryView({
         return;
       return void act(async () => {
         await connector.revoke(m.id);
+        logActivity({ action: "ia-deconnectee", project: m.id });
         setRefresh((n) => n + 1);
       });
     }
@@ -167,6 +169,7 @@ export function HistoryView({
       return;
     void act(async () => {
       await connect(m, store, connector);
+      logActivity({ action: "ia-connectee", project: m.id });
       setRefresh((n) => n + 1);
     });
   }

@@ -6,51 +6,53 @@
 
 web
 
-Application de bureau Windows x64 (Tauri 2, WebView2). L’interface est une page web servie localement dans une fenêtre native.
+Windows x64 desktop pilot built with Tauri 2 and a local React interface in WebView2. The browser development mode has session-only history and lacks native protections.
 
 ## Users
 
-Cabinets d’expertise comptable et de commissariat aux comptes. Un collaborateur prépare un document client (note de synthèse, rapport, lettre de mission, courrier) avant de le confier à un assistant IA. Ces documents contiennent des SIREN, SIRET, numéros de TVA, IBAN, e-mails et noms de dirigeants. Il travaille vite, dossier après dossier, et répond personnellement d’une fuite.
+French accounting and statutory audit firms are the intended audience. A staff member prepares a working copy, reviews remaining information and restores a reply while keeping projects separate. Use only fictional cases during the pilot.
 
 ## Product Purpose
 
-Préparer une copie de travail pseudonymisée pour un assistant IA, vérifier ce qui reste visible, puis restituer localement les valeurs d’origine dans la réponse. Le succès : aucune donnée client ne part par inadvertance, et la restitution rend un document exploitable sans ressaisie.
+Reduce accidental disclosure and manual re-entry. Success requires measuring missed information after review, time spent reviewing, and correctness of the restored reply. A detection score alone cannot establish that a document is safe to share.
 
 ## Positioning
 
-Traitement entièrement local, sans compte ni connexion à un fournisseur d’IA. Correspondances conservées dans un coffre chiffré que l’utilisateur garde à part.
+Local processing without a Plivoile account. Users control the encrypted mappings and decide whether to share a reviewed copy. An optional [MCP connection](docs/mcp-connector.md) gives a separate client access to the text of retained project copies. That client can transmit information externally.
 
-Décision ouverte : modèle économique (open source gratuit ou offre commerciale pour cabinets) non tranché. Ne rien affirmer sur la licence future ou un prix.
+The business model remains open. Make no promises about future pricing or licensing.
 
 ## Operating Context
 
-Parcours en quatre temps : importer (texte collé, TXT, DOCX simple) → vérifier les valeurs détectées et en ajouter → exporter la copie IA et le coffre → restituer la réponse de l’IA. Une mission regroupe les correspondances d’un dossier client et se ferme avant de passer au suivant. Produit voisin observé : Clear & Drop Desktop (même créneau, pseudonymisation et caviardage).
+1. Open a dedicated project or start from **Accueil**. Import one document at a time.
+2. Review suggestions and check what remains visible. Reuse mappings only within the same case.
+3. Export and inspect the working copy. Keep the vault separate. Closing a project retains its encrypted desktop history when the device key is available.
+4. Use **Décoder une réponse d’IA** with the correct project or vault. Verify identities, amounts and meaning before saving the restored output.
 
 ## Capabilities and Constraints
 
-- Détection par règles : e-mails, téléphones français, IBAN FR, TVA FR, SIREN, SIRET, certaines civilités et formes sociales. Pas de détection linguistique dans le pilote livré.
-- Correspondance exacte et sensible à la casse, 500 valeurs par mission, fichiers jusqu’à 5 Mo et 100 000 caractères.
-- Original en lecture seule ; export natif vers un nouveau fichier choisi par l’utilisateur, sans écrasement.
-- Aucun contenu documentaire dans les journaux, la télémétrie ou la console. Réseau réservé à la mise à jour consentie.
-- Les fonctions PDF, Excel, NLP et espace chiffré sont des pilotes de développement, pas des fonctions livrées.
+Use the [versioned pilot scope](README.md#what-the-windows-pilot-includes) for formats, limits and detection modes. The [roadmap](ROADMAP.md) tracks pending acceptance checks. Keep release capabilities separate from development-only experiments.
+
+- Originals remain read-only. Native exports create a new file without overwriting an existing one.
+- No document content, filenames, mappings or secrets in diagnostics, telemetry or CI reports.
+- Review remains necessary even after a complete hybrid analysis. Identify partial analysis clearly.
+- Preserve exact restoration. Never infer an identity from a similar code.
 
 ## Brand Commitments
 
-- Nom : Plivoile. Interface et messages en français.
-- Voix sobre et honnête : ne jamais annoncer une fidélité ou une protection non démontrée. Les limites sont dites clairement.
-- Deux thèmes, clair et sombre. Parcours entièrement utilisable au clavier.
+Use the name Plivoile and French user-facing text. State limitations plainly. Avoid claims of guaranteed confidentiality, anonymization or visual fidelity.
 
 ## Evidence on Hand
 
-Aucun client, témoignage, chiffre d’usage ni étude. Les exemples sont fictifs et générés en mémoire (contrat « Horizon », société « Orme SAS »). Ne jamais inventer de preuve sociale.
+Examples are fictional. No customer adoption, time savings or testimonials have been established by the repository. Measure these separately from synthetic detection benchmarks.
 
 ## Product Principles
 
-1. Ce qui reste visible doit sauter aux yeux : le risque se montre, il ne se devine pas.
-2. Refuser plutôt que deviner : en cas de doute, arrêter et expliquer la limite.
-3. Ne jamais perdre la possibilité de restituer : le coffre fait partie de l’export.
-4. Rapide pour un usage répété : clavier, peu d’étapes, aucun écran décoratif.
+1. Make remaining visible information easy to find.
+2. Stop and explain when a transformation cannot be verified.
+3. Preserve access to the vault and explain its recovery limits.
+4. Keep repeated work fast and keyboard accessible.
 
 ## Accessibility & Inclusion
 
-Pas de référentiel formel imposé. Exigences de base : contraste lisible dans les deux thèmes, navigation clavier complète, couleurs de statut distinguées aussi par la forme ou le texte.
+Maintain visible focus, readable contrast in both themes, complete keyboard navigation and status cues that do not depend on color alone.
