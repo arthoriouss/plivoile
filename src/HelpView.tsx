@@ -37,8 +37,10 @@ const guides: Guide[] = [
     body: (
       <ol>
         <li>
-          Après la relecture, <strong>Exporter la copie</strong> enregistre un
-          fichier où chaque valeur protégée devient un code entre crochets.
+          Après la relecture, <strong>Exporter la copie</strong> ouvre le
+          récapitulatif de confidentialité. Vérifiez ce qui reste visible, puis
+          choisissez <strong>Revenir à la révision</strong> ou{" "}
+          <strong>Enregistrer la copie</strong>.
         </li>
         <li>
           <strong>Copier la consigne pour l’IA</strong> place dans le
@@ -182,7 +184,10 @@ const shortcuts: [string[], string][] = [
   [["Maj", "Tab"], "Revenir à l’élément précédent"],
   [["Entrée"], "Ouvrir un guide, activer un bouton"],
   [["Échap"], "Fermer une fenêtre, un menu ou annuler un renommage"],
-  [["Ctrl", "Entrée"], "Pendant la révision : exporter la copie"],
+  [
+    ["Ctrl", "Entrée"],
+    "Pendant la révision : ouvrir le récapitulatif avant export",
+  ],
   [["Entrée"], "Pendant la révision : passer à la suggestion suivante"],
   [["J"], "Pendant la révision : élément de la liste suivant"],
   [["K"], "Pendant la révision : élément de la liste précédent"],

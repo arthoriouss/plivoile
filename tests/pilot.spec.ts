@@ -18,6 +18,8 @@ async function download(page: Page, name: string, count = 1) {
     page.on("download", take);
   });
   await button(page, name).click();
+  if (name === "Exporter la copie")
+    await button(page, "Enregistrer la copie").click();
   await done;
   return Promise.all(files);
 }
@@ -951,7 +953,9 @@ test("les guides s’ouvrent au clavier, sans réseau", async ({ page }) => {
     "Sauvegarder le coffre",
   ]);
   const keys = page.getByRole("table");
-  await expect(keys).toContainText("Pendant la révision : exporter la copie");
+  await expect(keys).toContainText(
+    "Pendant la révision : ouvrir le récapitulatif avant export",
+  );
   await expect(page.locator(".help a")).toHaveCount(0);
   expect(requests).toEqual([]);
 });
@@ -1353,6 +1357,7 @@ test("sur cet ordinateur, la mission et son coffre restent dans l’historique",
   );
   await expect(page.getByLabel(/Phrase secrète/)).toHaveCount(0);
   await button(page, "Exporter la copie").click();
+  await button(page, "Enregistrer la copie").click();
   await expect(page.getByText("Copie IA enregistrée")).toBeVisible();
   const files = () =>
     page.evaluate(
@@ -1428,6 +1433,7 @@ test("un projet garde ses documents, leurs fichiers et son statut", async ({
       "Analyse approfondie terminée",
     );
     await button(page, "Exporter la copie").click();
+    await button(page, "Enregistrer la copie").click();
     await expect(page.getByText("Copie IA enregistrée")).toBeVisible();
     const copy = Buffer.from((await files())["copie.txt"]).toString();
     await button(page, "Retour").click();
@@ -1502,6 +1508,7 @@ test("un projet connecté expose ses seules copies et restitue la réponse de l�
     "Analyse approfondie terminée",
   );
   await button(page, "Exporter la copie").click();
+  await button(page, "Enregistrer la copie").click();
   await expect(page.getByText("Copie IA enregistrée")).toBeVisible();
   await button(page, "Retour").click();
   await button(page, "Projets").click();
@@ -1519,6 +1526,24 @@ test("un projet connecté expose ses seules copies et restitue la réponse de l�
   expect(copies).toHaveLength(1);
   expect(copies[0]).toMatch(/\[\[PER_[0-9A-F]{12}\]\]/);
   expect(copies[0]).not.toMatch(/Jean Martin|Orme|Bilan|Texte coll/);
+  // A second copy must not be published just by opening the summary.
+  await button(page, "Ajouter un document : Bilan Orme").click();
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await expect(page.getByRole("status")).toHaveText(
+    "Analyse approfondie terminée",
+  );
+  await button(page, "Exporter la copie").click();
+  await expect(page.getByRole("dialog")).toContainText("Projet connecté.");
+  await button(page, "Revenir à la révision").click();
+  expect(
+    await page.evaluate(() => JSON.parse(localStorage.getItem("connector")!)),
+  ).toEqual(published);
+  await button(page, "Retour").click();
+  await button(page, "Projets").click();
+  await expect(page.locator(".missions")).toContainText(
+    "1 copie · 0 restitution",
+  );
   // The AI deposits a reply that keeps the codes; the app restores it.
   const code = copies[0].match(/\[\[PER_[0-9A-F]{12}\]\]/)![0];
   await page.evaluate(
@@ -1774,5 +1799,50 @@ test("une variante résiduelle bloque le téléchargement jusqu’à sa protecti
   await add("borealiste");
   const [copy] = await download(page, "Exporter la copie");
   expect(copy.toString()).not.toMatch(/bor[ée]aliste/);
+  expect(downloads).toBe(1);
+});
+
+test("le récapitulatif attend la confirmation et recalcule les choix au clavier", async ({
+  page,
+}) => {
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await button(page, "Laisser visible").click();
+  const start = button(page, "Exporter la copie");
+  await start.focus();
+  await page.keyboard.press("Control+Enter");
+  const modal = page.getByRole("dialog", {
+    name: "Récapitulatif de confidentialité",
+  });
+  await expect(modal.getByRole("heading", { level: 2 })).toBeFocused();
+  await expect(modal.getByText("Analyse par règles seules")).toBeVisible();
+  await expect(modal.locator("dd")).toHaveText(["1", "1", "1"]);
+  await expect(modal).not.toContainText("Horizon");
+  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Control+Enter");
+  await expect(modal).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(modal).toBeHidden();
+  await expect(start).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(downloads).toBe(0);
+  await page.getByLabel("Valeur à protéger").fill("Horizon");
+  await button(page, "Ajouter").click();
+  await start.click();
+  await expect(modal.locator("dd").first()).toHaveText("0");
+  await button(page, "Revenir à la révision").click();
+  await expect(start).toBeFocused();
+  expect(downloads).toBe(0);
+  await start.click();
+  await expect(modal.getByRole("heading", { level: 2 })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Revenir à la révision")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Enregistrer la copie")).toBeFocused();
+  const file = page.waitForEvent("download");
+  await page.keyboard.press("Enter");
+  await file;
   expect(downloads).toBe(1);
 });

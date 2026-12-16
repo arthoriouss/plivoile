@@ -15,7 +15,7 @@ Prepare a pseudonymized working copy, review what remains visible and restore kn
 1. Verify the installer against the published SHA-256 hash. The pilot has no Authenticode certificate. Follow your organization's installation policy.
 2. On **Accueil**, choose **Essayer un exemple** and **Analyser**. Rules run first. Wait for the deeper local analysis and check its status. A partial or cancelled analysis can miss additional values.
 3. Resolve each suggestion with **Protéger** or **Laisser visible**. Select missed text in the original and press `P`. Check the full copy, including dates, amounts and locations that could identify someone together.
-4. Choose **Exporter la copie** and inspect the saved file. The original stays unchanged. Keep the vault and any restored output separate from the copy.
+4. Choose **Exporter la copie** to review the confidentiality summary. Use **Revenir à la révision** to make changes or **Enregistrer la copie** to save. Inspect the saved file. The original stays unchanged. Keep the vault and any restored output separate from the copy.
 5. Simulate a reply by copying the exported text and adding a sentence without changing the bracketed codes. Open **Décoder une réponse d’IA**, select the matching project and supply that reply. Check who each statement refers to before choosing **Enregistrer la restitution**.
 6. Use **Fermer le projet** before switching cases. Closing keeps the encrypted history if the Windows key is available. Delete the project from **Projets** when finished and manage files saved outside the app separately.
 
@@ -39,10 +39,11 @@ Plivoile does not call an AI provider directly. The [local MCP connector](docs/m
 
 ## Keyboard shortcuts
 
-Use `J` and `K` to navigate review values, `Space` to toggle protection, `P` to protect selected text and `Ctrl+Enter` to export. Switch themes in the app settings.
+Use `J` and `K` to navigate review values, `Space` to toggle protection, `P` to protect selected text and `Ctrl+Enter` to open the copy summary or save a restoration. Escape returns from the summary without saving. Switch themes in the app settings.
 
 ## On main since 0.3.0
 
+- The confidentiality summary counts distinct protected values and actual replacements. Visible choices include dictionary exceptions and dismissed suggestions still present in the copy. Date and euro amount counts use limited patterns, can overlap with visible choices and do not establish confidentiality. Confirming a connected project can make the retained copy available to its AI client.
 - Before saving a working copy, Plivoile checks the preview and reopens the generated TXT, DOCX, XLSX or PDF. The check looks for selected values, including changes in case, accents, spacing and some regrouped numbers. If blocked, locate the indicated label, protect the other spelling in the original and retry. Office XML checks also cover attributes. PDF readback checks the text layer only. Inspect images and contextual clues manually. This check cannot find every unknown identity and never changes how codes are restored.
 - Open **Rechercher** with `Ctrl+K` to navigate or find projects and files by name. **Documents** lists copies and restorations across projects. Check the type before sharing a file. Restorations can contain the original values.
 - **Journal** shows local activity. Deleting a project removes its history-derived rows. The CSV includes project titles and must be treated as confidential. **Guides et aide** works offline.
