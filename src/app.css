@@ -674,7 +674,7 @@ main {
 .sheet > div {
   max-width: 68ch;
 }
-/* The passage selected in the other sheet. */
+/* The passage selected in the other sheet, or the suggestion on show. */
 ::highlight(plivoile-sync) {
   background-color: var(--sync-tint);
   text-decoration: underline 2px var(--sync-line);
@@ -879,6 +879,32 @@ label.check input {
 }
 .suggestion .actions .secondary {
   color: var(--ink);
+}
+.suggestion .locate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  height: 28px;
+  padding: 0 8px 0 6px;
+  margin-left: -6px;
+  border-radius: 6px;
+  color: inherit;
+  font-weight: 500;
+}
+.suggestion .locate:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.suggestion .locate svg {
+  width: 14px;
+  height: 14px;
+}
+.suggestion .locate .where {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+.suggestion .locate .where:empty {
+  display: none;
 }
 .suggestion .more {
   justify-self: start;

@@ -119,6 +119,49 @@ test("une suggestion non tranchée bloque l’export, une phrase courte le coffr
   await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
   await expect(save).toBeEnabled();
 });
+test("une suggestion se montre dans les deux feuilles, Entrée passe à la suivante", async ({
+  page,
+}) => {
+  const filler = "Le chiffre d’affaires progresse cette année.\n\n".repeat(80);
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
+    name: "note.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(
+      filler +
+        "Le contrat Horizon a été renouvelé.\n\n" +
+        filler +
+        "Le contrat Horizon reste ouvert.\n\nContact : jean.martin@example.org",
+    ),
+  });
+  await expect(
+    page.getByText("« Horizon » est peut-être sensible"),
+  ).toBeVisible();
+  const shown = () =>
+    page.evaluate(() =>
+      [...(CSS.highlights.get("plivoile-sync") ?? [])].map(String),
+    );
+  const top = () =>
+    page
+      .locator(".sheet")
+      .first()
+      .evaluate((s) => s.scrollTop);
+  const locate = page.locator(".suggestion .locate");
+  await expect(locate).toHaveText("Voir dans le document");
+  await page.locator(".review").focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(shown).toEqual(["Horizon", "Horizon"]);
+  await expect(locate).toContainText("Occurrence suivante1 sur 2");
+  const first = await top();
+  expect(first).toBeGreaterThan(0);
+  await page.keyboard.press("Enter");
+  await expect(locate).toContainText("2 sur 2");
+  await expect.poll(top).toBeGreaterThan(first);
+  await expect.poll(shown).toEqual(["Horizon", "Horizon"]);
+  // Settled, the suggestion leaves nothing highlighted behind it.
+  await button(page, "Laisser visible").click();
+  await expect(page.locator(".suggestion")).toHaveCount(0);
+  await expect.poll(shown).toEqual([]);
+});
 test("Word modifié en place, images confirmées, puis restitué dans le même document", async ({
   page,
 }) => {
