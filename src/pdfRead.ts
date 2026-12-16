@@ -15,6 +15,16 @@ import {
   type Piece,
 } from "./pdf";
 import { editPdf, strip, Unsupported, type Edit, type Family } from "./pdfEdit";
+import {
+  checkPage,
+  confidenceOf,
+  eraseLeaders,
+  ocrRuns,
+  recognizer,
+  refused,
+  turn,
+  unturn,
+} from "./pdfOcr";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 const maxPages = 50;
@@ -27,8 +37,16 @@ const outlined = 40;
 const sharp = 3,
   plain = 2,
   longDoc = 15;
+// Pages without text are read at 300 dpi, the resolution OCR expects.
+const ocrScale = 300 / 72;
 
-type Page = { page: PDFPageProxy; items: TextItem[]; first: number };
+/** `ocr`: the runs were read by text recognition, not from the PDF. */
+type Page = {
+  page: PDFPageProxy;
+  items: TextItem[];
+  first: number;
+  ocr?: boolean;
+};
 
 const imageOps = new Set([
   pdfjs.OPS.paintImageXObject,
@@ -40,7 +58,11 @@ const imageOps = new Set([
   pdfjs.OPS.paintImageMaskXObjectRepeat,
 ]);
 
-export async function readPdf(data: Uint8Array): Promise<Office> {
+/** `progress` tells which page is being read when that takes a while. */
+export async function readPdf(
+  data: Uint8Array,
+  progress: (message: string) => void = () => undefined,
+): Promise<Office> {
   let doc: pdfjs.PDFDocumentProxy;
   try {
     doc = await pdfjs.getDocument({
@@ -62,35 +84,72 @@ export async function readPdf(data: Uint8Array): Promise<Office> {
   const pages: Page[] = [];
   let images = 0,
     count = 0;
-  for (let n = 1; n <= doc.numPages; n++) {
-    const page = await doc.getPage(n);
-    const annotations = await page.getAnnotations();
-    if (annotations.some((a) => a.subtype !== "Link"))
-      fail(
-        "PDF avec annotations, commentaires ou champs de formulaire (page " +
-          n +
-          ") : imprimez-le en PDF pour les aplatir, puis importez-le à nouveau.",
-      );
-    const content = await page.getTextContent();
-    const items = content.items.filter((i): i is TextItem => "str" in i);
-    const ops = await page.getOperatorList({
-      annotationMode: pdfjs.AnnotationMode.DISABLE,
-    });
-    const pictures = ops.fnArray.filter((f) => imageOps.has(f)).length;
-    // Text drawn as outlines, as "Microsoft Print to PDF" may do, has no
-    // text layer either: many paths and no text are as unreadable as a scan.
-    const paths = ops.fnArray.filter(
-      (f) => f === pdfjs.OPS.constructPath,
-    ).length;
-    if (!items.some((i) => i.str.trim()) && (pictures || paths >= outlined))
-      fail(
-        "Page " +
-          n +
-          " sans texte lisible : le texte y est une image ou un dessin (PDF numérisé, ou imprimé avec « Microsoft Print to PDF »). Depuis Word, utilisez Fichier › Enregistrer sous › PDF. La reconnaissance de texte n’est pas encore prise en charge.",
-      );
-    images += pictures;
-    pages.push({ page, items, first: count });
-    count += items.length;
+  const ocr = recognizer();
+  const read: number[] = [];
+  let uncertain = 0;
+  try {
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      const annotations = await page.getAnnotations();
+      if (annotations.some((a) => a.subtype !== "Link"))
+        fail(
+          "PDF avec annotations, commentaires ou champs de formulaire (page " +
+            n +
+            ") : imprimez-le en PDF pour les aplatir, puis importez-le à nouveau.",
+        );
+      const content = await page.getTextContent();
+      let items = content.items.filter((i): i is TextItem => "str" in i);
+      const ops = await page.getOperatorList({
+        annotationMode: pdfjs.AnnotationMode.DISABLE,
+      });
+      const pictures = ops.fnArray.filter((f) => imageOps.has(f)).length;
+      // Text drawn as outlines, as "Microsoft Print to PDF" may do, has no
+      // text layer either: many paths and no text are as unreadable as a scan.
+      const paths = ops.fnArray.filter(
+        (f) => f === pdfjs.OPS.constructPath,
+      ).length;
+      // Such a page is read by text recognition: a scan, or text printed as
+      // drawings.
+      const scanned =
+        !items.some((i) => i.str.trim()) && (pictures > 0 || paths >= outlined);
+      if (scanned) {
+        progress(
+          "Reconnaissance du texte, page " + n + " sur " + doc.numPages + "…",
+        );
+        const { canvas, ctx, viewport } = await paint(page, ocrScale);
+        eraseLeaders(ctx, viewport.scale);
+        let lines = await ocr.lines(canvas);
+        let back = unturn(0, canvas.width, canvas.height);
+        // A page printed sideways reads poorly: it is read again turned a
+        // quarter each way, and the best reading kept.
+        let best = confidenceOf(lines);
+        if (!best.chars || best.mean < refused)
+          for (const quarter of [1, 3] as const) {
+            const turned = turn(canvas, quarter);
+            const other = await ocr.lines(turned);
+            turned.width = turned.height = 0;
+            const c = confidenceOf(other);
+            if (c.chars && (!best.chars || c.mean > best.mean)) {
+              lines = other;
+              best = c;
+              back = unturn(quarter, canvas.width, canvas.height);
+            }
+          }
+        canvas.width = canvas.height = 0;
+        uncertain += checkPage(n, lines).uncertain;
+        items = ocrRuns(
+          lines,
+          (x, y) => viewport.convertToPdfPoint(...back(x, y)) as number[],
+          viewport.scale,
+        ) as TextItem[];
+        read.push(n);
+      }
+      images += pictures;
+      pages.push({ page, items, first: count, ocr: scanned });
+      count += items.length;
+    }
+  } finally {
+    await ocr.close();
   }
 
   // Page text: runs, line breaks after runs that end a line, a blank line
@@ -104,7 +163,12 @@ export async function readPdf(data: Uint8Array): Promise<Office> {
     });
   });
   const text = pieces.map((p) => p.text).join("");
-  if (!text.trim()) fail("Ce PDF ne contient aucun texte.");
+  if (!text.trim())
+    fail(
+      read.length
+        ? "Aucun texte reconnu dans ce PDF, même par reconnaissance de texte : il est peut-être vide, flou ou manuscrit."
+        : "Ce PDF ne contient aucun texte.",
+    );
   if (text.length > maxText)
     fail("Document de plus de 100 000 caractères : découpez-le.");
 
@@ -112,11 +176,25 @@ export async function readPdf(data: Uint8Array): Promise<Office> {
     format: "pdf",
     text,
     images,
-    notes: [],
-    check:
-      "J’ai vérifié " +
-      (doc.numPages > 1 ? "les " + doc.numPages + " pages" : "la page") +
-      " du PDF : aucune donnée à protéger n’y figure en image, en signature ou en dessin.",
+    notes: read.length
+      ? [
+          (read.length > 1
+            ? "Pages " + read.join(", ") + " lues"
+            : "Page " + read[0] + " lue") +
+            " par reconnaissance de texte" +
+            (uncertain
+              ? ", dont " +
+                uncertain +
+                (uncertain > 1 ? " mots incertains" : " mot incertain")
+              : "") +
+            ". Relisez le texte extrait : une valeur mal lue n’est pas détectée et resterait visible dans l’image de la copie.",
+        ]
+      : [],
+    check: read.length
+      ? "J’ai comparé chaque page de la copie à l’original : aucune donnée à protéger n’y reste visible, y compris dans les pages lues par reconnaissance de texte."
+      : "J’ai vérifié " +
+        (doc.numPages > 1 ? "les " + doc.numPages + " pages" : "la page") +
+        " du PDF : aucune donnée à protéger n’y figure en image, en signature ou en dessin.",
     async write(spans, protect) {
       const { texts, text: next, edits } = remap(pieces, spans(text));
       for (const value of protect)
@@ -125,7 +203,10 @@ export async function readPdf(data: Uint8Array): Promise<Office> {
             fail(
               "Une valeur protégée subsiste dans le texte du PDF : export bloqué. Signalez ce cas.",
             );
-      const kept = await faithful(data, pages, texts, edits, protect);
+      // Runs read by recognition are not in the PDF: it cannot be edited.
+      const kept = read.length
+        ? undefined
+        : await faithful(data, pages, texts, edits, protect);
       if (kept)
         return {
           blob: new Blob([new Uint8Array(kept)], { type: "application/pdf" }),
@@ -141,7 +222,9 @@ export async function readPdf(data: Uint8Array): Promise<Office> {
       return {
         blob: new Blob([new Uint8Array(bytes)], { type: "application/pdf" }),
         text: next,
-        note: "Ce PDF ne se modifie pas directement : ses pages sont devenues des images.",
+        note: read.length
+          ? "Pages devenues des images, avec le texte reconnu pour l’IA : vérifiez chaque page avant de la partager."
+          : "Ce PDF ne se modifie pas directement : ses pages sont devenues des images.",
       };
     },
   };
@@ -231,24 +314,7 @@ async function render(
   most: number,
 ): Promise<OutPage> {
   const base = p.page.getViewport({ scale: 1 });
-  const scale = Math.min(
-    most,
-    Math.sqrt(maxPixels / (base.width * base.height)),
-  );
-  const viewport = p.page.getViewport({ scale });
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.ceil(viewport.width);
-  canvas.height = Math.ceil(viewport.height);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return fail("Rendu du PDF impossible sur ce poste.");
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  await p.page.render({
-    canvas,
-    canvasContext: ctx,
-    viewport,
-    annotationMode: pdfjs.AnnotationMode.DISABLE,
-  }).promise;
+  const { canvas, ctx, viewport } = await paint(p.page, most);
 
   // Covers: the changed runs are hidden under the colour of the page around
   // them, then their new text is written in the colour and weight of the
@@ -327,6 +393,30 @@ async function render(
       style: t.style,
     })),
   };
+}
+
+/** The page on a white canvas, at `most` pixels per point or fewer. */
+async function paint(page: PDFPageProxy, most: number) {
+  const base = page.getViewport({ scale: 1 });
+  const scale = Math.min(
+    most,
+    Math.sqrt(maxPixels / (base.width * base.height)),
+  );
+  const viewport = page.getViewport({ scale });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return fail("Rendu du PDF impossible sur ce poste.");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({
+    canvas,
+    canvasContext: ctx,
+    viewport,
+    annotationMode: pdfjs.AnnotationMode.DISABLE,
+  }).promise;
+  return { canvas, ctx, viewport };
 }
 
 // Bold or italic, as the PDF's font says: 1 bold, 2 italic.

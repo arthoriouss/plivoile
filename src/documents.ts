@@ -16,7 +16,10 @@ export function plain(text: string): Source {
     throw Error("Texte vide, invalide ou supérieur à 100 000 caractères.");
   return { text: text.replace(/\r\n?/g, "\n") };
 }
-export async function readSource(file: File): Promise<Source> {
+export async function readSource(
+  file: File,
+  progress?: (message: string) => void,
+): Promise<Source> {
   if (/\.txt$/i.test(file.name)) {
     if (file.size > 5_000_000) throw Error("Le fichier dépasse 5 Mo.");
     return plain(
@@ -38,7 +41,10 @@ export async function readSource(file: File): Promise<Source> {
   if (/\.pdf$/i.test(file.name)) {
     if (file.size > maxOfficeFile) throw Error("Le fichier dépasse 20 Mo.");
     const { readPdf } = await import("./pdfRead");
-    const read = await readPdf(new Uint8Array(await file.arrayBuffer()));
+    const read = await readPdf(
+      new Uint8Array(await file.arrayBuffer()),
+      progress,
+    );
     return { text: read.text, office: read };
   }
   throw Error(

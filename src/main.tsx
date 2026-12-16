@@ -273,7 +273,11 @@ function App() {
     if (files.length !== 1)
       return setNotice("Sélectionnez un seul fichier à la fois.");
     const selected = files[0];
-    void attempt(async () => start(await readSource(selected), selected.name));
+    void attempt(async () => {
+      const source = await readSource(selected, setNotice);
+      setNotice("");
+      start(source, selected.name);
+    });
   }
   function closeVault() {
     setVault(false);
