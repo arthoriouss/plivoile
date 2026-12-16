@@ -193,7 +193,144 @@ export function makeEntry(value: string, kind = "LIBRE"): Entry {
   const id = crypto.randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase();
   return { value, kind, token: "[[" + kind + "_" + id + "]]" };
 }
-export function detect(text: string, known: Entry[] = []): Entry[] {
+// The detection settings: kinds left out, a personal dictionary of values
+// always masked with their kind, and values never masked.
+export type Term = { value: string; kind: string };
+export type Preferences = { off: string[]; always: Term[]; never: string[] };
+export const noPreferences: Preferences = { off: [], always: [], never: [] };
+// The kinds the rules and the local engine produce, in the order shown.
+export const detectedKinds = [
+  "PER",
+  "ORG",
+  "ADR",
+  "LOC",
+  "EMAIL",
+  "TEL",
+  "IBAN",
+  "NIR",
+  "DOB",
+  "TVA",
+  "SIRET",
+  "SIREN",
+  "EMP",
+  "REF",
+] as const;
+/** Case, accents' encoding and spacing aside, the same value. */
+export const fold = (s: string) =>
+  s.normalize("NFC").toLocaleLowerCase("fr").replace(/\s+/gu, " ").trim();
+/** Whether a kind is left out; a surname alone follows its person. */
+export const kindOff = (prefs: Preferences, kind: string) =>
+  prefs.off.includes(kind === "NOM" ? "PER" : kind);
+/** Whether the settings say to leave a value visible. */
+export function neverMasked(prefs: Preferences, value: string) {
+  if (!prefs.never.length) return false;
+  const v = fold(value);
+  return prefs.never.some((n) => fold(n) === v);
+}
+const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * Every form of the dictionary terms in a text, whatever their case, as
+ * whole words: "Projet Horizon" also finds "PROJET HORIZON".
+ */
+export function dictionaryHits(text: string, terms: Term[]): Term[] {
+  const hits = new Map<string, Term>();
+  for (const term of terms) {
+    const words = term.value.normalize("NFC").trim().split(/\s+/u);
+    if (!words[0]) continue;
+    const re = new RegExp(
+      "(?<![\\p{L}\\p{N}])" +
+        words.map(escaped).join("[ \\u00a0]+") +
+        "(?![\\p{L}\\p{N}])",
+      "giu",
+    );
+    for (const source of new Set([text, text.normalize("NFC")]))
+      for (const [found] of source.matchAll(re))
+        if (text.includes(found) && !hits.has(found))
+          hits.set(found, { value: found, kind: term.kind });
+  }
+  return [...hits.values()];
+}
+// Whether every place of `value` lies inside a value already protected.
+function covered(text: string, value: string, entries: Entry[]) {
+  const spans = entries.flatMap((e) => {
+    const found: [number, number][] = [];
+    for (
+      let i = text.indexOf(e.value);
+      i !== -1;
+      i = text.indexOf(e.value, i + 1)
+    )
+      found.push([i, i + e.value.length]);
+    return found;
+  });
+  for (let i = text.indexOf(value); i !== -1; i = text.indexOf(value, i + 1))
+    if (!spans.some(([a, b]) => a <= i && i + value.length <= b)) return false;
+  return true;
+}
+export type Detection = {
+  entries: Entry[];
+  // Found in a kind the settings leave out: not masked, but shown to the
+  // reviewer, who protects or leaves visible each one before the export.
+  withheld: Term[];
+};
+export function detect(
+  text: string,
+  known: Entry[] = [],
+  prefs: Preferences = noPreferences,
+): Entry[] {
+  return detectWith(text, known, prefs).entries;
+}
+/**
+ * Rules, then the settings. The mission's values stay masked whatever the
+ * settings; the dictionary wins over the rules and over the left-out kinds.
+ */
+export function detectWith(
+  text: string,
+  known: Entry[] = [],
+  prefs: Preferences = noPreferences,
+): Detection {
+  const terms = dictionaryHits(text, prefs.always);
+  const termValues = new Set(terms.map((t) => t.value));
+  const dictionary = terms.map(
+    (t) => known.find((e) => e.value === t.value) ?? makeEntry(t.value, t.kind),
+  );
+  const ruled = rulesOnly(text, [...known, ...dictionary]);
+  const kept: Entry[] = [];
+  const withheld: Entry[] = [];
+  for (const e of ruled)
+    if (known.includes(e) || termValues.has(e.value)) kept.push(e);
+    else if (neverMasked(prefs, e.value)) continue;
+    else if (kindOff(prefs, e.kind)) withheld.push(e);
+    else kept.push(e);
+  const values = new Set(kept.map((e) => e.value));
+  for (const alias of aliases(text, kept))
+    if (!neverMasked(prefs, alias.value)) {
+      kept.push(alias);
+      values.add(alias.value);
+    }
+  for (const alias of aliases(text, [...kept, ...withheld]))
+    if (!values.has(alias.value) && !neverMasked(prefs, alias.value))
+      withheld.push(alias);
+  const entries = separate(
+    text,
+    kept.filter((e) => text.includes(e.value)),
+    [...known, ...dictionary],
+  );
+  const held = new Set(entries.map((e) => e.value));
+  return {
+    entries,
+    withheld: withheld
+      .filter(
+        (e) =>
+          text.includes(e.value) &&
+          !held.has(e.value) &&
+          !covered(text, e.value, entries),
+      )
+      .filter((e, i, all) => all.findIndex((o) => o.value === e.value) === i)
+      .map(({ value, kind }) => ({ value, kind })),
+  };
+}
+// The rules alone: every kind, the mission's values first.
+function rulesOnly(text: string, known: Entry[]): Entry[] {
   if (text.includes("[[") || text.includes("]]"))
     throw Error("Le texte contient déjà des marqueurs. Utilisez Restituer.");
   const found = new Map(known.map((e) => [e.value, e]));
@@ -235,13 +372,7 @@ export function detect(text: string, known: Entry[] = []): Entry[] {
       found.set(value, found.get(value) ?? makeEntry(value, "PER"));
     }
   }
-  const entries = [...found.values()];
-  for (const alias of aliases(text, entries)) entries.push(alias);
-  return separate(
-    text,
-    entries.filter((e) => text.includes(e.value)),
-    known,
-  );
+  return [...found.values()].filter((e) => text.includes(e.value));
 }
 // "Note de Brume SAS": the common word and its link are not the name.
 function trimLead(value: string) {

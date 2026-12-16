@@ -1639,3 +1639,115 @@ test("côte à côte, défilement et sélection suivent dans les deux volets", a
   await button(page, "Original").click();
   await expect(page.locator(".sheet")).toHaveCount(1);
 });
+// Presses Tab (or Maj+Tab) until the element has the focus.
+async function tabTo(
+  page: Page,
+  target: import("@playwright/test").Locator,
+  back = false,
+) {
+  for (let i = 0; i < 60; i++) {
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+    await page.keyboard.press(back ? "Shift+Tab" : "Tab");
+  }
+  await expect(target).toBeFocused();
+}
+test("réglages de détection au clavier : catégories et dictionnaire", async ({
+  page,
+}) => {
+  await tabTo(page, button(page, "Réglages"));
+  await page.keyboard.press("Enter");
+  await tabTo(page, button(page, "Général"));
+  await expect(button(page, "Général")).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Détection")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(button(page, "Détection")).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await expect(page.getByText("Réversible")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Catégories pseudonymisées 14/14" }),
+  ).toBeVisible();
+  // E-mails left out: signalled at the review, not masked.
+  const emails = page.getByRole("checkbox", { name: /^E-mails/ });
+  await tabTo(page, emails);
+  await page.keyboard.press("Space");
+  await expect(emails).not.toBeChecked();
+  await expect(
+    page.getByRole("heading", { name: "Catégories pseudonymisées 13/14" }),
+  ).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText(
+    "E-mails : signalées seulement.",
+  );
+  // A dictionary value, then the same one again: refused.
+  const always = page.getByLabel("Valeur à toujours masquer");
+  await tabTo(page, always);
+  await page.keyboard.type("Horizon");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("list", { name: "Valeurs toujours masquées" }),
+  ).toContainText("Horizon");
+  await page.keyboard.type("HORIZON");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText(
+    "Cette valeur est déjà toujours masquée.",
+  );
+  await page.keyboard.press("Control+A");
+  await page.keyboard.press("Backspace");
+  const never = page.getByLabel("Valeur à laisser visible");
+  await tabTo(page, never);
+  await page.keyboard.type("Orme SAS");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("list", { name: "Valeurs jamais masquées" }),
+  ).toContainText("Orme SAS");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  // The analysis follows the settings.
+  await tabTo(page, button(page, "Accueil"), true);
+  await page.keyboard.press("Enter");
+  await tabTo(page, button(page, "Essayer un exemple"));
+  await page.keyboard.press("Enter");
+  await tabTo(page, button(page, "Analyser"));
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("2 protégées")).toBeVisible();
+  await expect(
+    page.locator(".row .value", { hasText: "Horizon" }),
+  ).toBeVisible();
+  await expect(page.locator(".row .value", { hasText: "Orme" })).toHaveCount(0);
+  await expect(
+    page.getByText("« jean.martin@example.org » est peut-être sensible"),
+  ).toBeVisible();
+  await expect(page.locator(".suggestion")).toContainText(
+    "Catégorie « E-mail »",
+  );
+  await expect(button(page, "Exporter la copie")).toBeDisabled();
+  await page.keyboard.press("Control+Enter");
+  const protect = page.getByLabel("Protéger « jean.martin@example.org »");
+  await expect(protect).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("3 protégées")).toBeVisible();
+  await expect(page.locator(".suggestion")).toHaveCount(0);
+  await expect(button(page, "Exporter la copie")).toBeEnabled();
+});
+
+test("sans clé Windows, un dictionnaire existant bloque l’analyse sans être effacé", async ({
+  page,
+}) => {
+  await page.evaluate(() =>
+    localStorage.setItem("detection-dictionary", "sealed"),
+  );
+  await page.reload();
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await expect(page.getByText(/Clé Windows indisponible/)).toBeVisible();
+  await expect(button(page, "Exporter la copie")).toHaveCount(0);
+  await button(page, "Réglages").click();
+  await button(page, "Détection").click();
+  await expect(page.getByRole("checkbox", { name: /^E-mails/ })).toBeDisabled();
+  await expect(page.getByLabel("Valeur à toujours masquer")).toBeDisabled();
+  await expect(button(page, "Vider le dictionnaire")).toHaveCount(0);
+  expect(
+    await page.evaluate(() => localStorage.getItem("detection-dictionary")),
+  ).toBe("sealed");
+});

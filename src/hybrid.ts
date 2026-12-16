@@ -3,9 +3,14 @@ import {
   aliases,
   civility,
   fullNameOf,
+  kindOff,
   makeEntry,
+  neverMasked,
+  noPreferences,
   surnameEntry,
   type Entry,
+  type Preferences,
+  type Term,
 } from "./engine";
 import { reviewCandidates, type Candidate } from "./nlpReview";
 
@@ -125,7 +130,13 @@ export function trimCandidate(text: string, c: Candidate): Candidate | null {
   return { ...c, start };
 }
 
-export type Merge = { entries: Entry[]; hints: string[]; dropped: number };
+export type Merge = {
+  entries: Entry[];
+  hints: string[];
+  dropped: number;
+  // Values of a kind the settings leave out: offered for confirmation.
+  withheld: Term[];
+};
 
 /** Add hybrid candidates to the rule entries of one document. */
 export function mergeCandidates(
@@ -134,11 +145,13 @@ export function mergeCandidates(
   candidates: Candidate[],
   mission: Entry[] = [],
   limit = 500,
+  prefs: Preferences = noPreferences,
 ): Merge {
   const result = [...entries];
   const values = new Set(entries.map((e) => e.value));
   const taken = entries.flatMap((e) => occurrences(text, e.value));
   const hints: string[] = [];
+  const withheld: Term[] = [];
   let dropped = 0;
   // Agreement between detectors first, then the longest span.
   const ordered = [...candidates].sort(
@@ -159,6 +172,15 @@ export function mergeCandidates(
     )
       continue;
     if (genericName(text, candidate)) continue;
+    const known = mission.find((e) => e.value === value);
+    // The settings: a value left visible is dropped, a left-out kind is
+    // only offered. The mission's values stay masked whatever they say.
+    if (!known && neverMasked(prefs, value)) continue;
+    if (!known && kindOff(prefs, candidate.kind)) {
+      if (!withheld.some((w) => w.value === value))
+        withheld.push({ value, kind: candidate.kind });
+      continue;
+    }
     if (advisory(text, candidate)) {
       if (!hints.includes(value)) hints.push(value);
       continue;
@@ -172,7 +194,6 @@ export function mergeCandidates(
       dropped++;
       continue;
     }
-    const known = mission.find((e) => e.value === value);
     // A surname alone shares the marker code of its one full name.
     const full =
       candidate.kind === "PER" && !value.includes(" ")
@@ -187,9 +208,11 @@ export function mergeCandidates(
   // Full names found by the engine also cover "Mme Vasseur" further on.
   for (const alias of aliases(text, [...mission, ...result])) {
     if (values.has(alias.value) || result.length >= limit) continue;
+    const known = mission.find((e) => e.value === alias.value);
+    if (!known && neverMasked(prefs, alias.value)) continue;
     const spans = occurrences(text, alias.value);
     if (spans.some((s) => taken.some((t) => crossing(s, t)))) continue;
-    result.push(mission.find((e) => e.value === alias.value) ?? alias);
+    result.push(known ?? alias);
     values.add(alias.value);
     taken.push(...spans);
   }
@@ -197,5 +220,12 @@ export function mergeCandidates(
     entries: result,
     hints: hints.filter((h) => !values.has(h)),
     dropped,
+    withheld: withheld.filter(
+      (w) =>
+        !values.has(w.value) &&
+        !occurrences(text, w.value).every(([a, b]) =>
+          taken.some(([c, d]) => c <= a && b <= d),
+        ),
+    ),
   };
 }
