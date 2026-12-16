@@ -14,6 +14,8 @@ import {
   forgetDictionary,
   loadDetection,
   openDictionary,
+  profileOf,
+  profiles,
   sealDictionary,
   termProblem,
   updateDetection,
@@ -240,5 +242,50 @@ describe("dictionnaire scellé", () => {
     await updateDetection(prefs(dictionary));
     expect(storage.getItem("detection-dictionary")).toBeNull();
     expect(detectionPreferences().always).toEqual(dictionary.always);
+  });
+});
+
+describe("profils métier", () => {
+  it("sont distincts et ne proposent que des catégories détectées", () => {
+    const keys = profiles.map((p) => [...p.signalled].sort().join());
+    expect(new Set(keys).size).toBe(profiles.length);
+    for (const p of profiles) expect(profileOf(p.signalled)).toBe(p);
+  });
+
+  it("se déduisent des catégories enregistrées, dans n’importe quel ordre", () => {
+    expect(profileOf([])?.name).toBe("Protection renforcée");
+    expect(profileOf(["REF", "LOC"])?.name).toBe("Expertise comptable");
+    // A choice saved by hand that no profile makes stays custom.
+    expect(profileOf(["EMAIL"])).toBeUndefined();
+    expect(profileOf(["LOC", "REF", "EMAIL"])).toBeUndefined();
+  });
+
+  it("gardent masqués les identifiants des salariés en paie", () => {
+    const payroll = profiles.find((p) => p.id === "payroll")!;
+    for (const k of ["NIR", "EMP", "DOB", "IBAN", "PER"])
+      expect(payroll.signalled).not.toContain(k);
+  });
+
+  it("une catégorie proposée reste signalée, jamais masquée ni oubliée", () => {
+    const text = "Facture FAC-X-018 de Orme SAS, 69002 Lyon.";
+    const audit = profiles.find((p) => p.id === "audit")!;
+    const { entries, withheld } = detectWith(
+      text,
+      [],
+      prefs({ off: [...audit.signalled] }),
+    );
+    expect(entries.some((e) => e.kind === "REF")).toBe(false);
+    expect(withheld.some((e) => e.kind === "REF")).toBe(true);
+    expect(entries.some((e) => e.kind === "ORG")).toBe(true);
+  });
+
+  it("un profil choisi est relu comme tel au lancement suivant", async () => {
+    const storage = memoryStorage();
+    const key = await newKey();
+    await loadDetection(storage, Promise.resolve(key));
+    const tax = profiles.find((p) => p.id === "tax")!;
+    await updateDetection(prefs({ off: [...tax.signalled] }));
+    await loadDetection(storage, Promise.resolve(key));
+    expect(profileOf(detectionPreferences().off)).toBe(tax);
   });
 });

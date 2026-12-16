@@ -58,6 +58,69 @@ export function checkedDictionary(value: unknown): Dictionary {
   };
 }
 
+/**
+ * Professional profiles: each names the kinds only signalled, left to a
+ * person's decision at the review; every other kind is masked at once. A
+ * profile is read from the kinds left out, so settings saved before profiles
+ * existed keep their meaning; any other choice is "custom". Amounts and
+ * dates are not detected: they stay visible whatever the profile.
+ */
+export type Kind = (typeof detectedKinds)[number];
+export const profiles = [
+  {
+    id: "strict",
+    name: "Protection renforcée",
+    help: "Toutes les catégories sont masquées d’office.",
+    signalled: [],
+  },
+  {
+    id: "accounting",
+    name: "Expertise comptable",
+    help: "Villes et références de pièces proposées : utiles au lettrage et à l’analyse.",
+    signalled: ["LOC", "REF"],
+  },
+  {
+    id: "audit",
+    name: "Commissariat aux comptes",
+    help: "Références de pièces proposées, pour suivre les sondages.",
+    signalled: ["REF"],
+  },
+  {
+    id: "payroll",
+    name: "Gestion sociale et paie",
+    help: "Villes proposées ; matricules, n° de sécurité sociale et dates de naissance toujours masqués.",
+    signalled: ["LOC"],
+  },
+  {
+    id: "tax",
+    name: "Fiscalité",
+    help: "Villes, références et n° de TVA proposés, pour contrôler les factures et la TVA.",
+    signalled: ["LOC", "REF", "TVA"],
+  },
+  {
+    id: "legal",
+    name: "Juridique",
+    help: "Villes et SIREN proposés : publics au registre, souvent cités dans les actes.",
+    signalled: ["LOC", "SIREN"],
+  },
+] as const satisfies readonly {
+  id: string;
+  name: string;
+  help: string;
+  signalled: readonly Kind[];
+}[];
+export type Profile = (typeof profiles)[number];
+
+/** The profile whose signalled kinds are exactly these, or undefined. */
+export function profileOf(off: readonly string[]) {
+  const set = new Set(off);
+  return profiles.find(
+    (p) =>
+      p.signalled.length === set.size &&
+      p.signalled.every((k: string) => set.has(k)),
+  );
+}
+
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 const unb64 = (text: string) =>
   Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
