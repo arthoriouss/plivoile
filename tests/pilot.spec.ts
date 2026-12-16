@@ -595,6 +595,7 @@ async function fakeEngine(page: Page, engine: Engine, device = false) {
               bytes: number[];
               id: string;
               file: string;
+              copies: string[];
             },
           ) => {
             calls.push(cmd);
@@ -632,6 +633,30 @@ async function fakeEngine(page: Page, engine: Engine, device = false) {
               const kept = store[args.id + "/" + args.file];
               if (!kept) throw Error("Fichier introuvable.");
               return kept;
+            }
+            // Stand-in for the connector folder the MCP server reads.
+            const linked = JSON.parse(
+              localStorage.getItem("connector") ?? "{}",
+            ) as Record<string, { copies: string[]; replies: string[] }>;
+            const link = () =>
+              localStorage.setItem("connector", JSON.stringify(linked));
+            if (cmd === "connector_projects") return Object.keys(linked);
+            if (cmd === "connector_server") return "C:\\Plivoile\\plivoile.exe";
+            if (cmd === "connector_publish") {
+              const replies = linked[args.id]?.replies ?? [];
+              linked[args.id] = { copies: args.copies, replies };
+              return link();
+            }
+            if (cmd === "connector_revoke") {
+              delete linked[args.id];
+              return link();
+            }
+            if (cmd === "connector_replies") {
+              if (!linked[args.id]) throw Error("Projet non connecté.");
+              return linked[args.id].replies.map((r, i) => [
+                "reponse-" + (i + 1) + ".txt",
+                r,
+              ]);
             }
             if (cmd === "local_engine_expected") return engine !== "absent";
             if (cmd === "warm_local_engine") {
@@ -896,6 +921,63 @@ test("un projet garde ses documents, leurs fichiers et son statut", async ({
     .first()
     .click();
   await expect(page.getByRole("alert")).toContainText("endommagé");
+});
+test("un projet connecté expose ses seules copies et restitue la réponse de l’IA", async ({
+  page,
+}) => {
+  await fakeEngine(page, "ok", true);
+  page.on("dialog", (d) => void d.accept());
+  await button(page, "Projets").click();
+  await page.getByLabel("Nom du nouveau projet").fill("Bilan Orme");
+  await button(page, "Nouveau projet").click();
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await expect(page.getByRole("status")).toHaveText(
+    "Analyse approfondie terminée",
+  );
+  await button(page, "Exporter la copie").click();
+  await expect(page.getByText("Copie IA enregistrée")).toBeVisible();
+  await button(page, "Retour").click();
+  await button(page, "Projets").click();
+  await button(page, "Connecter à une IA : Bilan Orme").click();
+  await expect(page.locator(".connector")).toContainText("Connecté");
+  await expect(page.locator(".connector pre")).toContainText("--mcp");
+  const published = await page.evaluate(
+    () =>
+      JSON.parse(localStorage.getItem("connector")!) as Record<
+        string,
+        { copies: string[] }
+      >,
+  );
+  const [copies] = Object.values(published).map((p) => p.copies);
+  expect(copies).toHaveLength(1);
+  expect(copies[0]).toMatch(/\[\[PER_[0-9A-F]{12}\]\]/);
+  expect(copies[0]).not.toMatch(/Jean Martin|Orme|Bilan|Texte coll/);
+  // The AI deposits a reply that keeps the codes; the app restores it.
+  const code = copies[0].match(/\[\[PER_[0-9A-F]{12}\]\]/)![0];
+  await page.evaluate(
+    (reply) => {
+      const all = JSON.parse(localStorage.getItem("connector")!) as Record<
+        string,
+        { replies: string[] }
+      >;
+      for (const p of Object.values(all)) p.replies.push(reply);
+      localStorage.setItem("connector", JSON.stringify(all));
+    },
+    "Bilan signé par " + code + ".",
+  );
+  await page.reload();
+  await button(page, "Projets").click();
+  await button(page, "Restituer la réponse reponse-1.txt : Bilan Orme").click();
+  await expect(page.getByText("Bilan signé par Jean Martin.")).toBeVisible();
+  // Disconnecting removes everything published for the project.
+  await button(page, "Retour").click();
+  await button(page, "Projets").click();
+  await button(page, "Déconnecter de l’IA : Bilan Orme").click();
+  await expect(page.locator(".connector")).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("connector"))).toBe(
+    "{}",
+  );
 });
 test("le bouton de choix du coffre garde son icône sur la même ligne", async ({
   page,
