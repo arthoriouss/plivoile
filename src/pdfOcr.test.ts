@@ -103,7 +103,7 @@ describe("confidence", () => {
     expect(checkPage(2, []).chars).toBe(0);
   });
 
-  it("refuses a page that reads well but holds one illegible line", () => {
+  it("returns the illegible lines of a page that reads well, to mask them", () => {
     const good = (n: number) =>
       line(
         Array.from({ length: 8 }, (_, i) =>
@@ -120,9 +120,7 @@ describe("confidence", () => {
     const page = [good(1), good(2), good(3), good(4), overlapped];
     expect(confidenceOf(page).mean).toBeGreaterThan(65);
     expect(illegibleLine(page)).toBe(5);
-    expect(() => checkPage(3, page)).toThrow(
-      /Page 3 : une ligne n’a pas pu être lue de façon fiable/,
-    );
+    expect(checkPage(3, page).illegible).toEqual(["Compte FR76 VOIS EEE TOES"]);
     // Rules and specks read as signs, or one doubtful word, are no reason.
     const specks = line([
       word("Bien", 0, 40, 95),
@@ -131,6 +129,6 @@ describe("confidence", () => {
       word("lu", 90, 110, 50),
     ]);
     expect(illegibleLine([good(1), specks])).toBe(0);
-    expect(checkPage(1, [good(1), specks]).chars).toBeGreaterThan(0);
+    expect(checkPage(1, [good(1), specks]).illegible).toEqual([]);
   });
 });

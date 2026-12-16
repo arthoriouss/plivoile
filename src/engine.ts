@@ -308,6 +308,21 @@ export function makeEntry(value: string, kind = "LIBRE"): Entry {
   const id = crypto.randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase();
   return { value, kind, token: "[[" + kind + "_" + id + "]]" };
 }
+/**
+ * Adds the lines text recognition could not read, each masked whole: a value
+ * misread there is neither found nor hidden. A line already in the mission
+ * keeps its code. Never subject to the detection settings.
+ */
+export function maskLines(lines: string[], entries: Entry[], mission: Entry[]) {
+  const added: Entry[] = [];
+  for (const value of new Set(lines)) {
+    if (!value.trim() || entries.some((e) => e.value === value)) continue;
+    added.push(
+      mission.find((e) => e.value === value) ?? makeEntry(value, "LIGNE"),
+    );
+  }
+  return [...entries, ...added];
+}
 // The detection settings: kinds left out, a personal dictionary of values
 // always masked with their kind, and values never masked.
 export type Term = { value: string; kind: string };
@@ -723,6 +738,7 @@ const names: Record<string, string> = {
   REF: "Référence",
   NOM: "Nom de famille",
   LIBRE: "Valeur",
+  LIGNE: "Ligne illisible",
 };
 export const kindName = (kind: string) => names[kind] ?? kind;
 // Readable on-screen names such as "Personne 1". Exports keep the tokens.

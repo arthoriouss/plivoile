@@ -4,6 +4,7 @@ import {
   labels,
   locate,
   makeEntry,
+  maskLines,
   restore,
   RestoreError,
   missing,
@@ -339,5 +340,35 @@ describe("Règles sans valeur connue", () => {
     ).toEqual(["PER Maëlle Duvallon", "PER N. Clairval"]);
     // A capitalised given name alone, or before a lowercase word, stays.
     expect(found("Hugo a validé. Merci Léa pour tout.")).toEqual([]);
+  });
+});
+
+describe("Lignes illisibles d’une page reconnue", () => {
+  const text = "Objet : relevé\nCompte FR76 VOIS EEE TOES\nFait à Lyon";
+  const line = "Compte FR76 VOIS EEE TOES";
+
+  it("masque la ligne entière, même autour d’une valeur détectée", () => {
+    const inner = makeEntry("FR76 VOIS", "IBAN");
+    const entries = maskLines([line, line, " "], [inner], []);
+    expect(entries.map((e) => e.kind)).toEqual(["IBAN", "LIGNE"]);
+    const spans = locate(text, entries);
+    expect(spans.map((s) => s.entry.kind)).toEqual(["LIGNE"]);
+    const copy = transform(text, spans);
+    expect(copy).not.toContain("VOIS");
+    expect(transform(copy, restore(copy, entries))).toBe(text);
+  });
+
+  it("garde le code d’une ligne déjà dans le projet et ne double pas une valeur", () => {
+    const known = makeEntry(line, "LIGNE");
+    expect(maskLines([line], [], [known])).toEqual([known]);
+    const kept = makeEntry(line, "LIBRE");
+    expect(maskLines([line], [kept], [])).toEqual([kept]);
+  });
+
+  it("refuse une valeur qui ne déborde qu’à moitié sur la ligne masquée", () => {
+    const across = makeEntry("TOES\nFait", "LIBRE");
+    expect(() => locate(text, maskLines([line], [across], []))).toThrow(
+      /chevauchent/,
+    );
   });
 });
