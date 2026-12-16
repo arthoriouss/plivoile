@@ -178,13 +178,16 @@ describe("Word modifié en place", () => {
     expect(() => protect(data, [tab])).toThrow(/tabulation/);
   });
 
-  it("bloque l’export quand une valeur subsiste hors du texte lu", () => {
-    const data = pack({
-      "word/document.xml": doc(p(r("Ateliers Vauclair"))),
-      "word/settings.xml": `<w:settings ${W}><w:docVar w:name="client" w:val="Ateliers Vauclair"/></w:settings>`,
-    });
-    expect(() => protect(data, [firm])).toThrow(/subsiste/);
-  });
+  it.each(["Ateliers Vauclair", "ATELIERS\u00a0VAUCLAIR"])(
+    "bloque un résidu hors du texte Word %#",
+    (variant) => {
+      const data = pack({
+        "word/document.xml": doc(p(r("Ateliers Vauclair"))),
+        "word/settings.xml": `<w:settings ${W}><w:docVar w:name="client" w:val="${variant}"/></w:settings>`,
+      });
+      expect(() => protect(data, [firm])).toThrow(/subsiste/);
+    },
+  );
 
   it.each([
     [

@@ -347,14 +347,8 @@ async function faithful(
   return (await readsBack(bytes, pages, texts, protect)) ? bytes : undefined;
 }
 
-/** Whether a written PDF reads back with the expected text of each page,
- * and without any protected value. */
-async function readsBack(
-  bytes: Uint8Array,
-  pages: Page[],
-  texts: Map<number, string>,
-  protect: string[],
-) {
+// Reopen only the generated text layer. Do not start a second OCR or rendering pass.
+export async function copyPageTexts(bytes: Uint8Array) {
   const task = pdfjs.getDocument({
     data: bytes.slice(),
     enableXfa: false,
@@ -363,13 +357,36 @@ async function readsBack(
   });
   try {
     const doc = await task.promise;
-    if (doc.numPages !== pages.length) return false;
-    for (const [n, p] of pages.entries()) {
-      const page = await doc.getPage(n + 1);
+    if (doc.numPages > maxPages) throw Error("Trop de pages.");
+    const result: string[] = [];
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
       const content = await page.getTextContent();
-      const read = strip(
-        content.items.map((i) => ("str" in i ? i.str : "")).join(""),
+      result.push(
+        content.items
+          .map((i) => ("str" in i ? i.str + (i.hasEOL ? "\n" : "") : ""))
+          .join(""),
       );
+    }
+    return result;
+  } finally {
+    await task.destroy();
+  }
+}
+
+/** Whether a written PDF reads back with the expected text of each page,
+ * and without any protected value. */
+async function readsBack(
+  bytes: Uint8Array,
+  pages: Page[],
+  texts: Map<number, string>,
+  protect: string[],
+) {
+  try {
+    const actual = await copyPageTexts(bytes);
+    if (actual.length !== pages.length) return false;
+    for (const [n, p] of pages.entries()) {
+      const read = strip(actual[n]);
       const expected = p.items
         .map((item, i) => texts.get(p.first + i) ?? item.str)
         .join("");
@@ -379,8 +396,6 @@ async function readsBack(
     }
   } catch {
     return false;
-  } finally {
-    void task.destroy();
   }
   return true;
 }
