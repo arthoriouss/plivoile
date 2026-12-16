@@ -39,6 +39,7 @@ import {
   MAX_KEPT,
 } from "./history";
 import { HistoryView } from "./HistoryView";
+import { connect, connector, type Reply } from "./connector";
 import { Review, type Job } from "./Review";
 import { Updater } from "./Updater";
 import { WorkspaceVaultDialog } from "./WorkspaceVaultDialog";
@@ -52,6 +53,7 @@ function App() {
     () => localStorage.getItem("theme") === "dark",
   );
   const [back, setBack] = useState(false);
+  const backMode = back;
   const [page, setPage] = useState<"work" | "history">("work");
   // The mission as last saved to the history; null until its first export.
   const mission = useRef<Mission | null>(null);
@@ -63,6 +65,7 @@ function App() {
   const [exportOf, setExportOf] = useState<Mission | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [known, setKnown] = useState<Entry[]>([]);
+  const knownNow = known;
   const [draft, setDraft] = useState("");
   const [notice, setNotice] = useState("");
   const [password, setPassword] = useState("");
@@ -159,6 +162,21 @@ function App() {
     mission.current = next;
     setMissionId(next.id);
     setSaves((n) => n + 1);
+    if (event?.action === "copie") void republish(next, store);
+  }
+  // A new copy in a connected project reaches the AI after the same checks.
+  async function republish(m: Mission, store: History) {
+    const link = connector();
+    const linked = await link?.projects().catch((): string[] => []);
+    if (!link || !linked?.includes(m.id)) return;
+    try {
+      await connect(m, store, link);
+    } catch (err) {
+      setNotice(
+        "Copie non transmise à l’IA connectée : " +
+          (err instanceof Error ? err.message : String(err)),
+      );
+    }
   }
   // Restitution, or new documents that share the project's vault.
   function openMission(m: Mission, restoring = true) {
@@ -207,7 +225,12 @@ function App() {
     if (mission.current?.id === m.id) mission.current = next;
     setSaves((n) => n + 1);
   }
-  function start(source: Source, name: string) {
+  // Restoring passes its own state: the project's opened just now.
+  function start(
+    source: Source,
+    name: string,
+    { back, known } = { back: backMode, known: knownNow },
+  ) {
     if (back && !known.length)
       throw Error("Ouvrez le coffre de la mission avant de restaurer.");
     const entries = back ? known : detect(source.text, known);
@@ -628,6 +651,16 @@ function App() {
               setExportOf(m);
               setVault(true);
               setNotice("");
+            }}
+            connector={connector()}
+            onReply={(m: Mission, r: Reply) => {
+              if (!openMission(m)) return;
+              void attempt(() =>
+                start(plain(r.text), "Réponse de l’IA", {
+                  back: true,
+                  known: mission.current?.entries ?? m.entries,
+                }),
+              );
             }}
             onDeleted={(id) => {
               if (mission.current?.id !== id) return;
