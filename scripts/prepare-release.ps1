@@ -17,7 +17,7 @@ $stage = Join-Path $PWD 'engine-stage'
 $manifestFile = Join-Path $stage 'engine-manifest.json'
 if (!(Test-Path -LiteralPath $manifestFile)) { throw 'Stage the engine first: scripts/build-engine-installer.ps1 -StageOnly' }
 $anchor = (Get-FileHash -LiteralPath $manifestFile -Algorithm SHA256).Hash.ToLowerInvariant()
-$names = 'PLIVOILE_ENGINE_MANIFEST_SHA256', 'PLIVOILE_TEST_STAGED_ENGINE', 'PLIVOILE_TEST_STAGED_ANCHOR'
+$variables = 'PLIVOILE_ENGINE_MANIFEST_SHA256', 'PLIVOILE_TEST_STAGED_ENGINE', 'PLIVOILE_TEST_STAGED_ANCHOR'
 try {
     $env:PLIVOILE_ENGINE_MANIFEST_SHA256 = $anchor
     $env:PLIVOILE_TEST_STAGED_ENGINE = $stage
@@ -32,7 +32,7 @@ try {
     & .\node_modules\.bin\tauri.cmd build --bundles nsis --config src-tauri/tauri.engine.json
     if ($LASTEXITCODE -or !(Test-Path -LiteralPath $file)) { throw 'Build failed' }
 } finally {
-    foreach ($name in $names) { Remove-Item "Env:\$name" -ErrorAction SilentlyContinue }
+    foreach ($variable in $variables) { Remove-Item "Env:\$variable" -ErrorAction SilentlyContinue }
 }
 $secure = Get-Content -Raw (Join-Path $keys 'password.dpapi')
 $secret = ConvertTo-SecureString -String $secure.Trim()
@@ -56,6 +56,8 @@ $manifest = @{
         }
     }
 } | ConvertTo-Json -Depth 6
+# The update channel must point at the installer just signed.
+if ($manifest -notmatch [regex]::Escape("/v$version/$name")) { throw 'Wrong installer URL in latest.json' }
 [IO.File]::WriteAllText((Join-Path $dir 'latest.json'), $manifest, [Text.UTF8Encoding]::new($false))
 Get-FileHash -LiteralPath $file -Algorithm SHA256
 Write-Output ('Installer with engine manifest {0}: {1:N0} MB' -f $anchor, ((Get-Item -LiteralPath $file).Length / 1MB))
