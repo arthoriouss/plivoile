@@ -31,7 +31,7 @@ The status of individual pull requests lives on GitHub, not in this file. Branch
 Current priority.
 
 - [x] Finalize the open stabilization PRs, then verify CI on the integrated main commit.
-- [ ] Compare the business recognizer changes with the baseline benchmark, especially French social security numbers (NIR), employee IDs, references and false positives. The desktop rules are now measured on every synthetic corpus by `src/bench` (see `engine/README.md`).
+- [ ] Compare the business recognizer changes with the baseline benchmark, especially French social security numbers (NIR), employee IDs, references and false positives. The [desktop rules comparison](engine/docs/experiments/FRENCH_DESKTOP_RULES.md) found 392/503 holdout occurrences covered, up from 377/503, with 16 false positives overall in both runs. Re-evaluate the merged hybrid pipeline separately.
 - [ ] Perform real Microsoft Office acceptance tests using fictional documents: open without repair, edit, save, restore and inspect residual content.
 - [x] Prepare a Windows test installer of the existing pilot, separate from the public update channel until acceptance testing is complete.
 - [ ] Obtain an Authenticode code-signing certificate and sign the installer and binary locally, outside public CI. An unsigned executable triggers SmartScreen warnings and is often blocked by firm IT policies. Until then, keep the documented SHA-256 verification.
