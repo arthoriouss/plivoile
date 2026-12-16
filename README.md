@@ -4,7 +4,7 @@
 
 Prepare a working copy for an AI assistant, review the data that remains visible, and restore the original values locally in the response. Plivoile does not connect to any AI provider.
 
-**Version 0.2.1 pilot for fictional documents.** Detection relies on limited rules. A pseudonymized copy may still reveal an identity or contain confidential information. Do not use it with real client files.
+**Version 0.3.0 pilot for fictional documents.** Detection relies on limited rules. A pseudonymized copy may still reveal an identity or contain confidential information. Do not use it with real client files.
 
 [Download the Windows pilot](https://github.com/arthoriouss/plivoile/releases/latest) · [Security](SECURITY.md) · [Updates](docs/releases.md) · [Contributing](AGENTS.md) · [Roadmap](ROADMAP.md)
 
