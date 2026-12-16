@@ -366,6 +366,44 @@ test("PDF : copie avec codes puis restitution", async ({ page }) => {
     "Paiement par virement pour M. Jean Martin, en indiquant la reference",
   );
 });
+test("PDF : copie texte Word puis restitution", async ({ page }) => {
+  test.setTimeout(120000);
+  const input = page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]');
+  await input.setInputFiles({
+    name: "lettre.pdf",
+    mimeType: "application/pdf",
+    buffer: simplePdf([
+      "Mandataire : M. Jean Martin",
+      "Objet : revue annuelle",
+    ]),
+  });
+  await expect(button(page, "Exporter la copie")).toBeVisible({
+    timeout: 30000,
+  });
+  // A PDF with its own text keeps its pages by default.
+  await expect(button(page, "PDF")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Texte Word").click();
+  // No page image in a text copy: nothing to check in it.
+  await expect(page.locator("#images-ok")).toHaveCount(0);
+  const [docx] = await download(page, "Exporter la copie");
+  await expect(page.getByRole("status")).toContainText("Copie texte");
+  const xml = strFromU8(unzipSync(new Uint8Array(docx))["word/document.xml"]);
+  expect(xml).toMatch(/\[\[PER_[0-9A-F]{12}\]\]/);
+  expect(xml).toContain("revue annuelle");
+  expect(xml).not.toMatch(/Jean|Martin/);
+  await button(page, "Retour").click();
+  await button(page, "Restituer").click();
+  await input.setInputFiles({
+    name: "reponse.docx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: docx,
+  });
+  const [restored] = await download(page, "Enregistrer la restitution");
+  expect(
+    strFromU8(unzipSync(new Uint8Array(restored))["word/document.xml"]),
+  ).toContain("Mandataire : M. Jean Martin");
+});
 test("PDF protégé ou numérisé : refus explicite", async ({ page }) => {
   const input = page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]');
   await input.setInputFiles({
@@ -476,6 +514,17 @@ test("PDF numérisé : texte reconnu, valeur masquée dans la copie", async ({
   await expect(
     page.getByText("Page 1 lue par reconnaissance de texte"),
   ).toBeVisible();
+  // A scanned PDF gives its text as a Word file first.
+  await expect(button(page, "Texte Word")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const [docx] = await download(page, "Exporter la copie");
+  const xml = strFromU8(unzipSync(new Uint8Array(docx))["word/document.xml"]);
+  expect(xml).toMatch(/\[\[EMAIL_[0-9A-F]{12}\]\]/);
+  expect(xml).toContain("revue annuelle");
+  expect(xml).not.toContain("paul.durand");
+  await button(page, "PDF").click();
   await expect(
     page.locator("label.check", { has: page.locator("#images-ok") }),
   ).toContainText("pages lues par reconnaissance de texte");
@@ -507,6 +556,7 @@ test("PDF numérisé : IBAN aux groupes mal découpés masqué", async ({
   await expect(button(page, "Exporter la copie")).toBeVisible({
     timeout: 120000,
   });
+  await button(page, "PDF").click();
   await page.locator("#images-ok").check();
   const [pdf] = await download(page, "Exporter la copie");
   const copy = layer(pdf);
@@ -531,6 +581,7 @@ test("PDF numérisé de travers : page lue une fois tournée", async ({
   await expect(button(page, "Exporter la copie")).toBeVisible({
     timeout: 120000,
   });
+  await button(page, "PDF").click();
   await page.locator("#images-ok").check();
   const [pdf] = await download(page, "Exporter la copie");
   const copy = layer(pdf);

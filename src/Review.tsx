@@ -26,7 +26,7 @@ import {
   type Entry,
   type Span,
 } from "./engine";
-import type { Source } from "./documents";
+import { textCopy, type Source } from "./documents";
 import { save } from "./storage";
 import type { MissionEvent } from "./history";
 import type { Analysis } from "./hybrid";
@@ -148,8 +148,13 @@ export function Review({
   const [busy, setBusy] = useState(false);
   const [partialOk, setPartialOk] = useState(false);
   const [imagesOk, setImagesOk] = useState(false);
-  const check = back ? undefined : source.office?.check;
-  const images = back ? 0 : check ? 1 : (source.office?.images ?? 0);
+  // A PDF copy can also be its text alone, as a Word file: the main one
+  // for a scanned PDF, whose page images cannot hold the codes cleanly.
+  const pdf = !back && source.office?.format === "pdf";
+  const [asText, setAsText] = useState(!!source.office?.scanned);
+  const textOut = pdf && asText;
+  const check = back || textOut ? undefined : source.office?.check;
+  const images = back || textOut ? 0 : check ? 1 : (source.office?.images ?? 0);
   const list = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => root.current?.focus(), []);
@@ -287,10 +292,16 @@ export function Review({
       const text = transform(source.text, spans);
       const stem = back ? "restitution" : "copie";
       const office = source.office;
-      const written = await office?.write(
-        (part) => (back ? restore(part, entries, false) : locate(part, active)),
-        back ? [] : active.map((e) => e.value),
-      );
+      const written = textOut
+        ? textCopy(
+            text,
+            active.map((e) => e.value),
+          )
+        : await office?.write(
+            (part) =>
+              back ? restore(part, entries, false) : locate(part, active),
+            back ? [] : active.map((e) => e.value),
+          );
       if (written && written.text !== text)
         throw Error("Écart entre le texte et le document. Export bloqué.");
       const blob =
@@ -298,7 +309,7 @@ export function Review({
       // The mappings are kept before the copy leaves: never a copy whose
       // codes cannot be restored.
       await record();
-      const format = office?.format ?? "txt";
+      const format = textOut ? "docx" : (office?.format ?? "txt");
       if (!(await save(blob, stem + "." + format))) return;
       const action = back ? "restitution" : "copie";
       let noted = true;
@@ -660,7 +671,9 @@ export function Review({
               {source.office.format === "pdf"
                 ? back
                   ? "Restitution dans le PDF renvoyé : chaque code est remplacé par sa valeur d’origine."
-                  : "Les pages d’origine sont gardées et chaque valeur protégée est remplacée par son code dans le texte. Si le PDF ne s’y prête pas, chaque page devient une image avec une couche de texte pour l’IA. Ouvrez la copie et vérifiez chaque page avant de la partager."
+                  : textOut
+                    ? "Copie texte Word : le texte du PDF, chaque valeur protégée remplacée par son code, sans aucune image de page. L’IA la lit sans erreur de reconnaissance ; elle se restitue comme un document Word."
+                    : "Les pages d’origine sont gardées et chaque valeur protégée est remplacée par son code dans le texte. Si le PDF ne s’y prête pas, chaque page devient une image avec une couche de texte pour l’IA. Ouvrez la copie et vérifiez chaque page avant de la partager."
                 : source.office.format === "xlsx"
                   ? back
                     ? "Restitution dans le classeur renvoyé : formules, mises en forme et feuilles sont conservées. Un nombre protégé revient sous forme de texte."
@@ -727,6 +740,23 @@ export function Review({
                 <li key={r}>{r}</li>
               ))}
             </ul>
+          )}
+          {pdf && (
+            <div className="format">
+              <span id="copy-format">Copie à exporter</span>
+              <div
+                className="segmented"
+                role="group"
+                aria-labelledby="copy-format"
+              >
+                <button aria-pressed={asText} onClick={() => setAsText(true)}>
+                  Texte Word
+                </button>
+                <button aria-pressed={!asText} onClick={() => setAsText(false)}>
+                  PDF
+                </button>
+              </div>
+            </div>
           )}
           <button
             className="primary full"
