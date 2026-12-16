@@ -25,6 +25,8 @@ export type Office = {
   text: string;
   images: number;
   notes: string[];
+  /** A PDF with pages read by text recognition. */
+  scanned?: boolean;
   /** Confirmation asked before export, instead of the image one. */
   check?: string;
   /** `originals`: pixels kept with the project, for a restitution. */

@@ -205,6 +205,7 @@ export async function readPdf(
     format: "pdf",
     text,
     images,
+    scanned: read.length > 0,
     notes: read.length
       ? [
           (read.length > 1

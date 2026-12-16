@@ -119,6 +119,49 @@ test("une suggestion non tranchée bloque l’export, une phrase courte le coffr
   await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
   await expect(save).toBeEnabled();
 });
+test("une suggestion se montre dans les deux feuilles, Entrée passe à la suivante", async ({
+  page,
+}) => {
+  const filler = "Le chiffre d’affaires progresse cette année.\n\n".repeat(80);
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
+    name: "note.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(
+      filler +
+        "Le contrat Horizon a été renouvelé.\n\n" +
+        filler +
+        "Le contrat Horizon reste ouvert.\n\nContact : jean.martin@example.org",
+    ),
+  });
+  await expect(
+    page.getByText("« Horizon » est peut-être sensible"),
+  ).toBeVisible();
+  const shown = () =>
+    page.evaluate(() =>
+      [...(CSS.highlights.get("plivoile-sync") ?? [])].map(String),
+    );
+  const top = () =>
+    page
+      .locator(".sheet")
+      .first()
+      .evaluate((s) => s.scrollTop);
+  const locate = page.locator(".suggestion .locate");
+  await expect(locate).toHaveText("Voir dans le document");
+  await page.locator(".review").focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(shown).toEqual(["Horizon", "Horizon"]);
+  await expect(locate).toContainText("Occurrence suivante1 sur 2");
+  const first = await top();
+  expect(first).toBeGreaterThan(0);
+  await page.keyboard.press("Enter");
+  await expect(locate).toContainText("2 sur 2");
+  await expect.poll(top).toBeGreaterThan(first);
+  await expect.poll(shown).toEqual(["Horizon", "Horizon"]);
+  // Settled, the suggestion leaves nothing highlighted behind it.
+  await button(page, "Laisser visible").click();
+  await expect(page.locator(".suggestion")).toHaveCount(0);
+  await expect.poll(shown).toEqual([]);
+});
 test("Word modifié en place, images confirmées, puis restitué dans le même document", async ({
   page,
 }) => {
@@ -366,6 +409,44 @@ test("PDF : copie avec codes puis restitution", async ({ page }) => {
     "Paiement par virement pour M. Jean Martin, en indiquant la reference",
   );
 });
+test("PDF : copie texte Word puis restitution", async ({ page }) => {
+  test.setTimeout(120000);
+  const input = page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]');
+  await input.setInputFiles({
+    name: "lettre.pdf",
+    mimeType: "application/pdf",
+    buffer: simplePdf([
+      "Mandataire : M. Jean Martin",
+      "Objet : revue annuelle",
+    ]),
+  });
+  await expect(button(page, "Exporter la copie")).toBeVisible({
+    timeout: 30000,
+  });
+  // A PDF with its own text keeps its pages by default.
+  await expect(button(page, "PDF")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Texte Word").click();
+  // No page image in a text copy: nothing to check in it.
+  await expect(page.locator("#images-ok")).toHaveCount(0);
+  const [docx] = await download(page, "Exporter la copie");
+  await expect(page.getByRole("status")).toContainText("Copie texte");
+  const xml = strFromU8(unzipSync(new Uint8Array(docx))["word/document.xml"]);
+  expect(xml).toMatch(/\[\[PER_[0-9A-F]{12}\]\]/);
+  expect(xml).toContain("revue annuelle");
+  expect(xml).not.toMatch(/Jean|Martin/);
+  await button(page, "Retour").click();
+  await button(page, "Restituer").click();
+  await input.setInputFiles({
+    name: "reponse.docx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: docx,
+  });
+  const [restored] = await download(page, "Enregistrer la restitution");
+  expect(
+    strFromU8(unzipSync(new Uint8Array(restored))["word/document.xml"]),
+  ).toContain("Mandataire : M. Jean Martin");
+});
 test("PDF protégé ou numérisé : refus explicite", async ({ page }) => {
   const input = page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]');
   await input.setInputFiles({
@@ -476,6 +557,17 @@ test("PDF numérisé : texte reconnu, valeur masquée dans la copie", async ({
   await expect(
     page.getByText("Page 1 lue par reconnaissance de texte"),
   ).toBeVisible();
+  // A scanned PDF gives its text as a Word file first.
+  await expect(button(page, "Texte Word")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const [docx] = await download(page, "Exporter la copie");
+  const xml = strFromU8(unzipSync(new Uint8Array(docx))["word/document.xml"]);
+  expect(xml).toMatch(/\[\[EMAIL_[0-9A-F]{12}\]\]/);
+  expect(xml).toContain("revue annuelle");
+  expect(xml).not.toContain("paul.durand");
+  await button(page, "PDF").click();
   await expect(
     page.locator("label.check", { has: page.locator("#images-ok") }),
   ).toContainText("pages lues par reconnaissance de texte");
@@ -507,6 +599,7 @@ test("PDF numérisé : IBAN aux groupes mal découpés masqué", async ({
   await expect(button(page, "Exporter la copie")).toBeVisible({
     timeout: 120000,
   });
+  await button(page, "PDF").click();
   await page.locator("#images-ok").check();
   const [pdf] = await download(page, "Exporter la copie");
   const copy = layer(pdf);
@@ -531,6 +624,7 @@ test("PDF numérisé de travers : page lue une fois tournée", async ({
   await expect(button(page, "Exporter la copie")).toBeVisible({
     timeout: 120000,
   });
+  await button(page, "PDF").click();
   await page.locator("#images-ok").check();
   const [pdf] = await download(page, "Exporter la copie");
   const copy = layer(pdf);
@@ -604,6 +698,7 @@ async function scannedCopy(page: Page) {
   await expect(button(page, "Exporter la copie")).toBeVisible({
     timeout: 120000,
   });
+  await button(page, "PDF").click();
   await page.locator("#images-ok").check();
   const [copy] = await download(page, "Exporter la copie");
   expect(layer(copy)).toMatch(/\[\[EMAIL_[0-9A-F]{12}\]\]/);
@@ -692,6 +787,48 @@ test("un marqueur inconnu bloque la restitution", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("inconnu");
   await expect(button(page, "Enregistrer la restitution")).toBeDisabled();
 });
+test("une réponse d’IA aux codes reformulés est restituée avec un rapport", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await button(page, "Laisser visible").click();
+  await button(page, "Copier la consigne pour l’IA").click();
+  await expect(page.getByRole("status")).toContainText("Consigne copiée");
+  const brief = await page.evaluate(() => navigator.clipboard.readText());
+  expect(brief).toContain("à l’identique");
+  expect(brief).not.toMatch(/\[\[[A-Z]+_[0-9A-F]{12}\]\]/);
+  const [copyFile] = await download(page, "Exporter la copie");
+  const codes = copyFile.toString().match(/\[\[[A-Z]+_[0-9A-F]{12}\]\]/g)!;
+  const person = codes.find((c) => c.startsWith("[[PER_"))!;
+  // The AI writes a new document: one code in bold without its brackets.
+  const reply =
+    "Synthèse pour **" + person.slice(2, -2) + "** : rendez-vous confirmé.";
+  await button(page, "Retour").click();
+  await button(page, "Restituer").click();
+  await page.getByLabel("Texte", { exact: true }).fill(reply);
+  await button(page, "Vérifier").click();
+  await expect(page.locator(".report")).toContainText(
+    "1 code replacé par sa valeur d’origine, dont 1 que l’IA avait reformulé",
+  );
+  await expect(page.locator(".report summary")).toContainText(
+    "n’apparaissent pas dans cette réponse",
+  );
+  const [restored] = await download(page, "Enregistrer la restitution");
+  expect(restored.toString()).toBe(
+    "Synthèse pour **Jean Martin** : rendez-vous confirmé.",
+  );
+  // One digit changed: blocked, with the line to correct.
+  await button(page, "Retour").click();
+  await button(page, "Restituer").click();
+  const near = person.slice(0, -3) + (person.at(-3) === "A" ? "B" : "A") + "]]";
+  await page.getByLabel("Texte", { exact: true }).fill("Bonjour\n" + near);
+  await button(page, "Vérifier").click();
+  await expect(page.getByRole("alert")).toContainText("Ligne 2");
+  await expect(button(page, "Enregistrer la restitution")).toBeDisabled();
+});
 // Stand-in for the local hybrid worker: no Python, no model, no network.
 // slow: never answers until cancelled.
 type Engine = "ok" | "fails" | "absent" | "slow";
@@ -724,6 +861,7 @@ async function fakeEngine(page: Page, engine: Engine, device = false) {
               bytes: number[];
               id: string;
               file: string;
+              copies: string[];
             },
           ) => {
             calls.push(cmd);
@@ -761,6 +899,30 @@ async function fakeEngine(page: Page, engine: Engine, device = false) {
               const kept = store[args.id + "/" + args.file];
               if (!kept) throw Error("Fichier introuvable.");
               return kept;
+            }
+            // Stand-in for the connector folder the MCP server reads.
+            const linked = JSON.parse(
+              localStorage.getItem("connector") ?? "{}",
+            ) as Record<string, { copies: string[]; replies: string[] }>;
+            const link = () =>
+              localStorage.setItem("connector", JSON.stringify(linked));
+            if (cmd === "connector_projects") return Object.keys(linked);
+            if (cmd === "connector_server") return "C:\\Plivoile\\plivoile.exe";
+            if (cmd === "connector_publish") {
+              const replies = linked[args.id]?.replies ?? [];
+              linked[args.id] = { copies: args.copies, replies };
+              return link();
+            }
+            if (cmd === "connector_revoke") {
+              delete linked[args.id];
+              return link();
+            }
+            if (cmd === "connector_replies") {
+              if (!linked[args.id]) throw Error("Projet non connecté.");
+              return linked[args.id].replies.map((r, i) => [
+                "reponse-" + (i + 1) + ".txt",
+                r,
+              ]);
             }
             if (cmd === "local_engine_expected") return engine !== "absent";
             if (cmd === "warm_local_engine") {
@@ -1025,6 +1187,63 @@ test("un projet garde ses documents, leurs fichiers et son statut", async ({
     .first()
     .click();
   await expect(page.getByRole("alert")).toContainText("endommagé");
+});
+test("un projet connecté expose ses seules copies et restitue la réponse de l’IA", async ({
+  page,
+}) => {
+  await fakeEngine(page, "ok", true);
+  page.on("dialog", (d) => void d.accept());
+  await button(page, "Projets").click();
+  await page.getByLabel("Nom du nouveau projet").fill("Bilan Orme");
+  await button(page, "Nouveau projet").click();
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await expect(page.getByRole("status")).toHaveText(
+    "Analyse approfondie terminée",
+  );
+  await button(page, "Exporter la copie").click();
+  await expect(page.getByText("Copie IA enregistrée")).toBeVisible();
+  await button(page, "Retour").click();
+  await button(page, "Projets").click();
+  await button(page, "Connecter à une IA : Bilan Orme").click();
+  await expect(page.locator(".connector")).toContainText("Connecté");
+  await expect(page.locator(".connector pre")).toContainText("--mcp");
+  const published = await page.evaluate(
+    () =>
+      JSON.parse(localStorage.getItem("connector")!) as Record<
+        string,
+        { copies: string[] }
+      >,
+  );
+  const [copies] = Object.values(published).map((p) => p.copies);
+  expect(copies).toHaveLength(1);
+  expect(copies[0]).toMatch(/\[\[PER_[0-9A-F]{12}\]\]/);
+  expect(copies[0]).not.toMatch(/Jean Martin|Orme|Bilan|Texte coll/);
+  // The AI deposits a reply that keeps the codes; the app restores it.
+  const code = copies[0].match(/\[\[PER_[0-9A-F]{12}\]\]/)![0];
+  await page.evaluate(
+    (reply) => {
+      const all = JSON.parse(localStorage.getItem("connector")!) as Record<
+        string,
+        { replies: string[] }
+      >;
+      for (const p of Object.values(all)) p.replies.push(reply);
+      localStorage.setItem("connector", JSON.stringify(all));
+    },
+    "Bilan signé par " + code + ".",
+  );
+  await page.reload();
+  await button(page, "Projets").click();
+  await button(page, "Restituer la réponse reponse-1.txt : Bilan Orme").click();
+  await expect(page.getByText("Bilan signé par Jean Martin.")).toBeVisible();
+  // Disconnecting removes everything published for the project.
+  await button(page, "Retour").click();
+  await button(page, "Projets").click();
+  await button(page, "Déconnecter de l’IA : Bilan Orme").click();
+  await expect(page.locator(".connector")).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("connector"))).toBe(
+    "{}",
+  );
 });
 test("le bouton de choix du coffre garde son icône sur la même ligne", async ({
   page,

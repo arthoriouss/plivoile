@@ -379,3 +379,24 @@ function chunk(type: string, data: number[]) {
     0,
   ];
 }
+
+describe("copie texte d’un PDF", () => {
+  it("garde chaque ligne, les lignes vides et se restitue", async () => {
+    const { textCopy } = await import("./documents");
+    const e = makeEntry("Jean Martin");
+    const text = "Lettre\n\n\tMandataire : " + e.token + " & <associés>\nFin ";
+    const copy = textCopy(text, ["Jean Martin"]);
+    const bytes = new Uint8Array(await copy.blob.arrayBuffer());
+    const read = readDocx(bytes);
+    expect(read.text).toBe(text);
+    const back = read.write((part) => restore(part, [e], false), []);
+    expect(back.text).toBe(text.replace(e.token, "Jean Martin"));
+  });
+  it("refuse une valeur protégée restante ou un caractère de contrôle", async () => {
+    const { textCopy } = await import("./documents");
+    expect(() => textCopy("M. Jean Martin", ["Jean Martin"])).toThrow(
+      /subsiste/,
+    );
+    expect(() => textCopy("A\u0001B", [])).toThrow(/contrôle/);
+  });
+});

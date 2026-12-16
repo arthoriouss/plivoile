@@ -674,7 +674,7 @@ main {
 .sheet > div {
   max-width: 68ch;
 }
-/* The passage selected in the other sheet. */
+/* The passage selected in the other sheet, or the suggestion on show. */
 ::highlight(plivoile-sync) {
   background-color: var(--sync-tint);
   text-decoration: underline 2px var(--sync-line);
@@ -879,6 +879,32 @@ label.check input {
 }
 .suggestion .actions .secondary {
   color: var(--ink);
+}
+.suggestion .locate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  height: 28px;
+  padding: 0 8px 0 6px;
+  margin-left: -6px;
+  border-radius: 6px;
+  color: inherit;
+  font-weight: 500;
+}
+.suggestion .locate:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.suggestion .locate svg {
+  width: 14px;
+  height: 14px;
+}
+.suggestion .locate .where {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+.suggestion .locate .where:empty {
+  display: none;
 }
 .suggestion .more {
   justify-self: start;
@@ -1202,6 +1228,44 @@ label.check input {
 .missions ol li + li {
   border-top: 1px solid var(--line);
 }
+.missions .connector {
+  display: grid;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+}
+.missions .connector p {
+  margin: 0;
+}
+.missions .connector code {
+  overflow-wrap: anywhere;
+}
+.missions .connector pre {
+  overflow-x: auto;
+  margin: 6px 0 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+  font-size: 12px;
+}
+.missions .connector ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.missions .connector li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--sub);
+}
+.missions .connector li .name {
+  flex: 1;
+}
+.missions .connector .what,
 .missions ol .what {
   color: var(--ink);
   font-weight: 500;
@@ -1222,4 +1286,49 @@ label.check input {
     grid-column: 2;
     justify-self: start;
   }
+}
+
+/* Which copy of a PDF to export. */
+.format {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--sub);
+}
+
+/* What a restitution brought back, and what the reply left out. */
+.report {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+  line-height: 1.45;
+}
+.report summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.report details p {
+  margin: 6px 0;
+  color: var(--sub);
+}
+.report ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 220px;
+  overflow: auto;
+}
+.report li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  overflow-wrap: anywhere;
 }

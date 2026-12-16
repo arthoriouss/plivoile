@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 import { readDocx } from "./docx";
 import { readXlsx } from "./xlsx";
-import { maxOfficeFile, type Office } from "./ooxml";
+import { fail, maxOfficeFile, type Office, type Written } from "./ooxml";
 const ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
 export type Run = {
@@ -56,6 +56,11 @@ export async function readSource(
 const escapeText = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 export function word(paragraphs: Run[][]) {
+  return new Blob([new Uint8Array(wordBytes(paragraphs))], {
+    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  });
+}
+function wordBytes(paragraphs: Run[][]) {
   const xml = paragraphs
     .map(
       (p) =>
@@ -75,7 +80,7 @@ export function word(paragraphs: Run[][]) {
         "</w:p>",
     )
     .join("");
-  const bytes = zipSync({
+  return zipSync({
     "[Content_Types].xml": strToU8(
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
     ),
@@ -90,7 +95,34 @@ export function word(paragraphs: Run[][]) {
         "</w:body></w:document>",
     ),
   });
-  return new Blob([new Uint8Array(bytes)], {
-    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+
+/**
+ * The pseudonymised text of a document as a plain Word file, one paragraph
+ * per line: the main copy of a scanned PDF, whose page images cannot hold
+ * the codes cleanly. It is read back before use.
+ */
+export function textCopy(text: string, protect: string[]): Written {
+  const control = [...text].some((c) => {
+    const code = c.charCodeAt(0);
+    return (code < 32 && c !== "\t" && c !== "\n") || code >= 0xfffe;
   });
+  if (control)
+    fail("Caractère de contrôle dans le texte : copie texte impossible.");
+  const bytes = wordBytes(
+    text.split("\n").map((line) => (line ? [{ text: line }] : [])),
+  );
+  const back = readDocx(bytes).text;
+  if (back !== text)
+    fail("Écart entre le texte et la copie Word. Export bloqué.");
+  for (const value of protect)
+    if (value && back.includes(value))
+      fail("Une valeur protégée subsiste dans la copie texte : export bloqué.");
+  return {
+    blob: new Blob([new Uint8Array(bytes)], {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }),
+    text,
+    note: "Copie texte : le texte lu dans le PDF, sans les images des pages.",
+  };
 }
