@@ -71,7 +71,11 @@ export function ocrRuns(
       const last = i === words.length - 1;
       const x = word.bbox.x0;
       const y = baseAt(x);
-      const end = last ? word.bbox.x1 : words[i + 1].bbox.x0;
+      // To the middle of the space after it: the cover of a changed word
+      // then never reaches the next one.
+      const end = last
+        ? word.bbox.x1
+        : (word.bbox.x1 + words[i + 1].bbox.x0) / 2;
       const a = toPdf(x, y);
       const right = toPdf(x + size * cos, y + size * sin);
       const up = toPdf(x + size * sin, y - size * cos);
@@ -119,9 +123,37 @@ export function confidenceOf(lines: OcrLine[]) {
   return { mean: chars ? sum / chars : 100, chars, uncertain };
 }
 
+const legible = /[\p{L}\p{N}]/u;
+
+/**
+ * The first line read too poorly, counted from 1, or 0. A page may read well
+ * on the whole and hold one line that could not be read, as where a frame
+ * overlaps the text: a value there is neither found nor hidden. Words without
+ * a letter or a digit are left out: lines and specks read as "|" or "—".
+ */
+export function illegibleLine(lines: OcrLine[]) {
+  for (const [i, line] of lines.entries()) {
+    const words = line.words.filter(
+      (w) => legible.test(w.text) && !leader.test(w.text),
+    );
+    const doubtful = words.filter(
+      (w) => w.confidence < unsure && w.text.trim().length > 1,
+    ).length;
+    if (doubtful >= 2 && confidenceOf([{ ...line, words }]).mean < refused)
+      return i + 1;
+  }
+  return 0;
+}
+
 /** Refuses a page read too poorly to protect what it holds. */
 export function checkPage(n: number, lines: OcrLine[]) {
   const c = confidenceOf(lines);
+  if (c.chars && c.mean >= refused && illegibleLine(lines))
+    fail(
+      "Page " +
+        n +
+        " : une ligne n’a pas pu être lue de façon fiable, par exemple sous un cadre qui chevauche le texte. Une valeur qu’elle contient resterait visible dans la copie : export impossible. Utilisez le PDF d’origine ou corrigez la mise en page.",
+    );
   if (c.chars && c.mean < refused)
     fail(
       "Page " +

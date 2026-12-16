@@ -260,6 +260,17 @@ describe("Règles sans valeur connue", () => {
     ]);
     expect(found("Le montant 1 234 567 est arrêté.")).toEqual([]);
   });
+  it("reconnaît un IBAN abîmé par la reconnaissance de texte, pas un numéro de TVA", () => {
+    expect(
+      found("Le compte FR76 3000 4012 3400 012547853960 VOIS présente"),
+    ).toEqual(["IBAN FR76 3000 4012 3400 012547853960"]);
+    expect(found("Compte FR76 3OOO 4012 34I0 0123 45")).toEqual([
+      "IBAN FR76 3OOO 4012 34I0 0123 45",
+    ]);
+    expect(found("TVA FR12 345 678 901")).not.toContainEqual(
+      expect.stringMatching(/^IBAN/),
+    );
+  });
   it("reconnaît un code interne, un matricule après son libellé", () => {
     expect(found("Facture FAC-X-018 ; matricule PAIE-X-011")).toEqual([
       "EMP PAIE-X-011",
