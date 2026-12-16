@@ -13,6 +13,8 @@ import {
   Briefcase as HistoryIcon,
   House,
   KeyRound,
+  LifeBuoy,
+  ListChecks,
   LockKeyhole,
   Moon,
   MoreHorizontal,
@@ -55,10 +57,15 @@ import { useMissions } from "./useMissions";
 import { WorkspaceVaultDialog } from "./WorkspaceVaultDialog";
 import { NlpReviewPilot } from "./NlpReviewPilot";
 import { PdfReviewPilot } from "./PdfReviewPilot";
+import { JournalView } from "./JournalView";
+import { HelpView } from "./HelpView";
+import { logActivity, noteVersion } from "./journal";
+import pkg from "../package.json";
 import { CommandPalette, type Command } from "./CommandPalette";
 import { DocumentsView, documentRows, downloadKept } from "./DocumentsView";
 import "./app.css";
-type Page = "home" | "decode" | "history" | "documents" | "settings";
+type Page =
+  "home" | "decode" | "history" | "documents" | "journal" | "help" | "settings";
 const updated = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" });
 const sample =
   "Note de synthèse — Exercice 2026\n\nLa société Orme SAS est représentée par M. Jean Martin. Le contrat Horizon a été renouvelé le 6 mai.\n\nLe chiffre d’affaires atteint 2\u00a0500\u00a0000\u00a0€.\n\nContact : jean.martin@example.org";
@@ -118,6 +125,7 @@ function App() {
     if (hybridPossible()) warm();
     void deviceKey().then(setHere);
     void history().then(setStore);
+    noteVersion(pkg.version);
   }, []);
   function go(next: Page) {
     if (
@@ -371,6 +379,7 @@ function App() {
     // A new mission in the history, from its first restitution.
     mission.current = null;
     setMissionId(null);
+    logActivity({ action: "coffre-ouvert", values: from.entries.length });
     start(source, name, from.entries);
   }
   function closeVault() {
@@ -435,6 +444,7 @@ function App() {
       mission.current = null;
       setMissionId(null);
       setKnown(next);
+      logActivity({ action: "coffre-ouvert", values: next.length });
       setJob(null);
       setDraft("");
       setPage("decode");
@@ -446,6 +456,13 @@ function App() {
           ? await seal(sealing, password)
           : await sealHere(sealing, here);
       if (!(await save(sealed, "mission.plivoile"))) return;
+      const project = exportOf?.id ?? mission.current?.id;
+      logActivity({
+        action: "coffre-export",
+        values: sealing.length,
+        ...(project && { project }),
+      });
+      setSaves((n) => n + 1);
       setNotice(
         withPhrase
           ? "Coffre chiffré par la phrase secrète enregistré : elle sera demandée pour l’ouvrir. Conservez-le à part de la copie IA."
@@ -622,6 +639,8 @@ function App() {
         ["decode", "Décoder une réponse d’IA", <KeyRound />],
         ["history", "Projets", <HistoryIcon />],
         ["documents", "Documents", <Files />],
+        ["journal", "Journal", <ListChecks />],
+        ["help", "Guides et aide", <LifeBuoy />],
         ["settings", "Réglages", <Settings />],
       ] as [Page, string, ReactNode][]
     ).map(([target, label, icon]): Command => ({
@@ -728,12 +747,16 @@ function App() {
             documents.length || undefined,
           )}
           {link("history", "Projets", <HistoryIcon />)}
+          {link("journal", "Journal", <ListChecks />)}
         </ul>
         <h2 id="nav-tools">Outils</h2>
         <ul aria-labelledby="nav-tools">
           {link("decode", "Décoder une réponse d’IA", <KeyRound />)}
         </ul>
-        <ul className="end">{link("settings", "Réglages", <Settings />)}</ul>
+        <ul className="end">
+          {link("help", "Guides et aide", <LifeBuoy />)}
+          {link("settings", "Réglages", <Settings />)}
+        </ul>
         <span className="safe" title="Aucun document ne quitte cet ordinateur">
           <LockKeyhole />
           <span className="label">Traitement local</span>
@@ -743,9 +766,7 @@ function App() {
         <ol
           className="steps"
           aria-label="Étapes"
-          hidden={
-            page === "history" || page === "documents" || page === "settings"
-          }
+          hidden={page !== "home" && page !== "decode"}
         >
           {steps.map((step, i) => (
             <li
@@ -875,6 +896,10 @@ function App() {
               setMissionId(null);
             }}
           />
+        ) : page === "journal" ? (
+          <JournalView store={store} version={saves} />
+        ) : page === "help" ? (
+          <HelpView />
         ) : page === "documents" ? (
           <DocumentsView store={store} missions={missions} />
         ) : page === "settings" ? (
