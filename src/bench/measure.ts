@@ -30,6 +30,8 @@ export type Report = {
   negativeCasesWithHits: number;
   negativeCases: number;
   missed: { id: string; kind: string }[];
+  // Replaced values that overlap no expected one; synthetic text only.
+  wrong: { id: string; suite: string; value: string }[];
 };
 
 export const cases = corpus as Case[];
@@ -77,6 +79,7 @@ export function measure(
     negativeCasesWithHits: 0,
     negativeCases: 0,
     missed: [],
+    wrong: [],
   };
   const tallies = (c: Case, kind?: string) => [
     report.total,
@@ -112,8 +115,14 @@ export function measure(
     }
     const wrong = spans.filter(
       ([a, b]) => !gold.some(([s, e]) => a < e && b > s),
-    ).length;
-    for (const t of tallies(c)) t.falsePositives += wrong;
+    );
+    for (const [a, b] of wrong)
+      report.wrong.push({
+        id: c.id,
+        suite: c.suite,
+        value: c.text.slice(a, b),
+      });
+    for (const t of tallies(c)) t.falsePositives += wrong.length;
     if (!gold.length) {
       report.negativeCases++;
       if (spans.length) report.negativeCasesWithHits++;

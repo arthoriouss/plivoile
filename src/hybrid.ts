@@ -55,8 +55,41 @@ export async function analyzeHybrid(text: string): Promise<Candidate[]> {
 
 // GLiNER places are mostly false positives on accounting documents (45 of
 // 50 in the FP32 benchmark): offer them for confirmation instead.
-const advisory = (c: Candidate) =>
-  c.kind === "LOC" && c.sources.every((s) => s === "gliner-multi-v21");
+const modelOnly = (c: Candidate) =>
+  c.sources.every((s) => s === "gliner-multi-v21");
+
+// Generic words of contracts and ledgers: never a name on their own, even
+// in capitals ("PRESTATAIRE", "Établissement secondaire").
+const generic = new Set(
+  (
+    "le la les l un une des du de d cabinet client clients fournisseur " +
+    "fournisseurs prestataire bénéficiaire salarié salariée individu personne " +
+    "responsable établissement secondaire principal siège société entreprise " +
+    "crédit débit tva intracommunautaire compte général auxiliaire tiers " +
+    "associé associée mandataire signataire destinataire expéditeur"
+  ).split(" "),
+);
+const words = (value: string) =>
+  value
+    .toLowerCase()
+    .split(/[\s'’]+/)
+    .filter(Boolean);
+const birth = /(?<!\p{L})(?:née?|né\(e\)|naissance)(?!\p{L})[^\n\d]{0,25}$/iu;
+
+// What the model alone proposes is only shown to the reviewer when it is a
+// place, a date without a birth context, or a name without any capital.
+function advisory(text: string, c: Candidate) {
+  if (!modelOnly(c)) return false;
+  const value = text.slice(c.start, c.end);
+  if (c.kind === "LOC") return true;
+  if (c.kind === "DOB") return !birth.test(text.slice(0, c.start));
+  return (c.kind === "PER" || c.kind === "ORG") && !/\p{Lu}/u.test(value);
+}
+// A name made only of generic words is not a value at all.
+const genericName = (text: string, c: Candidate) =>
+  modelOnly(c) &&
+  (c.kind === "PER" || c.kind === "ORG") &&
+  words(text.slice(c.start, c.end)).every((w) => generic.has(w));
 
 function occurrences(text: string, value: string) {
   const found: [number, number][] = [];
@@ -125,7 +158,8 @@ export function mergeCandidates(
       values.has(value)
     )
       continue;
-    if (advisory(candidate)) {
+    if (genericName(text, candidate)) continue;
+    if (advisory(text, candidate)) {
       if (!hints.includes(value)) hints.push(value);
       continue;
     }
