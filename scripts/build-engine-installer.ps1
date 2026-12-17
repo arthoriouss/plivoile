@@ -31,6 +31,10 @@ try {
     $venv = Join-Path $work 'venv'
     $env:VIRTUAL_ENV = $venv
     $resolved = Join-Path $work 'requirements-staging-resolved.txt'
+    # The build environment exports the graph (PyTorch, gliner); the shipped
+    # runtime is staged from a second environment without them.
+    $runtimeVenv = Join-Path $work 'runtime-venv'
+    $runtimeResolved = Join-Path $work 'requirements-runtime-resolved.txt'
     Push-Location engine
     try {
         Invoke-Step 'Virtual environment' { uv venv --python $Python $venv }
@@ -42,7 +46,11 @@ try {
         $env:TRANSFORMERS_OFFLINE = '1'
         Invoke-Step 'Export ONNX' { & $py -m plivoile_engine.onnx_fp32_validation --source (Join-Path $work 'gliner-source') --target (Join-Path $work 'gliner-onnx') --mode export }
         Invoke-Step 'Convert to FP16' { & $py -m plivoile_engine.onnx_variants --mode convert --variant fp16 --fp32 (Join-Path $work 'gliner-onnx') --target (Join-Path $work 'gliner-fp16') }
-        Invoke-Step 'Stage engine' { & $py experiments/stage_windows_engine.py --destination $stage --source-model (Join-Path $work 'gliner-source') --graph (Join-Path $work 'gliner-fp16') }
+        Invoke-Step 'Check native GLiNER parity' { & $py experiments/gliner_native_parity.py --graph (Join-Path $work 'gliner-fp16') }
+        Invoke-Step 'Runtime environment' { uv venv --python $Python $runtimeVenv }
+        Invoke-Step 'Resolve runtime dependencies' { uv pip compile --python (Join-Path $runtimeVenv 'Scripts\python.exe') --generate-hashes --only-binary :all: experiments/requirements-runtime.in -o $runtimeResolved }
+        Invoke-Step 'Install runtime dependencies' { uv pip sync --python (Join-Path $runtimeVenv 'Scripts\python.exe') --require-hashes --only-binary :all: $runtimeResolved }
+        Invoke-Step 'Stage engine' { & (Join-Path $runtimeVenv 'Scripts\python.exe') experiments/stage_windows_engine.py --destination $stage --source-model (Join-Path $work 'gliner-source') --graph (Join-Path $work 'gliner-fp16') }
     } finally {
         Pop-Location
         Remove-Item Env:\HF_HUB_OFFLINE, Env:\TRANSFORMERS_OFFLINE -ErrorAction SilentlyContinue
