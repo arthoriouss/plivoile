@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { makeEntry } from "./engine";
-import { residuals } from "./residuals";
+import { locate, makeEntry, restore, transform } from "./engine";
+import { leftovers, residuals, variantsOf } from "./residuals";
 import { verifyCopy, word } from "./documents";
 
 describe("contrôle de la copie produite", () => {
@@ -51,5 +51,37 @@ describe("contrôle de la copie produite", () => {
       verifyCopy(word([[{ text: name.token }]]), "docx", name.token, [name]),
     ).resolves.toBeUndefined();
     expect(name.value).toBe("Éloïse d’Orme");
+  });
+});
+
+describe("variantes proposées à la protection", () => {
+  const role = makeEntry("L'associé unique", "PER");
+  const text =
+    "L'associé unique approuve. l’associé unique signe. L’ASSOCIE  UNIQUE date.";
+  it("liste chaque forme exacte du document, sans la valeur elle-même", () => {
+    expect(variantsOf(text, role.value)).toEqual([
+      "l’associé unique",
+      "L’ASSOCIE  UNIQUE",
+    ]);
+  });
+  it("ne propose pas une forme collée à un autre mot ni une valeur voisine", () => {
+    expect(variantsOf("Xl’associé unique", role.value)).toEqual([]);
+    expect(variantsOf("l’associé uniques", role.value)).toEqual([]);
+    expect(variantsOf("l’associée unique", role.value)).toEqual([]);
+  });
+  it("protéger les variantes lève le blocage de la copie", () => {
+    const copy = locate(text, [role]);
+    const out = transform(text, copy);
+    const [left] = leftovers(out, [role]);
+    expect(left.entry).toBe(role);
+    const added = left.variants.map((v) => makeEntry(v, role.kind));
+    const all = [role, ...added];
+    const fixed = transform(text, locate(text, all));
+    expect(leftovers(fixed, all)).toEqual([]);
+    expect(transform(fixed, restore(fixed, all))).toBe(text);
+  });
+  it("ne cherche pas les variantes dans les codes émis", () => {
+    const out = transform(text, locate(text, [role]));
+    expect(variantsOf(out, role.value)).not.toContain(role.token);
   });
 });

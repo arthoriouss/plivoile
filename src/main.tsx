@@ -955,11 +955,11 @@ function App() {
             }}
             onMessage={setNotice}
             onCancel={cancelDeep}
-            onAdd={(e) => {
-              if (known.length >= maxValues)
+            onAdd={(...added) => {
+              if (known.length + added.length > maxValues)
                 return setNotice("Limite de la mission atteinte.");
-              setKnown([...known, e]);
-              setJob({ ...job, entries: [...job.entries, e] });
+              setKnown([...known, ...added]);
+              setJob({ ...job, entries: [...job.entries, ...added] });
               setNotice("");
             }}
           />

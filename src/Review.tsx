@@ -34,7 +34,7 @@ import {
   type Term,
 } from "./engine";
 import { textCopy, verifyCopy, type Source } from "./documents";
-import { residuals } from "./residuals";
+import { leftovers } from "./residuals";
 import { connector } from "./connector";
 import { PrivacySummary, type Confirmation } from "./PrivacySummary";
 import { summarizePrivacy } from "./privacyStats";
@@ -106,13 +106,19 @@ type Props = {
   // False when the history only lasts for this session.
   kept: boolean;
   onExit: () => void;
-  onAdd: (entry: Entry) => void;
+  onAdd: (...added: Entry[]) => void;
   onMessage: (m: string) => void;
   onCancel: () => void;
 };
 type View = "original" | "split" | "copy";
 
 const count = (n: number, word: string) => n + " " + word + (n > 1 ? "s" : "");
+type Failure = {
+  // The protection the export was refused for: a change makes it stale.
+  for: Span[];
+  message: string;
+  left?: ReturnType<typeof leftovers>;
+};
 
 function Sheet({
   text,
@@ -171,6 +177,8 @@ export function Review({
   const privacy = useRef<HTMLDialogElement>(null);
   const [summary, setSummary] = useState<Confirmation>();
   const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<Failure>();
+  const failed = useRef<HTMLDivElement>(null);
   const [partialOk, setPartialOk] = useState(false);
   const [imagesOk, setImagesOk] = useState(false);
   // A PDF copy can also be its text alone, as a Word file: the main one
@@ -310,6 +318,21 @@ export function Review({
     job.visible,
   ]);
   const label = (e: Entry) => names.get(e.token) ?? kindName(e.kind);
+  // Why the last export stopped, next to the button that started it.
+  const refused = failure?.for === spans ? failure : undefined;
+  useEffect(() => {
+    if (refused) failed.current?.focus();
+  }, [refused]);
+  const variants = [
+    ...new Map(
+      (refused?.left ?? []).flatMap(({ entry, variants }) =>
+        variants.map((v) => [v, entry.kind] as const),
+      ),
+    ),
+  ].filter(([v]) => !entries.some((e) => e.value === v));
+  function protectVariants() {
+    onAdd(...variants.map(([v, kind]) => makeEntry(v, kind)));
+  }
   // What a reply leaves out, and the codes the AI had reshaped.
   const absent = useMemo(
     () => (back && !problem ? missing(spans, entries) : []),
@@ -419,19 +442,25 @@ export function Review({
   async function exportCopy() {
     if (busy) return;
     if (blocked) return showBlocker();
+    setFailure(undefined);
     setBusy(true);
     const dialog = privacy.current;
     try {
       if (!back) dialog?.showModal();
       const text = transform(source.text, spans);
       if (!back) {
-        const [left] = residuals(text, active);
-        if (left)
-          return onMessage(
-            "Une variante d’une valeur protégée subsiste dans la copie (" +
-              label(left) +
-              "). Vérifiez la casse, les accents et les espaces dans l’original, puis ajoutez la variante à protéger. Export bloqué.",
-          );
+        const left = leftovers(text, active);
+        if (left.length)
+          return setFailure({
+            for: spans,
+            message:
+              (left.length > 1
+                ? left.length +
+                  " valeurs protégées restent lisibles sous une autre forme"
+                : "Une valeur protégée reste lisible sous une autre forme") +
+              " dans la copie (casse, accents ou espaces). Protégez ces variantes ou laissez la valeur visible. Export bloqué.",
+            left,
+          });
       }
       const stem = back ? "restitution" : "copie";
       const office = source.office;
@@ -516,7 +545,10 @@ export function Review({
           after,
       );
     } catch (err) {
-      onMessage(err instanceof Error ? err.message : String(err));
+      setFailure({
+        for: spans,
+        message: err instanceof Error ? err.message : String(err),
+      });
     } finally {
       dialog?.close();
       setBusy(false);
@@ -1026,6 +1058,47 @@ export function Review({
                   : "J’ai vérifié l’image du document") +
                   " : aucune ne montre de donnée à protéger (signature, logo client, capture)."}
             </label>
+          )}
+          {refused && (
+            <div
+              className="export-failure"
+              role="alert"
+              tabIndex={-1}
+              ref={failed}
+            >
+              <p>{refused.message}</p>
+              {!!refused.left?.length && (
+                <ul>
+                  {refused.left.slice(0, 5).map(({ entry, variants }) => (
+                    <li key={entry.token}>
+                      <span>
+                        « {entry.value} » ({label(entry)})
+                        {variants.length
+                          ? " : écrit aussi " +
+                            variants.map((v) => "« " + v + " »").join(", ")
+                          : " : lisible dans un mot ou un passage voisin"}
+                      </span>
+                      <button
+                        className="secondary"
+                        onClick={() => setIgnored([...ignored, entry.token])}
+                      >
+                        Laisser visible
+                      </button>
+                    </li>
+                  ))}
+                  {refused.left.length > 5 && (
+                    <li>Et {refused.left.length - 5} autres.</li>
+                  )}
+                </ul>
+              )}
+              {!!variants.length && (
+                <button className="secondary full" onClick={protectVariants}>
+                  {variants.length > 1
+                    ? "Protéger les " + variants.length + " variantes"
+                    : "Protéger la variante"}
+                </button>
+              )}
+            </div>
           )}
           {!!reasons.length && !problem && (
             <ul className="blockers" id="export-blockers">
