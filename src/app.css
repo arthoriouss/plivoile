@@ -1147,6 +1147,7 @@ mark.hint {
   display: flex;
   align-items: center;
   gap: 4px;
+  white-space: nowrap;
 }
 
 /* Inspector */
@@ -1388,6 +1389,35 @@ label.check input {
   width: 14px;
   height: 14px;
   margin-top: 1px;
+}
+.inspector > footer .notes {
+  color: var(--sub);
+  font-size: 12px;
+}
+.inspector > footer .notes summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  border-radius: 4px;
+  cursor: pointer;
+  list-style: none;
+}
+.inspector > footer .notes summary::-webkit-details-marker {
+  display: none;
+}
+.inspector > footer .notes summary:hover {
+  color: var(--ink);
+}
+.inspector > footer .notes summary svg {
+  width: 14px;
+  height: 14px;
+}
+.inspector > footer .notes[open] {
+  display: grid;
+  gap: 8px;
+  max-height: 40vh;
+  overflow-y: auto;
 }
 .blockers {
   display: grid;

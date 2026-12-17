@@ -618,7 +618,9 @@ function App() {
   ) => (
     <li>
       <button
-        aria-current={page === target ? "page" : undefined}
+        aria-current={
+          page === target && !(target === "home" && job) ? "page" : undefined
+        }
         title={label}
         onClick={() => go(target)}
       >
@@ -1017,8 +1019,9 @@ function App() {
                 <strong>Déposez un fichier</strong>
                 <span>ou parcourez cet ordinateur</span>
                 <small>
-                  PDF · Word (.docx) · Excel (.xlsx) · 20 Mo · Texte UTF-8
-                  (.txt) · 5 Mo
+                  {
+                    "PDF · Word (.docx) · Excel (.xlsx) · 20\u00a0Mo · Texte UTF-8\u00a0(.txt) · 5\u00a0Mo"
+                  }
                 </small>
               </button>
               <input

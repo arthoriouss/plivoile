@@ -684,7 +684,7 @@ export function Review({
               <>
                 {hint !== undefined && (
                   <span>
-                    <kbd>Entrée</kbd> voir la suggestion
+                    <kbd>Entrée</kbd> suggestion
                   </span>
                 )}
                 <span>
@@ -692,10 +692,10 @@ export function Review({
                   <kbd>K</kbd> valeur suivante
                 </span>
                 <span>
-                  <kbd>Espace</kbd> protéger ou laisser visible
+                  <kbd>Espace</kbd> protéger ou laisser
                 </span>
                 <span>
-                  Sélection puis <kbd>P</kbd> pour protéger
+                  Sélection + <kbd>P</kbd> protéger
                 </span>
               </>
             )}
@@ -940,24 +940,6 @@ export function Review({
         </div>
         <footer>
           {problem && <div role="alert">{problem}</div>}
-          {source.office && (
-            <small>
-              <Info />
-              {source.office.format === "pdf"
-                ? back
-                  ? "Restitution dans le PDF renvoyé : chaque code est remplacé par sa valeur d’origine."
-                  : textOut
-                    ? "Copie texte Word : le texte du PDF, chaque valeur protégée remplacée par son code, sans aucune image de page. L’IA la lit sans erreur de reconnaissance ; elle se restitue comme un document Word."
-                    : "Les pages d’origine sont gardées et chaque valeur protégée est remplacée par son code dans le texte. Si le PDF ne s’y prête pas, chaque page devient une image avec une couche de texte pour l’IA. Ouvrez la copie et vérifiez chaque page avant de la partager."
-                : source.office.format === "xlsx"
-                  ? back
-                    ? "Restitution dans le classeur renvoyé : formules, mises en forme et feuilles sont conservées. Un nombre protégé revient sous forme de texte."
-                    : "Formules, mises en forme et feuilles conservées ; seuls les textes entre guillemets des formules changent. Auteurs, propriétés et métadonnées des images sont retirés."
-                  : back
-                    ? "Restitution dans le document Word renvoyé : sa mise en page est conservée."
-                    : "Mise en page, tableaux, en-têtes et pieds de page conservés. Auteurs, propriétés et métadonnées des images sont retirés."}
-            </small>
-          )}
           {!back &&
             source.office?.notes.map((note) => (
               <small key={note}>
@@ -965,13 +947,49 @@ export function Review({
                 {note}
               </small>
             ))}
-          {!back && (
-            <small>
-              <ShieldCheck />
-              {kept
-                ? "Le coffre est gardé dans le projet, chiffré pour votre session Windows. Pour restituer sur un autre poste, exportez-le depuis l’onglet Projets."
-                : "Hors application de bureau, le coffre n’est gardé que pendant cette session : exportez-le depuis le bouton Coffre."}
-            </small>
+          {(source.office || !back) && (
+            <details className="notes">
+              <summary>
+                <Info />
+                {back
+                  ? "À savoir sur la restitution"
+                  : "À savoir sur cette copie"}
+              </summary>
+              {source.office && (
+                <small>
+                  <Info />
+                  {source.office.format === "pdf"
+                    ? back
+                      ? "Restitution dans le PDF renvoyé : chaque code est remplacé par sa valeur d’origine."
+                      : textOut
+                        ? "Copie texte Word : le texte du PDF, chaque valeur protégée remplacée par son code, sans aucune image de page. L’IA la lit sans erreur de reconnaissance ; elle se restitue comme un document Word."
+                        : "Les pages d’origine sont gardées et chaque valeur protégée est remplacée par son code dans le texte. Si le PDF ne s’y prête pas, chaque page devient une image avec une couche de texte pour l’IA. Ouvrez la copie et vérifiez chaque page avant de la partager."
+                    : source.office.format === "xlsx"
+                      ? back
+                        ? "Restitution dans le classeur renvoyé : formules, mises en forme et feuilles sont conservées. Un nombre protégé revient sous forme de texte."
+                        : "Formules, mises en forme et feuilles conservées ; seuls les textes entre guillemets des formules changent. Auteurs, propriétés et métadonnées des images sont retirés."
+                      : back
+                        ? "Restitution dans le document Word renvoyé : sa mise en page est conservée."
+                        : "Mise en page, tableaux, en-têtes et pieds de page conservés. Auteurs, propriétés et métadonnées des images sont retirés."}
+                </small>
+              )}
+              {!back && (
+                <small>
+                  <ShieldCheck />
+                  {kept
+                    ? "Le coffre est gardé dans le projet, chiffré pour votre session Windows. Pour restituer sur un autre poste, exportez-le depuis l’onglet Projets."
+                    : "Hors application de bureau, le coffre n’est gardé que pendant cette session : exportez-le depuis le bouton Coffre."}
+                </small>
+              )}
+              {!back && (
+                <small>
+                  <ClipboardCopy />
+                  Dans le fichier exporté, chaque libellé devient un marqueur
+                  [[…]] que Plivoile sait restituer. Collez la consigne dans
+                  l’IA pour qu’elle les recopie à l’identique.
+                </small>
+              )}
+            </details>
           )}
           {!back && !!job.dropped && (
             <small>
@@ -1043,18 +1061,10 @@ export function Review({
             {back ? "Enregistrer la restitution" : "Exporter la copie"}
           </button>
           {!back && (
-            <>
-              <button className="secondary full" onClick={copyBrief}>
-                <ClipboardCopy />
-                Copier la consigne pour l’IA
-              </button>
-              <small>
-                <Info />
-                Dans le fichier exporté, chaque libellé devient un marqueur
-                [[…]] que Plivoile sait restituer. Collez la consigne dans l’IA
-                pour qu’elle les recopie à l’identique.
-              </small>
-            </>
+            <button className="secondary full" onClick={copyBrief}>
+              <ClipboardCopy />
+              Copier la consigne pour l’IA
+            </button>
           )}
         </footer>
       </aside>
