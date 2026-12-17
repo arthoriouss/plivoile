@@ -107,7 +107,14 @@ const generic = new Set(
     "fournisseurs prestataire bénéficiaire salarié salariée individu personne " +
     "responsable établissement secondaire principal siège société entreprise " +
     "crédit débit tva intracommunautaire compte général auxiliaire tiers " +
-    "associé associée mandataire signataire destinataire expéditeur"
+    "associé associée mandataire signataire destinataire expéditeur " +
+    // Pronouns and titles stand for a person but are not one.
+    "il elle ils elles lui eux je tu nous vous on moi toi leur celui celle " +
+    "ceux celles madame monsieur mademoiselle président présidente " +
+    "directeur directrice gérant gérante administrateur administratrice " +
+    "commissaire comptable expert experte trésorier trésorière secrétaire " +
+    "dirigeant dirigeante actionnaire général générale délégué déléguée " +
+    "conseil conseiller conseillère"
   ).split(" "),
 );
 const words = (value: string) =>

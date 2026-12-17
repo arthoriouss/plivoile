@@ -3,7 +3,7 @@
 // metadata that names people, and the parts that cannot be checked.
 import { strToU8, unzipSync, zipSync, type Zippable } from "fflate";
 import { maxText, transform, type Span } from "./engine";
-import { residualCheck } from "./residuals";
+import { residualCheck, uncoded } from "./residuals";
 import type { Crop } from "./pdfPixels";
 
 export const maxOfficeFile = 20_000_000;
@@ -514,16 +514,10 @@ export function writePackage(
     const next = apply(xml, list);
     if (protect.length) {
       const left = values(next);
-      // Preserve exact checks even inside attributes. Exclude marker syntax
-      // from the additional folded scan (e.g. the category LIBRE).
-      const variant = residualCheck(
-        left.replace(/\[\[[A-Z]+_[0-9A-F]{12}\]\]/g, "\0"),
-      );
-      if (
-        protect.some(
-          (value) => value && (left.includes(value) || variant(value)),
-        )
-      )
+      // Also inside attributes. Codes are skipped: their hexadecimal
+      // digits and categories (e.g. LIBRE) are not the document's text.
+      const variant = residualCheck(uncoded(left));
+      if (protect.some(variant))
         fail(
           "Une valeur protégée ou une variante subsiste dans le document Office. Vérifiez aussi les propriétés et les contenus masqués. Export bloqué.",
         );

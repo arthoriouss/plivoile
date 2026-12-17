@@ -19,11 +19,17 @@ def parity(reference, candidate):
     return {"unchanged": len(old & new), "lost": len(old - new), "added": len(new - old)}
 
 
+def threads():
+    """Threads chosen by the host from the machine's cores, 2 to 8."""
+    value = os.environ.get("PLIVOILE_THREADS", "")
+    return int(value) if value.isdigit() and 2 <= int(value) <= 8 else 2
+
+
 def _session_options():
     import onnxruntime as ort
 
     options = ort.SessionOptions()
-    options.intra_op_num_threads = 2
+    options.intra_op_num_threads = threads()
     options.inter_op_num_threads = 1
     return options
 

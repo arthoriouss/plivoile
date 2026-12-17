@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { locate, makeEntry, restore, transform } from "./engine";
-import { leftovers, residuals, variantsOf } from "./residuals";
+import {
+  leftovers,
+  residualCheck,
+  residuals,
+  uncoded,
+  variantsOf,
+} from "./residuals";
 import { verifyCopy, word } from "./documents";
 
 describe("contrôle de la copie produite", () => {
@@ -51,6 +57,35 @@ describe("contrôle de la copie produite", () => {
       verifyCopy(word([[{ text: name.token }]]), "docx", name.token, [name]),
     ).resolves.toBeUndefined();
     expect(name.value).toBe("Éloïse d’Orme");
+  });
+});
+
+describe("une valeur n’est pas un morceau d’un autre mot", () => {
+  const she = makeEntry("elle", "PER");
+  const dept = makeEntry("14", "NUM");
+  it("ne remplace ni ne bloque une forme collée à des minuscules ou des chiffres", () => {
+    const text = "La Rochelle, 2014 : elle signe, lot 14.";
+    const copy = transform(text, locate(text, [she, dept]));
+    expect(copy).toBe(
+      "La Rochelle, 2014 : " + she.token + " signe, lot " + dept.token + ".",
+    );
+    expect(residuals(copy, [she, dept])).toEqual([]);
+  });
+  it("bloque toujours une forme collée à une majuscule ou isolée", () => {
+    const firm = makeEntry("Ateliers Vauclair", "ORG");
+    expect(residualCheck("&LAteliers Vauclair")(firm.value)).toBe(true);
+    expect(residualCheck("Elle part.")("elle")).toBe(true);
+    expect(residualCheck("ELLE")("elle")).toBe(true);
+    expect(residualCheck("rochELLE")("elle")).toBe(true);
+  });
+  it("cherche un identifiant même dans un numéro plus long", () => {
+    expect(residualCheck("TVA FR76848316709")("848316709")).toBe(true);
+    expect(residualCheck("TVA FR76 848 316 709")("848316709")).toBe(true);
+  });
+  it("ne lit pas une valeur courte dans les chiffres d’un code émis", () => {
+    const code = "[[NUM_14AB00000000]]";
+    expect(residualCheck(uncoded("Lot " + code))("14")).toBe(false);
+    expect(residualCheck(uncoded("Lot " + code + " 14"))("14")).toBe(true);
   });
 });
 

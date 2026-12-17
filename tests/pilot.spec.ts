@@ -120,6 +120,36 @@ test("une suggestion non tranchée bloque l’export, une phrase courte le coffr
   await page.getByLabel("Phrase secrète", { exact: true }).fill(secret);
   await expect(save).toBeEnabled();
 });
+test("toutes les suggestions se valident en une fois, au clavier", async ({
+  page,
+}) => {
+  await page
+    .getByLabel("Texte", { exact: true })
+    .fill(
+      "Le contrat Horizon lie le projet Calypso au fonds Mistral. Contact : jean.martin@example.org",
+    );
+  await button(page, "Analyser").click();
+  const list = page.locator(".checklist");
+  await expect(list).toContainText("Toutes les suggestions (3)");
+  const exportButton = button(page, "Exporter la copie");
+  await expect(exportButton).toBeDisabled();
+  // Ctrl+Entrée leads to the one button that settles them all.
+  await page.locator(".review").focus();
+  await page.keyboard.press("Control+Enter");
+  const apply = button(page, "Protéger les 3 suggestions");
+  await expect(apply).toBeFocused();
+  await list.getByLabel("Mistral").uncheck();
+  await expect(list.getByLabel(/^Noms propres/)).not.toBeChecked();
+  const partial = button(page, "Appliquer : protéger 2, laisser 1 visible");
+  await partial.focus();
+  await page.keyboard.press("Enter");
+  await expect(list).toHaveCount(0);
+  await expect(page.locator(".suggestion")).toHaveCount(0);
+  await expect(page.getByText("1 en clair")).toBeVisible();
+  const [copy] = await download(page, "Exporter la copie");
+  expect(copy.toString()).toContain("fonds Mistral");
+  expect(copy.toString()).not.toMatch(/Horizon|Calypso/);
+});
 test("une suggestion se montre dans les deux feuilles, Entrée passe à la suivante", async ({
   page,
 }) => {
@@ -1835,36 +1865,21 @@ test("sans clé Windows, un dictionnaire existant bloque l’analyse sans être 
   ).toBe("sealed");
 });
 
-test("une variante résiduelle bloque le téléchargement jusqu’à sa protection", async ({
+test("une variante résiduelle est protégée d’office avant l’export", async ({
   page,
 }) => {
-  let downloads = 0;
-  page.on("download", () => downloads++);
   await page
     .getByLabel("Texte", { exact: true })
     .fill("référence boréaliste puis borealiste");
   await button(page, "Analyser").click();
-  const add = async (value: string) => {
-    await page.getByLabel("Valeur à protéger").fill(value);
-    await button(page, "Ajouter").click();
-  };
-  await add("boréaliste");
-  await button(page, "Exporter la copie").click();
-  // The refusal shows next to the button, whatever the scroll of the page.
-  const alert = page.locator(".export-failure");
-  await expect(alert).toBeVisible();
-  await expect(alert).toBeFocused();
-  await expect(alert).toContainText("reste lisible sous une autre forme");
-  await expect(alert).toContainText("« borealiste »");
-  expect(downloads).toBe(0);
-  await alert.getByRole("button", { name: "Protéger la variante" }).click();
-  await expect(alert).toHaveCount(0);
+  await page.getByLabel("Valeur à protéger").fill("boréaliste");
+  await button(page, "Ajouter").click();
+  // One click: the variant is protected, then the export goes on.
   const [copy] = await download(page, "Exporter la copie");
   expect(copy.toString()).not.toMatch(/bor[ée]aliste/);
-  expect(downloads).toBe(1);
 });
 
-test("une valeur résiduelle peut être laissée visible depuis le refus", async ({
+test("une valeur dans un mot plus long n’est ni remplacée ni bloquante", async ({
   page,
 }) => {
   await page
@@ -1875,16 +1890,33 @@ test("une valeur résiduelle peut être laissée visible depuis le refus", async
     await page.getByLabel("Valeur à protéger").fill(value);
     await button(page, "Ajouter").click();
   }
+  const [copy] = await download(page, "Exporter la copie");
+  expect(copy.toString()).toContain("boréales en vue");
+  expect(copy.toString()).not.toMatch(/Boréal |Quiberon/);
+});
+
+test("une valeur lisible collée à une majuscule bloque toujours l’export", async ({
+  page,
+}) => {
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await page
+    .getByLabel("Texte", { exact: true })
+    .fill("Le Boréal arrive à Quiberon. Voir BORÉALES.");
+  await button(page, "Analyser").click();
+  for (const value of ["Quiberon", "Boréal"]) {
+    await page.getByLabel("Valeur à protéger").fill(value);
+    await button(page, "Ajouter").click();
+  }
   await button(page, "Exporter la copie").click();
   const alert = page.locator(".export-failure");
-  // Only inside a longer word: nothing to protect on its own.
+  await expect(alert).toBeFocused();
   await expect(alert).toContainText("lisible dans un mot ou un passage voisin");
-  await expect(alert.getByRole("button", { name: /Protéger/ })).toHaveCount(0);
   await alert.getByRole("button", { name: "Laisser visible" }).click();
   await expect(alert).toHaveCount(0);
   const [copy] = await download(page, "Exporter la copie");
-  expect(copy.toString()).toContain("Le Boréal arrive à");
-  expect(copy.toString()).not.toContain("Quiberon");
+  expect(copy.toString()).toContain("Le Boréal arrive");
+  expect(downloads).toBe(1);
 });
 
 test("le récapitulatif attend la confirmation et recalcule les choix au clavier", async ({

@@ -155,7 +155,7 @@ describe("hybrid candidates", () => {
   it("shows the model's unsupported guesses as hints, not markers", () => {
     const page =
       "Le PRESTATAIRE et le cabinet règlent le 31/03/2026. Établissement " +
-      "secondaire. Paul Renard, né le 12/02/1988, voit le gérant.";
+      "secondaire. Paul Renard, né le 12/02/1988, voit dubois.";
     const span = (value: string, kind: string): Candidate => {
       const start = page.indexOf(value);
       return {
@@ -173,7 +173,7 @@ describe("hybrid candidates", () => {
         span("cabinet", "ORG"),
         span("31/03/2026", "DOB"),
         span("Établissement secondaire", "ORG"),
-        span("gérant", "PER"),
+        span("dubois", "PER"),
         span("Paul Renard", "PER"),
         span("12/02/1988", "DOB"),
       ],
@@ -183,7 +183,33 @@ describe("hybrid candidates", () => {
       "DOB 12/02/1988",
     ]);
     // A date without a birth context and a lowercase name stay visible.
-    expect(merged.hints).toEqual(["31/03/2026", "gérant"]);
+    expect(merged.hints).toEqual(["31/03/2026", "dubois"]);
+  });
+
+  it("drops pronouns and titles the model takes for people", () => {
+    const page =
+      "Le Président signe ; elle approuve. Directeur Général : Paul Renard.";
+    const span = (value: string): Candidate => {
+      const start = page.indexOf(value);
+      return {
+        start,
+        end: start + value.length,
+        kind: "PER",
+        sources: ["gliner-multi-v21"],
+      };
+    };
+    const merged = mergeCandidates(
+      page,
+      [],
+      [
+        span("Président"),
+        span("elle"),
+        span("Directeur Général"),
+        span("Paul Renard"),
+      ],
+    );
+    expect(merged.entries.map((e) => e.value)).toEqual(["Paul Renard"]);
+    expect(merged.hints).toEqual([]);
   });
 
   it("keeps a name that only starts with a generic word", () => {
