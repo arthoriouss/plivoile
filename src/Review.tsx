@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -10,13 +11,17 @@ import {
 import {
   ArrowDownToLine,
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCopy,
   FileText,
   Info,
+  Minus,
   Plus,
   Search,
   ShieldCheck,
 } from "lucide-react";
+import { goToPage, PdfPages, revealPage, type PageMark } from "./PdfPages";
 import {
   kindName,
   labels,
@@ -111,6 +116,8 @@ type Props = {
   onCancel: () => void;
 };
 type View = "original" | "split" | "copy";
+// Zoom steps of the pages, as times the width that fits the pane.
+const zooms = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 const count = (n: number, word: string) => n + " " + word + (n > 1 ? "s" : "");
 type Failure = {
@@ -198,6 +205,35 @@ export function Review({
   const sheetLeft = useRef<HTMLDivElement>(null);
   const sheetRight = useRef<HTMLDivElement>(null);
   const linked = view === "split";
+  // A PDF is shown as its pages; its text stays one click away, to select.
+  const preview = back ? undefined : source.office?.preview;
+  const [layout, setLayout] = useState<"pages" | "text">(
+    preview ? "pages" : "text",
+  );
+  const paged = !!preview && layout === "pages";
+  const [zoom, setZoom] = useState(1);
+  const [pageAt, setPageAt] = useState(0);
+  const pagesLeft = useRef<HTMLDivElement>(null);
+  const pagesRight = useRef<HTMLDivElement>(null);
+  const echo = useRef<HTMLElement | null>(null);
+  // Side by side, both panes show the same place of the same page.
+  function pagesScrolled(from: HTMLElement | null, to: HTMLElement | null) {
+    if (!linked || !from || !to) return;
+    if (echo.current === from) {
+      echo.current = null;
+      return;
+    }
+    if (to.scrollTop === from.scrollTop && to.scrollLeft === from.scrollLeft)
+      return;
+    echo.current = to;
+    to.scrollTop = from.scrollTop;
+    to.scrollLeft = from.scrollLeft;
+  }
+  const panes = () => [pagesLeft.current, pagesRight.current];
+  function turnTo(n: number) {
+    setPageAt(n);
+    goToPage(panes(), n);
+  }
   const frame = useRef(0);
   function scrolled(from: HTMLDivElement | null, to: HTMLDivElement | null) {
     if (!linked || !from || !to || echoed(from)) return;
@@ -320,6 +356,16 @@ export function Review({
     job.visible,
   ]);
   const label = (e: Entry) => names.get(e.token) ?? kindName(e.kind);
+  const pageMarks = useMemo<PageMark[]>(
+    () =>
+      hits.map((h) => ({
+        start: h.start,
+        end: h.end,
+        kind: h.kind,
+        label: h.entry && (names.get(h.entry.token) ?? kindName(h.entry.kind)),
+      })),
+    [hits, names],
+  );
   // Why the last export stopped, next to the button that started it.
   const refused = failure?.for === spans ? failure : undefined;
   useEffect(() => {
@@ -374,11 +420,12 @@ export function Review({
   function showNext() {
     if (hint === undefined || !places.length) return;
     const i = (at + 1) % places.length;
-    spotlight(
-      [sheetLeft.current, sheetRight.current],
-      places[i].start,
-      places[i].end,
-    );
+    if (!paged || !revealPage(panes(), preview, places[i].start, places[i].end))
+      spotlight(
+        [sheetLeft.current, sheetRight.current],
+        places[i].start,
+        places[i].end,
+      );
     setShown({ hint, at: i });
   }
   // Once the reader walks the suggestions, the next one is shown as soon as
@@ -509,6 +556,13 @@ export function Review({
     // Only a new protection resumes the export.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spans]);
+  // The export screen opens once the copy is written and checked.
+  useLayoutEffect(() => {
+    const dialog = privacy.current;
+    if (!summary || !dialog || dialog.open) return;
+    dialog.showModal();
+    document.getElementById("privacy-title")?.focus();
+  }, [summary]);
   async function exportCopy() {
     if (busy) return;
     const retried = again.current;
@@ -518,7 +572,6 @@ export function Review({
     setBusy(true);
     const dialog = privacy.current;
     try {
-      if (!back) dialog?.showModal();
       const text = transform(source.text, spans);
       if (!back) {
         const left = leftovers(text, active);
@@ -595,9 +648,19 @@ export function Review({
                 .then((ids) => ids.includes(missionId))
                 .catch(() => null)
             : false;
+        // The written file itself, for a PDF: what will leave, page by page.
+        const pdf =
+          format === "pdf"
+            ? await import("./pdfRead")
+                .then(async ({ previewPdf }) =>
+                  previewPdf(new Uint8Array(await blob.arrayBuffer())),
+                )
+                .catch(() => undefined)
+            : undefined;
         // The confirmation applies to the very bytes checked above.
         const confirmed = await new Promise<boolean>((decide) => {
           setSummary({
+            copy: { pdf, text },
             stats,
             format,
             connection:
@@ -610,6 +673,8 @@ export function Review({
           });
         });
         setSummary(undefined);
+        dialog?.close();
+        pdf?.close?.();
         if (!confirmed) return;
       }
       // The mappings are kept before the copy leaves: never a copy whose
@@ -706,30 +771,45 @@ export function Review({
         <span>
           {back
             ? "Réponse de l’IA"
-            : "Lecture seule · sélectionnez pour protéger"}
+            : paged
+              ? "Pages du PDF · cliquez une valeur surlignée pour la protéger"
+              : "Lecture seule · sélectionnez pour protéger"}
         </span>
       </header>
-      <div
-        className="sheet"
-        ref={sheetLeft}
-        onMouseUp={back ? undefined : pick}
-        onScroll={() => scrolled(sheetLeft.current, sheetRight.current)}
-        onClick={(e) => clicked(e, sheetRight.current)}
-      >
-        <Sheet
-          text={source.text}
-          hits={hits}
-          render={(h, raw) =>
-            back && h.entry ? (
-              <span className="pill" title={raw}>
-                {label(h.entry)}
-              </span>
-            ) : (
-              <mark className={h.kind}>{raw}</mark>
-            )
-          }
+      {paged ? (
+        <PdfPages
+          preview={preview}
+          marks={pageMarks}
+          cover={false}
+          zoom={zoom}
+          scroller={pagesLeft}
+          onScroll={() => pagesScrolled(pagesLeft.current, pagesRight.current)}
+          onPage={setPageAt}
+          onPick={(start, end) => setPicked(source.text.slice(start, end))}
         />
-      </div>
+      ) : (
+        <div
+          className="sheet"
+          ref={sheetLeft}
+          onMouseUp={back ? undefined : pick}
+          onScroll={() => scrolled(sheetLeft.current, sheetRight.current)}
+          onClick={(e) => clicked(e, sheetRight.current)}
+        >
+          <Sheet
+            text={source.text}
+            hits={hits}
+            render={(h, raw) =>
+              back && h.entry ? (
+                <span className="pill" title={raw}>
+                  {label(h.entry)}
+                </span>
+              ) : (
+                <mark className={h.kind}>{raw}</mark>
+              )
+            }
+          />
+        </div>
+      )}
     </section>
   );
   const right = (
@@ -737,39 +817,57 @@ export function Review({
       <header>
         <strong>{views[2][1]}</strong>
         <span>
-          {back ? "Valeurs d’origine replacées" : "Ce que l’IA recevra"}
+          {back
+            ? "Valeurs d’origine replacées"
+            : paged
+              ? "Aperçu sur les pages d’origine · la copie porte les codes"
+              : "Ce que l’IA recevra"}
         </span>
       </header>
-      <div
-        className="sheet"
-        ref={sheetRight}
-        onScroll={() => scrolled(sheetRight.current, sheetLeft.current)}
-        onClick={(e) => clicked(e, sheetLeft.current)}
-      >
-        {problem && !back ? (
-          <p className="sub">{problem}</p>
-        ) : (
-          <Sheet
-            text={source.text}
-            hits={problem ? [] : hits}
-            render={(h, raw) =>
-              h.kind === "prot" && h.entry ? (
-                back ? (
-                  <mark className="prot">{h.entry.value}</mark>
+      {paged && !problem ? (
+        <PdfPages
+          preview={preview}
+          marks={pageMarks}
+          cover
+          zoom={zoom}
+          scroller={pagesRight}
+          onScroll={() => pagesScrolled(pagesRight.current, pagesLeft.current)}
+          onPage={setPageAt}
+        />
+      ) : (
+        <div
+          className="sheet"
+          ref={sheetRight}
+          onScroll={() => scrolled(sheetRight.current, sheetLeft.current)}
+          onClick={(e) => clicked(e, sheetLeft.current)}
+        >
+          {problem && !back ? (
+            <p className="sub">{problem}</p>
+          ) : (
+            <Sheet
+              text={source.text}
+              hits={problem ? [] : hits}
+              render={(h, raw) =>
+                h.kind === "prot" && h.entry ? (
+                  back ? (
+                    <mark className="prot">{h.entry.value}</mark>
+                  ) : (
+                    <span className="pill" title={h.entry.token}>
+                      {label(h.entry)}
+                    </span>
+                  )
                 ) : (
-                  <span className="pill" title={h.entry.token}>
-                    {label(h.entry)}
-                  </span>
+                  <mark className={h.kind}>{raw}</mark>
                 )
-              ) : (
-                <mark className={h.kind}>{raw}</mark>
-              )
-            }
-          />
-        )}
-      </div>
+              }
+            />
+          )}
+        </div>
+      )}
     </section>
   );
+  const pageCount = preview?.pages.length ?? 0;
+  const zoomAt = zooms.indexOf(zoom);
 
   return (
     <div className="review" ref={root} tabIndex={-1} onKeyDown={keys}>
@@ -786,6 +884,12 @@ export function Review({
             <FileText />
             <span>{job.name}</span>
           </span>
+          {busy && (
+            <span className="progress-pill" aria-live="polite">
+              <span className="spinner" aria-hidden="true" />
+              {back ? "Restitution en cours…" : "Préparation de la copie…"}
+            </span>
+          )}
           <div className="segmented" role="group" aria-label="Affichage">
             {views.map(([id, name]) => (
               <button
@@ -798,6 +902,79 @@ export function Review({
             ))}
           </div>
         </div>
+        {preview && (
+          <div className="pagebar">
+            <div className="segmented" role="group" aria-label="Présentation">
+              <button
+                aria-pressed={layout === "pages"}
+                onClick={() => setLayout("pages")}
+              >
+                Pages
+              </button>
+              <button
+                aria-pressed={layout === "text"}
+                onClick={() => setLayout("text")}
+              >
+                Texte
+              </button>
+            </div>
+            {paged && (
+              <>
+                <div className="pager" role="group" aria-label="Pages">
+                  <button
+                    className="icon-button"
+                    aria-label="Page précédente"
+                    disabled={pageAt <= 0}
+                    onClick={() => turnTo(pageAt - 1)}
+                  >
+                    <ChevronLeft />
+                  </button>
+                  <span aria-live="polite">
+                    Page {pageAt + 1} sur {pageCount}
+                  </span>
+                  <button
+                    className="icon-button"
+                    aria-label="Page suivante"
+                    disabled={pageAt >= pageCount - 1}
+                    onClick={() => turnTo(pageAt + 1)}
+                  >
+                    <ChevronRight />
+                  </button>
+                </div>
+                <div className="pager" role="group" aria-label="Zoom">
+                  <button
+                    className="icon-button"
+                    aria-label="Réduire"
+                    disabled={zoomAt <= 0}
+                    onClick={() => setZoom(zooms[zoomAt - 1])}
+                  >
+                    <Minus />
+                  </button>
+                  <button
+                    className="zoom"
+                    title="Ajuster à la largeur"
+                    aria-label={
+                      "Zoom " +
+                      Math.round(zoom * 100) +
+                      " %, ajuster à la largeur"
+                    }
+                    onClick={() => setZoom(1)}
+                  >
+                    {Math.round(zoom * 100)} %
+                  </button>
+                  <button
+                    className="icon-button"
+                    aria-label="Agrandir"
+                    disabled={zoomAt >= zooms.length - 1}
+                    onClick={() => setZoom(zooms[zoomAt + 1])}
+                  >
+                    <Plus />
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
         <div className="sheets">
           {view !== "copy" && left}
           {view !== "original" && right}
@@ -1300,8 +1477,8 @@ export function Review({
       {!back && (
         <dialog
           ref={privacy}
-          className="privacy-dialog"
-          aria-labelledby={summary ? "privacy-title" : "privacy-progress"}
+          className="privacy-dialog export-screen"
+          aria-labelledby={summary ? "privacy-title" : undefined}
           onKeyDown={(event) => {
             event.stopPropagation();
             if (event.key === "Enter" && (event.ctrlKey || event.metaKey))
@@ -1320,11 +1497,7 @@ export function Review({
               dropped={job.dropped ?? 0}
               kept={kept}
             />
-          ) : (
-            <p id="privacy-progress" role="status">
-              {busy ? "Traitement de la copie…" : "Préparation de la copie…"}
-            </p>
-          )}
+          ) : null}
         </dialog>
       )}
     </div>

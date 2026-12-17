@@ -442,6 +442,58 @@ test("PDF : copie avec codes puis restitution", async ({ page }) => {
     "Paiement par virement pour M. Jean Martin, en indiquant la reference",
   );
 });
+test("PDF : pages rendues, aperçu masqué et écran d’export", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
+    name: "lettre.pdf",
+    mimeType: "application/pdf",
+    buffer: simplePdf(
+      ["Mandataire : M. Jean Martin", "Objet : revue annuelle"],
+      "",
+      3,
+    ),
+  });
+  await expect(button(page, "Exporter la copie")).toBeVisible({
+    timeout: 30000,
+  });
+  // A PDF opens on its pages, drawn, with the values marked over them.
+  await expect(button(page, "Pages")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Page 1 sur 3")).toBeVisible();
+  await expect(page.locator(".pdf-page canvas.drawn").first()).toBeVisible({
+    timeout: 30000,
+  });
+  // Side by side, the copy pane hides each value under its label.
+  await expect(page.locator(".pdf-mark.cover").first()).toBeVisible();
+  await expect(page.locator(".pdf-mark.cover").first()).not.toContainText(
+    "Martin",
+  );
+  await button(page, "Agrandir").click();
+  await expect(button(page, "Zoom 125 %, ajuster à la largeur")).toBeVisible();
+  await button(page, "Page suivante").click();
+  await expect(page.getByText("Page 2 sur 3")).toBeVisible();
+  // The text stays one click away.
+  await button(page, "Texte").click();
+  await expect(page.locator(".pdf-page")).toHaveCount(0);
+  await expect(page.getByText("Objet : revue annuelle").first()).toBeVisible();
+  await button(page, "Pages").click();
+  await page.locator("#images-ok").check();
+  // The export screen shows the file as written, beside the summary.
+  await button(page, "Exporter la copie").click();
+  const screen = page.getByRole("dialog", {
+    name: "Récapitulatif de confidentialité",
+  });
+  await expect(screen).toContainText("Copie qui sera enregistrée");
+  await expect(screen).toContainText("3 pages");
+  await expect(screen.locator(".pdf-page")).toHaveCount(3);
+  await expect(screen.locator(".pdf-page canvas.drawn").first()).toBeVisible({
+    timeout: 30000,
+  });
+  await page.keyboard.press("Escape");
+  await expect(screen).toBeHidden();
+  await expect(button(page, "Exporter la copie")).toBeFocused();
+});
 test("PDF : plus de 50 pages acceptées", async ({ page }) => {
   test.setTimeout(180000);
   await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
@@ -1936,7 +1988,11 @@ test("le récapitulatif attend la confirmation et recalcule les choix au clavier
   await expect(modal.getByRole("heading", { level: 2 })).toBeFocused();
   await expect(modal.getByText("Analyse par règles seules")).toBeVisible();
   await expect(modal.locator("dd")).toHaveText(["1", "1", "1"]);
-  await expect(modal).not.toContainText("Horizon");
+  // The summary names no value; the copy beside it shows what leaves.
+  await expect(modal.locator(".export-side")).not.toContainText("Horizon");
+  await expect(modal.locator(".export-preview")).toContainText(
+    "Le contrat Horizon a été renouvelé",
+  );
   await page.keyboard.press("Control+k");
   await page.keyboard.press("Control+Enter");
   await expect(modal).toBeVisible();

@@ -4,6 +4,7 @@
 import * as pdfjs from "pdfjs-dist";
 import type { PDFPageProxy } from "pdfjs-dist";
 import type { TextItem } from "pdfjs-dist/types/src/display/api";
+import { boxOf, type Preview } from "./pdfPreview";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { tooLong } from "./engine";
 import { fail, maxText, type Office } from "./ooxml";
@@ -207,10 +208,38 @@ export async function readPdf(
         : "Ce PDF ne contient aucun texte.",
     );
   if (text.length > maxText) fail("Document de " + tooLong);
+  // Where each run starts in the text, to draw the marks over the pages.
+  const offsets: number[] = [];
+  let offset = 0;
+  for (const p of pieces) {
+    if (p.item !== undefined) offsets[p.item] = offset;
+    offset += p.text.length;
+  }
+  const preview: Preview = {
+    pages: pages.map((p) => {
+      const viewport = p.page.getViewport({ scale: 1 });
+      return {
+        width: viewport.width,
+        height: viewport.height,
+        boxes: p.items.flatMap((item, i) => {
+          const box = boxOf(
+            pdfjs.Util.transform(viewport.transform, item.transform),
+            item.width,
+            viewport,
+            offsets[p.first + i],
+            item.str.length,
+          );
+          return box ? [box] : [];
+        }),
+      };
+    }),
+    draw: (n, canvas, scale) => drawPage(pages[n].page, canvas, scale),
+  };
 
   return {
     format: "pdf",
     text,
+    preview,
     images,
     scanned: read.length > 0,
     notes: read.length
@@ -756,6 +785,59 @@ async function render(
     });
   }
   return { page: out, crops };
+}
+
+/** Page `page` drawn for the reader, at `scale` pixels per point. */
+// The drawing under way on each canvas: a new one cancels it, as pdf.js
+// draws only once at a time on a canvas.
+const drawing = new WeakMap<HTMLCanvasElement, { cancel: () => void }>();
+
+async function drawPage(
+  page: PDFPageProxy,
+  canvas: HTMLCanvasElement,
+  scale: number,
+) {
+  drawing.get(canvas)?.cancel();
+  const viewport = page.getViewport({ scale });
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const task = page.render({
+    canvas,
+    canvasContext: ctx,
+    viewport,
+    annotationMode: pdfjs.AnnotationMode.DISABLE,
+  });
+  drawing.set(canvas, task);
+  try {
+    await task.promise;
+  } finally {
+    if (drawing.get(canvas) === task) drawing.delete(canvas);
+  }
+}
+
+/** The pages of a written PDF, such as the copy about to be saved. */
+export async function previewPdf(data: Uint8Array): Promise<Preview> {
+  const task = pdfjs.getDocument({
+    data: data.slice(),
+    useSystemFonts: true,
+    enableXfa: false,
+    verbosity: 0,
+  });
+  const doc = await task.promise;
+  const pages: PDFPageProxy[] = [];
+  for (let n = 1; n <= doc.numPages; n++) pages.push(await doc.getPage(n));
+  return {
+    pages: pages.map((p) => {
+      const viewport = p.getViewport({ scale: 1 });
+      return { width: viewport.width, height: viewport.height, boxes: [] };
+    }),
+    draw: (n, canvas, scale) => drawPage(pages[n], canvas, scale),
+    close: () => void task.destroy(),
+  };
 }
 
 /** The page on a white canvas, at `most` pixels per point or fewer. */
