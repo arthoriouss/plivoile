@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import { maxText, tooLong, type Entry } from "./engine";
-import { residuals } from "./residuals";
+import { residualCheck, residuals, uncoded } from "./residuals";
 import { readDocx } from "./docx";
 import { readXlsx } from "./xlsx";
 import { fail, maxOfficeFile, type Office, type Written } from "./ooxml";
@@ -117,8 +117,9 @@ export function textCopy(text: string, protect: string[]): Written {
   const back = readDocx(bytes).text;
   if (back !== text)
     fail("Écart entre le texte et la copie Word. Export bloqué.");
+  const left = residualCheck(uncoded(back));
   for (const value of protect)
-    if (value && back.includes(value))
+    if (left(value))
       fail("Une valeur protégée subsiste dans la copie texte : export bloqué.");
   return {
     blob: new Blob([new Uint8Array(bytes)], {

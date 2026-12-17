@@ -721,13 +721,34 @@ export function finder(text: string) {
     return found;
   };
 }
+// Two characters of one word: lowercase letters, or digits. Capitals are
+// not judged: "&LAteliers" in a sheet header, "DUPONTSA" may hide a value.
+function joined(a: string | undefined, b: string | undefined) {
+  if (!a || !b) return false;
+  if (/\p{N}/u.test(a) && /\p{N}/u.test(b)) return true;
+  return /\p{Ll}/u.test(a) && /\p{Ll}/u.test(b);
+}
+/** An identifier of six digits or more is found even inside a longer
+ * number: a SIREN inside a VAT number. */
+export function identifier(value: string) {
+  return /\d{6}/u.test(value.replace(/(?<=\d)[ .-]+(?=\d)/gu, ""));
+}
+/** Whether text[start, end) is only part of a longer word or number:
+ * "elle" in "Rochelle", "14" in "2014". Such a part is not the value. */
+export function inWord(text: string, start: number, end: number) {
+  return (
+    joined(text[start - 1], text[start]) || joined(text[end - 1], text[end])
+  );
+}
 export function locate(text: string, entries: Entry[]): Span[] {
   const hits: Span[] = [];
   const wrapped: Span[] = [];
   const find = finder(text);
   for (const entry of entries) {
     if (!entry.value) throw Error("Valeur vide");
+    const whole = !identifier(entry.value);
     for (const { start, end, exact } of find(entry.value)) {
+      if (whole && inWord(text, start, end)) continue;
       (exact ? hits : wrapped).push({ start, end, entry });
       if (hits.length + wrapped.length > maxHits)
         throw Error("Trop d’occurrences. Découpez le texte.");

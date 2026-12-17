@@ -88,6 +88,14 @@ const rich = pack({
 });
 
 describe("Word modifié en place", () => {
+  it("exporte une valeur courte que les chiffres d’un code contiennent", async () => {
+    const lot = { value: "14", kind: "NUM", token: "[[NUM_14AB00000000]]" };
+    const data = pack({
+      "word/document.xml": doc(p(r("Ateliers Vauclair, lot 14, 2014"))),
+    });
+    const { out } = protect(data, [firm, lot]);
+    expect(out.text).toBe(firm.token + ", lot " + lot.token + ", 2014");
+  });
   it("lit le corps, les tableaux, en-têtes, pieds de page, commentaires et zones de texte, sans doublon", () => {
     const office = readDocx(rich);
     expect(office.text.split("\n")).toEqual([

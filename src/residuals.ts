@@ -1,4 +1,4 @@
-import type { Entry } from "./engine";
+import { identifier, inWord, type Entry } from "./engine";
 
 // For refusal only. Never use these comparisons to choose a replacement.
 function normalize(text: string) {
@@ -18,27 +18,87 @@ function digits(text: string) {
   return text.replace(/(?<=\d)[ .-]+(?=\d)/gu, "");
 }
 
+// The folded text, with the index in `text` of each of its characters.
+function fold(text: string) {
+  const out: string[] = [];
+  const at: number[] = [];
+  const cache = new Map<string, string>();
+  let space = false;
+  for (let i = 0; i < text.length;) {
+    const c = String.fromCodePoint(text.codePointAt(i)!);
+    i += c.length;
+    if (/\s/u.test(c)) {
+      if (!space) {
+        out.push(" ");
+        at.push(i - c.length);
+      }
+      space = true;
+      continue;
+    }
+    let f = cache.get(c);
+    if (f === undefined) cache.set(c, (f = normalize(c)));
+    for (const ch of f) {
+      out.push(ch);
+      at.push(i - c.length);
+      space = false;
+    }
+  }
+  return { plain: out.join(""), at };
+}
+
+/**
+ * Whether a value remains readable in a text: as written, or folded (case,
+ * accents, spaces). A form inside a longer word or number is not the value
+ * ("elle" in "Rochelle"), except for identifiers of six digits or more,
+ * also found with their digits regrouped.
+ */
 export function residualCheck(text: string) {
-  const plain = normalize(text);
+  let folded: ReturnType<typeof fold> | undefined;
   let compact: string | undefined;
+  const any = (
+    hay: string,
+    term: string,
+    span: (i: number) => [number, number] | undefined,
+  ) => {
+    for (let i = hay.indexOf(term); i !== -1; i = hay.indexOf(term, i + 1)) {
+      const s = span(i);
+      if (!s || !inWord(text, s[0], s[1])) return true;
+    }
+    return false;
+  };
   return (value: string) => {
-    if (value && text.includes(value)) return true;
+    if (!value) return false;
+    const id = identifier(value);
+    if (
+      id ? text.includes(value) : any(text, value, (i) => [i, i + value.length])
+    )
+      return true;
     const term = normalize(value);
     if (!term) return false;
-    if (plain.includes(term)) return true;
-    const id = digits(term);
-    if (!/\d{6}/u.test(id)) return false;
+    folded ??= fold(text);
+    const { plain, at } = folded;
+    const found = id
+      ? plain.includes(term)
+      : any(plain, term, (i) => {
+          const last = at[i + term.length - 1];
+          return [at[i], last + (text.codePointAt(last)! > 0xffff ? 2 : 1)];
+        });
+    if (found) return true;
+    const digitsOnly = digits(term);
+    if (!/\d{6}/u.test(digitsOnly)) return false;
     compact ??= digits(plain);
-    return compact.includes(id);
+    return compact.includes(digitsOnly);
   };
 }
 
-/** A generated code is a separator, never part of a name or number. */
+const code = /\[\[[A-Z]+_[0-9A-F]{12}\]\]/g;
+/** A generated code is a separator, never part of a name or number: a
+ * short value such as "14" can be read in its hexadecimal digits. */
+export function uncoded(text: string, tokens?: Set<string>) {
+  return text.replace(code, (c) => (!tokens || tokens.has(c) ? "\0" : c));
+}
 function masked(text: string, entries: Entry[]) {
-  const tokens = new Set(entries.map((e) => e.token));
-  return text.replace(/\[\[[A-Z]+_[0-9A-F]{12}\]\]/g, (code) =>
-    tokens.has(code) ? "\0" : code,
-  );
+  return uncoded(text, new Set(entries.map((e) => e.token)));
 }
 export function residuals(text: string, entries: Entry[]) {
   const check = residualCheck(masked(text, entries));

@@ -172,6 +172,8 @@ export function Review({
   const [view, setView] = useState<View>("split");
   const [ignored, setIgnored] = useState<string[]>([]);
   const [dismissed, setDismissed] = useState<string[]>([]);
+  // Suggestions unticked in the list: left visible when it is applied.
+  const [unticked, setUnticked] = useState<string[]>([]);
   const [manual, setManual] = useState("");
   const [picked, setPicked] = useState("");
   const privacy = useRef<HTMLDialogElement>(null);
@@ -406,6 +408,57 @@ export function Review({
     setPicked("");
     window.getSelection()?.removeAllRanges();
   }
+  // The kind a suggestion is protected as.
+  const kindOf = (value: string) =>
+    job.withheld?.find((w) => w.value === value)?.kind ??
+    (job.hints?.includes(value) ? "LOC" : undefined);
+  // The suggestions by group, in the order of the list.
+  const sorted = useMemo(() => {
+    const by = new Map<string, string[]>();
+    for (const h of hints) {
+      const kind = job.withheld?.find((w) => w.value === h)?.kind;
+      const name = kind
+        ? kindName(kind)
+        : job.hints?.includes(h)
+          ? "Lieux"
+          : "Noms propres";
+      by.set(name, [...(by.get(name) ?? []), h]);
+    }
+    return [...by];
+  }, [hints, job.withheld, job.hints]);
+  /** Settle every suggestion at once: ticked ones protected, the others
+   * left visible. */
+  const leaving = hints.filter((h) => unticked.includes(h)).length;
+  const plural = (n: number, word: string) => word + (n > 1 ? "s" : "");
+  function applyAll() {
+    const keep = hints.filter((h) => !unticked.includes(h));
+    const leave = hints.filter((h) => unticked.includes(h));
+    if (keep.length) onAdd(...keep.map((h) => makeEntry(h, kindOf(h))));
+    if (leave.length) setDismissed([...dismissed, ...leave]);
+    setUnticked([]);
+    onMessage(
+      [
+        keep.length &&
+          count(keep.length, "suggestion") +
+            " " +
+            plural(keep.length, "protégée"),
+        leave.length &&
+          leave.length +
+            " " +
+            plural(leave.length, "laissée") +
+            " " +
+            plural(leave.length, "visible"),
+      ]
+        .filter(Boolean)
+        .join(", ") + ".",
+    );
+  }
+  const tick = (values: string[], on: boolean) =>
+    setUnticked(
+      on
+        ? unticked.filter((v) => !values.includes(v))
+        : [...new Set([...unticked, ...values])],
+    );
   function pick() {
     const text = window.getSelection()?.toString().trim() ?? "";
     setPicked(text && text.length <= 200 && !text.includes("\n") ? text : "");
@@ -425,7 +478,9 @@ export function Review({
     hints.length === 1 &&
       "Protégez ou laissez visible la suggestion « " + hints[0] + " ».",
     hints.length > 1 &&
-      "Protégez ou laissez visibles les " + hints.length + " suggestions.",
+      "Validez les " +
+        hints.length +
+        " suggestions de la liste : les cochées seront protégées.",
   ].filter((r): r is string => !!r);
   const blocked = !!problem || reasons.length > 0;
 
@@ -436,11 +491,28 @@ export function Review({
       root.current?.querySelector<HTMLElement>("#images-ok")?.focus();
     else if (hints.length)
       list.current
-        ?.querySelector<HTMLElement>(".suggestion .actions button")
+        ?.querySelector<HTMLElement>(
+          hints.length > 1
+            ? ".checklist .apply"
+            : ".suggestion .actions button",
+        )
         ?.focus();
   }
+  // Set when variants were just protected: the export resumes once the
+  // protection includes them, and never loops.
+  const again = useRef(false);
+  const resume = useRef(false);
+  useEffect(() => {
+    if (!resume.current) return;
+    resume.current = false;
+    void exportCopy();
+    // Only a new protection resumes the export.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spans]);
   async function exportCopy() {
     if (busy) return;
+    const retried = again.current;
+    again.current = false;
     if (blocked) return showBlocker();
     setFailure(undefined);
     setBusy(true);
@@ -450,6 +522,34 @@ export function Review({
       const text = transform(source.text, spans);
       if (!back) {
         const left = leftovers(text, active);
+        // Whole-word variants are protected as values of their own, once:
+        // the export then starts again on the new protection.
+        const forms = [
+          ...new Map(
+            left.flatMap(({ entry, variants }) =>
+              variants.map((v) => [v, entry.kind] as const),
+            ),
+          ),
+        ].filter(([v]) => !entries.some((e) => e.value === v));
+        if (
+          left.length &&
+          !retried &&
+          forms.length &&
+          left.every((l) => l.variants.length)
+        ) {
+          again.current = true;
+          resume.current = true;
+          onAdd(...forms.map(([v, kind]) => makeEntry(v, kind)));
+          onMessage(
+            count(forms.length, "variante") +
+              " " +
+              plural(forms.length, "protégée") +
+              " automatiquement : " +
+              forms.map(([v]) => "« " + v + " »").join(", ") +
+              ".",
+          );
+          return;
+        }
         if (left.length)
           return setFailure({
             for: spans,
@@ -855,15 +955,71 @@ export function Review({
                   Laisser visible
                 </button>
               </div>
-              {hints.length > 1 && (
+            </div>
+          )}
+          {hints.length > 1 && (
+            <section className="checklist" aria-labelledby="checklist-title">
+              <h3 id="checklist-title">
+                Toutes les suggestions ({hints.length})
+              </h3>
+              <p>
+                Cochées : protégées. Décochez ce qui peut rester lisible, puis
+                appliquez en une fois.
+              </p>
+              {sorted.map(([name, values]) => {
+                const on = values.filter((v) => !unticked.includes(v)).length;
+                return (
+                  <fieldset key={name}>
+                    <legend>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={on === values.length}
+                          ref={(box) => {
+                            if (box)
+                              box.indeterminate = on > 0 && on < values.length;
+                          }}
+                          onChange={(e) => tick(values, e.target.checked)}
+                        />
+                        {name} ({values.length})
+                      </label>
+                    </legend>
+                    <ul>
+                      {values.map((v) => (
+                        <li key={v}>
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={!unticked.includes(v)}
+                              onChange={(e) => tick([v], e.target.checked)}
+                            />
+                            <span className="value">{v}</span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  </fieldset>
+                );
+              })}
+              <div className="actions">
+                <button className="primary apply" onClick={applyAll}>
+                  {leaving
+                    ? "Appliquer : protéger " +
+                      (hints.length - leaving) +
+                      ", laisser " +
+                      leaving +
+                      " " +
+                      plural(leaving, "visible")
+                    : "Protéger les " + hints.length + " suggestions"}
+                </button>
                 <button
-                  className="more"
+                  className="secondary"
                   onClick={() => setDismissed([...dismissed, ...hints])}
                 >
                   Laisser les {hints.length} suggestions visibles
                 </button>
-              )}
-            </div>
+              </div>
+            </section>
           )}
           {back && !problem && (
             <div className="report">

@@ -210,6 +210,7 @@ fn validate(text: &str, response: &Value) -> Result<(), String> {
 // Keep application credentials, proxy settings and Python search paths out of
 // the worker. This is environment hygiene, not a filesystem or network sandbox.
 fn restrict_environment(command: &mut Command) -> &mut Command {
+    let threads = engine_threads();
     command.env_clear();
     for key in ["SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR"] {
         if let Some(value) = std::env::var_os(key) {
@@ -232,8 +233,20 @@ fn restrict_environment(command: &mut Command) -> &mut Command {
         .env("TRANSFORMERS_OFFLINE", "1")
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .env("HF_HUB_DISABLE_TELEMETRY", "1")
-        .env("OMP_NUM_THREADS", "2")
-        .env("MKL_NUM_THREADS", "2")
+        .env("PLIVOILE_THREADS", threads.to_string())
+        .env("OMP_NUM_THREADS", threads.to_string())
+        .env("MKL_NUM_THREADS", threads.to_string())
+}
+
+/// Threads for the local engine: three quarters of the logical cores, at
+/// least 2 and at most 8, so analysis is faster while the window stays fluid.
+/// Measured: 26.1 s with 2 threads, 11.1 s with 8 (docs/privacy-filter-comparison.md).
+pub(crate) fn engine_threads() -> usize {
+    threads_for(thread::available_parallelism().map_or(2, |n| n.get()))
+}
+
+fn threads_for(cores: usize) -> usize {
+    (cores - cores / 4).clamp(2, 8)
 }
 
 /// Where the engine comes from. Paths never come from the frontend.
@@ -457,6 +470,15 @@ mod tests {
         assert!(!keys.contains("PYTHONPATH"));
         assert!(keys.contains("HF_HUB_OFFLINE"));
         assert!(keys.contains("TRANSFORMERS_OFFLINE"));
+    }
+
+    #[test]
+    fn engine_threads_follow_the_cores() {
+        assert_eq!(threads_for(1), 2);
+        assert_eq!(threads_for(4), 3);
+        assert_eq!(threads_for(8), 6);
+        assert_eq!(threads_for(32), 8);
+        assert!((2..=8).contains(&engine_threads()));
     }
 
     #[test]

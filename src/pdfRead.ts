@@ -7,6 +7,7 @@ import type { TextItem } from "pdfjs-dist/types/src/display/api";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { tooLong } from "./engine";
 import { fail, maxText, type Office } from "./ooxml";
+import { residualCheck, uncoded } from "./residuals";
 import {
   layoutPage,
   remap,
@@ -248,12 +249,13 @@ export async function readPdf(
     async write(spans, protect, originals = []) {
       const found = spans(text);
       const { texts, text: next, edits } = remap(pieces, found);
-      for (const value of protect)
-        for (const t of [...texts.values(), next])
-          if (value && t.includes(value))
-            fail(
-              "Une valeur protégée subsiste dans le texte du PDF : export bloqué. Signalez ce cas.",
-            );
+      // The runs, joined as a reader joins them: a run cut inside a word is
+      // judged with its neighbours.
+      const left = residualCheck(uncoded(next));
+      if (protect.some(left))
+        fail(
+          "Une valeur protégée subsiste dans le texte du PDF : export bloqué. Signalez ce cas.",
+        );
       // Runs read by recognition are not in the PDF: it cannot be edited.
       const kept = read.length
         ? undefined

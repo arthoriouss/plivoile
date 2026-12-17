@@ -167,7 +167,8 @@ for Privacy Filter includes hashing its 2.8 GB weights.
 | Privacy Filter, 8 threads  | 15.2 s | 3.17 GB        | 3.66 GB          | 376 ms     | 186 ms | 1507 ms | 1515 ms                     |
 | Business recognizers alone | 15.4 s | —              | 0.82 GB          | 15 ms      | —      | —       | —                           |
 
-The application runs GLiNER with 2 intra-op threads. Privacy Filter is about
+The application now runs GLiNER with three quarters of the logical cores,
+between 2 and 8 intra-op threads; the comparison below was measured at 2. Privacy Filter is about
 40% faster per document at that setting, mostly on long documents: its
 128k-token context reads a whole document in one pass, while GLiNER is run
 over overlapping windows. Short documents are faster with GLiNER. Privacy

@@ -35,6 +35,7 @@ fn run() -> Result<Value, String> {
         return Err(ERROR.into());
     }
     let entry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/pdf_pilot_entry.py");
+    let threads = crate::hybrid_host::engine_threads();
     let mut command = Command::new(python);
     command.env_clear();
     for key in [
@@ -58,7 +59,8 @@ fn run() -> Result<Value, String> {
         .env("HF_HUB_OFFLINE", "1")
         .env("HF_HUB_DISABLE_TELEMETRY", "1")
         .env("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "1")
-        .env("OMP_NUM_THREADS", "2")
+        .env("PLIVOILE_THREADS", threads.to_string())
+        .env("OMP_NUM_THREADS", threads.to_string())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

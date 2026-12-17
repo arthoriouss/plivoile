@@ -8,6 +8,11 @@ from pathlib import Path
 import subprocess
 
 
+def _threads():
+    """Threads chosen by the host from the machine's cores, 2 to 8."""
+    value = os.environ.get("PLIVOILE_THREADS", "")
+    return int(value) if value.isdigit() and 2 <= int(value) <= 8 else 2
+
 @dataclass(frozen=True)
 class Region:
     text: str
@@ -58,7 +63,7 @@ class PaddleLocal:
             text_detection_model_dir=str(detection.resolve()),
             text_recognition_model_dir=str(recognition.resolve()),
             use_doc_orientation_classify=False, use_doc_unwarping=False,
-            use_textline_orientation=False, device="cpu", enable_mkldnn=False, cpu_threads=2,
+            use_textline_orientation=False, device="cpu", enable_mkldnn=False, cpu_threads=_threads(),
         )
 
     def recognize(self, image):
