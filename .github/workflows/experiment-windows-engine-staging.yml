@@ -3,7 +3,9 @@ on:
   pull_request:
     paths:
       - "engine/src/plivoile_engine/staging_manifest.py"
+      - "engine/src/plivoile_engine/vc_runtime.py"
       - "engine/tests/test_staging_manifest.py"
+      - "engine/tests/test_vc_runtime.py"
       - "engine/experiments/stage*.py"
       - ".github/workflows/experiment-windows-engine-staging.yml"
   workflow_dispatch:

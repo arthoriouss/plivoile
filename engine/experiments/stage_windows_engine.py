@@ -8,6 +8,7 @@ import sys
 import sysconfig
 
 from plivoile_engine.staging_manifest import write_manifest, verify_manifest
+from plivoile_engine import vc_runtime
 
 
 RUNTIME_FILES = {"python.exe", "pythonw.exe", "license.txt"}
@@ -60,6 +61,8 @@ def stage(destination, source_model, graph):
     config.write_text(json.dumps(values), encoding="utf-8")
     if not (runtime / "python.exe").is_file() or not (target / "model.onnx").is_file():
         raise RuntimeError("Incomplete staged engine.")
+    # A fresh Windows has no Visual C++ Redistributable: ship what is imported.
+    vc_runtime.bundle(destination, runtime)
     write_manifest(destination)
     verify_manifest(destination)
     # The release build embeds this digest as PLIVOILE_ENGINE_MANIFEST_SHA256.
