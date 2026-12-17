@@ -4,7 +4,7 @@
 
 Prepare a pseudonymized working copy, review what remains visible and restore known codes in an AI reply on your computer. Each project keeps its own mappings across documents.
 
-**Windows 0.4.1 pilot · fictional data only.** Detection can miss names, identifiers and indirect clues. A reviewed copy can still identify someone. Never use real client files.
+**Windows 0.4.2 pilot · fictional data only.** Detection can miss names, identifiers and indirect clues. A reviewed copy can still identify someone. Never use real client files.
 
 [Download 0.3.0](https://github.com/arthoriouss/plivoile/releases/tag/v0.3.0) · [Security](SECURITY.md) · [Updates](docs/releases.md) · [Contributing](AGENTS.md) · [Roadmap](ROADMAP.md)
 
