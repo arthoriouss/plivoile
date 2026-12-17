@@ -13,6 +13,7 @@ on:
       - "engine/experiments/stage_windows_engine.py"
       - "engine/src/plivoile_engine/onnx_variants.py"
       - "engine/src/plivoile_engine/staging_manifest.py"
+      - "engine/src/plivoile_engine/vc_runtime.py"
       - ".github/workflows/experiment-engine-installer.yml"
   workflow_dispatch:
 permissions:
