@@ -94,14 +94,14 @@ class NativeGliner:
         return split_words(text)
 
     def predict_entities(self, text, labels, threshold=0.5):
-        import numpy as np
-
         words = list(split_words(text))
         if not words:
             return []
         if len(words) > self.max_len:
             # gliner would warn and keep a prefix: never treat a cut text as clean.
             raise ValueError("Text would be truncated.")
+        import numpy as np
+
         labels = list(dict.fromkeys(labels))
         prompt = []
         for label in labels:
