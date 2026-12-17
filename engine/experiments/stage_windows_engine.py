@@ -5,10 +5,13 @@ Run with the runtime environment (requirements-runtime.in), not the build one.
 import argparse
 import hashlib
 import json
+import py_compile
 from pathlib import Path
 import shutil
 import sys
 import sysconfig
+import tempfile
+import zipfile
 
 from plivoile_engine.staging_manifest import check_runtime_packages, write_manifest, verify_manifest
 from plivoile_engine import vc_runtime
@@ -23,6 +26,28 @@ def build_only(directory, names):
     if Path(directory).name == "lib":
         ignored |= {n for n in names if n.lower().endswith(".lib")}
     return ignored
+
+
+def pack_stdlib(source, archive):
+    """Pack the standard library as compiled modules in pythonXY.zip.
+
+    The interpreter puts this archive first on sys.path, as in the official
+    embeddable distribution: one file instead of about 740 to install.
+    """
+    skipped = {"site-packages", "__pycache__", "test", "tests"}
+    with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED) as bundle, \
+            tempfile.TemporaryDirectory() as work:
+        compiled = Path(work) / "module.pyc"
+        for path in sorted(source.rglob("*")):
+            name = path.relative_to(source)
+            if skipped.intersection(name.parts) or not path.is_file():
+                continue
+            if path.suffix != ".py":
+                bundle.write(path, name.as_posix())
+                continue
+            py_compile.compile(path, cfile=compiled, dfile=name.as_posix(), doraise=True,
+                               invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+            bundle.write(compiled, name.with_suffix(".pyc").as_posix())
 
 
 def stage(destination, source_model, graph):
@@ -42,8 +67,7 @@ def stage(destination, source_model, graph):
         if path.is_file() and (name in RUNTIME_FILES or name.endswith(".dll")):
             shutil.copy2(path, runtime / path.name)
     shutil.copytree(base / "DLLs", runtime / "DLLs")
-    shutil.copytree(base / "Lib", runtime / "Lib",
-                    ignore=shutil.ignore_patterns("site-packages", "__pycache__", "test", "tests"))
+    pack_stdlib(base / "Lib", runtime / f"python{sys.version_info.major}{sys.version_info.minor}.zip")
     shutil.copytree(site, runtime / "Lib" / "site-packages",
                     ignore=build_only)
     engine = Path(__file__).resolve().parents[1]
