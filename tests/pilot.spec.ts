@@ -1850,14 +1850,41 @@ test("une variante résiduelle bloque le téléchargement jusqu’à sa protecti
   };
   await add("boréaliste");
   await button(page, "Exporter la copie").click();
-  await expect(
-    page.getByText(/variante d’une valeur protégée subsiste/),
-  ).toBeVisible();
+  // The refusal shows next to the button, whatever the scroll of the page.
+  const alert = page.locator(".export-failure");
+  await expect(alert).toBeVisible();
+  await expect(alert).toBeFocused();
+  await expect(alert).toContainText("reste lisible sous une autre forme");
+  await expect(alert).toContainText("« borealiste »");
   expect(downloads).toBe(0);
-  await add("borealiste");
+  await alert.getByRole("button", { name: "Protéger la variante" }).click();
+  await expect(alert).toHaveCount(0);
   const [copy] = await download(page, "Exporter la copie");
   expect(copy.toString()).not.toMatch(/bor[ée]aliste/);
   expect(downloads).toBe(1);
+});
+
+test("une valeur résiduelle peut être laissée visible depuis le refus", async ({
+  page,
+}) => {
+  await page
+    .getByLabel("Texte", { exact: true })
+    .fill("Le Boréal arrive à Quiberon. boréales en vue.");
+  await button(page, "Analyser").click();
+  for (const value of ["Quiberon", "Boréal"]) {
+    await page.getByLabel("Valeur à protéger").fill(value);
+    await button(page, "Ajouter").click();
+  }
+  await button(page, "Exporter la copie").click();
+  const alert = page.locator(".export-failure");
+  // Only inside a longer word: nothing to protect on its own.
+  await expect(alert).toContainText("lisible dans un mot ou un passage voisin");
+  await expect(alert.getByRole("button", { name: /Protéger/ })).toHaveCount(0);
+  await alert.getByRole("button", { name: "Laisser visible" }).click();
+  await expect(alert).toHaveCount(0);
+  const [copy] = await download(page, "Exporter la copie");
+  expect(copy.toString()).toContain("Le Boréal arrive à");
+  expect(copy.toString()).not.toContain("Quiberon");
 });
 
 test("le récapitulatif attend la confirmation et recalcule les choix au clavier", async ({

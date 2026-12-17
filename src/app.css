@@ -1435,6 +1435,40 @@ label.check input {
   background: var(--danger-tint);
   color: var(--danger);
 }
+.export-failure {
+  display: grid;
+  gap: 8px;
+  max-height: 40vh;
+  overflow-y: auto;
+  font-size: 12px;
+}
+.export-failure:focus-visible {
+  outline: 2px solid var(--danger);
+  outline-offset: 2px;
+}
+.export-failure p {
+  margin: 0;
+}
+.export-failure ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.export-failure li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.export-failure li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.export-failure li button {
+  flex: none;
+}
 
 /* Dialogs */
 .overlay {
