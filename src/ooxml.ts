@@ -1,6 +1,7 @@
 // Shared machinery for Office packages (Word, Excel) pseudonymized in place:
 // every part is kept byte for byte, except the text that changes, the
 // metadata that names people, and the parts that cannot be checked.
+import type { Preview } from "./pdfPreview";
 import { strToU8, unzipSync, zipSync, type Zippable } from "fflate";
 import { maxText, transform, type Span } from "./engine";
 import { residualCheck, uncoded } from "./residuals";
@@ -30,6 +31,8 @@ export type Office = {
   scanned?: boolean;
   /** Lines read too poorly to tell what they hold: masked whole by default. */
   illegible?: string[];
+  /** A PDF's pages, to show the marks where the reader sees them. */
+  preview?: Preview;
   /** Confirmation asked before export, instead of the image one. */
   check?: string;
   /** `originals`: pixels kept with the project, for a restitution. */
