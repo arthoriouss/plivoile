@@ -314,8 +314,8 @@ test("Excel modifié en place puis restitué dans le même classeur", async ({
     '<rPr><b/></rPr><t xml:space="preserve">M. Jean Martin</t>',
   );
 });
-// Fictional one-page PDF written by hand: two lines of Helvetica text.
-function simplePdf(lines: string[], drawn = "") {
+// Fictional PDF written by hand: lines of Helvetica text, the same on each page.
+function simplePdf(lines: string[], drawn = "", pages = 1) {
   const content =
     drawn ||
     lines
@@ -323,11 +323,13 @@ function simplePdf(lines: string[], drawn = "") {
       .join("\n");
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, i) => `${i ? i + 5 : 3} 0 R`).join(" ")}] /Count ${pages} >>`,
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
   ];
+  // Object 3 is the first page; the others, from object 6, share its content.
+  for (let i = 1; i < pages; i++) objects.push(objects[2]);
   let out = "%PDF-1.4\n";
   const offsets = objects.map((body, i) => {
     const at = out.length;
@@ -409,6 +411,26 @@ test("PDF : copie avec codes puis restitution", async ({ page }) => {
   expect(layer(restored)).toContain(
     "Paiement par virement pour M. Jean Martin, en indiquant la reference",
   );
+});
+test("PDF : plus de 50 pages acceptées", async ({ page }) => {
+  test.setTimeout(180000);
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
+    name: "registre.pdf",
+    mimeType: "application/pdf",
+    buffer: simplePdf(
+      ["Mandataire : M. Jean Martin", "Objet : revue annuelle"],
+      "",
+      60,
+    ),
+  });
+  await expect(button(page, "Exporter la copie")).toBeVisible({
+    timeout: 60000,
+  });
+  await page.locator("#images-ok").check();
+  const [pdf] = await download(page, "Exporter la copie");
+  const copy = layer(pdf);
+  expect(copy.match(/\[\[PER_[0-9A-F]{12}\]\]/g)).toHaveLength(60);
+  expect(copy).not.toMatch(/Jean|Martin/);
 });
 test("PDF : copie texte Word puis restitution", async ({ page }) => {
   test.setTimeout(120000);

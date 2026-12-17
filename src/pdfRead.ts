@@ -36,7 +36,6 @@ import {
 } from "./pdfOcr";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-const maxPages = 50;
 const maxCopy = 24_000_000;
 const maxPixels = 16_000_000;
 // 216 dpi keeps small figures sharp; long documents stay at 144 dpi so that
@@ -91,8 +90,6 @@ export async function readPdf(
       );
     return fail("PDF illisible ou endommagé.");
   }
-  if (doc.numPages > maxPages)
-    fail("PDF de plus de " + maxPages + " pages : découpez-le.");
   const pages: Page[] = [];
   let images = 0,
     count = 0;
@@ -378,7 +375,6 @@ export async function copyPageTexts(bytes: Uint8Array) {
   });
   try {
     const doc = await task.promise;
-    if (doc.numPages > maxPages) throw Error("Trop de pages.");
     const result: string[] = [];
     for (let n = 1; n <= doc.numPages; n++) {
       const page = await doc.getPage(n);
