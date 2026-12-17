@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from "fflate";
-import type { Entry } from "./engine";
+import { maxText, tooLong, type Entry } from "./engine";
 import { residuals } from "./residuals";
 import { readDocx } from "./docx";
 import { readXlsx } from "./xlsx";
@@ -14,8 +14,8 @@ export type Run = {
 };
 export type Source = { text: string; office?: Office };
 export function plain(text: string): Source {
-  if (!text.trim() || text.length > 100000 || text.includes("\0"))
-    throw Error("Texte vide, invalide ou supérieur à 100 000 caractères.");
+  if (!text.trim() || text.length > maxText || text.includes("\0"))
+    throw Error("Texte vide, invalide ou de " + tooLong);
   return { text: text.replace(/\r\n?/g, "\n") };
 }
 export async function readSource(

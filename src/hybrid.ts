@@ -5,6 +5,7 @@ import {
   fullNameOf,
   kindOff,
   makeEntry,
+  maxValues,
   neverMasked,
   noPreferences,
   surnameEntry,
@@ -53,9 +54,44 @@ export async function cancelHybrid() {
   await invoke("cancel_local_analysis").catch(() => undefined);
 }
 
-export async function analyzeHybrid(text: string): Promise<Candidate[]> {
-  const response = await invoke<unknown>("analyze_local", { text });
-  return reviewCandidates(text, response);
+// The engine takes at most 100,000 characters a request; smaller pieces
+// keep each one well inside its time limit.
+const pieceSize = 50_000;
+
+/** Cut a text into pieces of at most `size`, at line ends where possible. */
+export function pieces(text: string, size = pieceSize): [number, number][] {
+  const out: [number, number][] = [];
+  for (let start = 0; start < text.length;) {
+    let end = Math.min(start + size, text.length);
+    if (end < text.length) {
+      // A value never spans a line; a line longer than a piece is cut at a
+      // space, and never inside a surrogate pair.
+      const line = text.lastIndexOf("\n", end - 1);
+      const space = text.lastIndexOf(" ", end - 1);
+      if (line > start) end = line + 1;
+      else if (space > start) end = space + 1;
+      else if (/[\uD800-\uDBFF]/.test(text[end - 1])) end--;
+    }
+    out.push([start, end]);
+    start = end;
+  }
+  return out;
+}
+
+/** Candidates of the local engine, one request per piece of the text. */
+export async function analyzeHybrid(
+  text: string,
+  current: () => boolean = () => true,
+): Promise<Candidate[]> {
+  const found: Candidate[] = [];
+  for (const [start, end] of pieces(text)) {
+    if (!current()) throw Error("Analyse approfondie annulée.");
+    const part = text.slice(start, end);
+    const response = await invoke<unknown>("analyze_local", { text: part });
+    for (const c of reviewCandidates(part, response))
+      found.push({ ...c, start: c.start + start, end: c.end + start });
+  }
+  return found;
 }
 
 // GLiNER places are mostly false positives on accounting documents (45 of
@@ -144,7 +180,7 @@ export function mergeCandidates(
   entries: Entry[],
   candidates: Candidate[],
   mission: Entry[] = [],
-  limit = 500,
+  limit = maxValues,
   prefs: Preferences = noPreferences,
 ): Merge {
   const result = [...entries];

@@ -420,7 +420,8 @@ export class Doc {
     return new Lexer(data, first + offset).value();
   }
 
-  /** Decoded data of a stream: Flate only, with or without PNG predictors. */
+  /** Decoded data of a stream: Flate, with or without PNG predictors, and
+   * the ASCII85 and hex wrappers some generators put around it. */
   decode(s: PStream): Uint8Array {
     const f = s.dict.get("Filter");
     const filters = (Array.isArray(f) ? f : f ? [f] : []).map((x) =>
@@ -430,6 +431,14 @@ export class Doc {
     const parms = Array.isArray(p) ? p : [p];
     let data = s.data;
     filters.forEach((name, i) => {
+      if (name === "ASCII85Decode" || name === "A85") {
+        data = ascii85(data);
+        return;
+      }
+      if (name === "ASCIIHexDecode" || name === "AHx") {
+        data = asciiHex(data);
+        return;
+      }
       if (name !== "FlateDecode" && name !== "Fl") no("filter " + name);
       try {
         data = unzlibSync(data);
@@ -445,6 +454,64 @@ export class Doc {
     });
     return data;
   }
+}
+
+/** ASCII base-85 data, up to its `~>` end mark. */
+export function ascii85(data: Uint8Array): Uint8Array {
+  const out: number[] = [];
+  const group: number[] = [];
+  const flush = (n: number) => {
+    let v = 0;
+    for (let k = 0; k < 5; k++) v = v * 85 + (group[k] ?? 84);
+    if (v > 0xffffffff) no("bad ASCII85 data");
+    for (let k = 0; k < n; k++) out.push((v >>> (24 - 8 * k)) & 255);
+    group.length = 0;
+  };
+  for (let i = 0; i < data.length; i++) {
+    const c = data[i];
+    if (isSpace(c)) continue;
+    if (c === 126) {
+      if (data[i + 1] !== 62) no("bad ASCII85 data");
+      if (group.length === 1) no("bad ASCII85 data");
+      if (group.length) flush(group.length - 1);
+      return Uint8Array.from(out);
+    }
+    if (c === 122 && !group.length) {
+      out.push(0, 0, 0, 0);
+      continue;
+    }
+    if (c < 33 || c > 117) no("bad ASCII85 data");
+    group.push(c - 33);
+    if (group.length === 5) flush(4);
+  }
+  return no("bad ASCII85 data");
+}
+
+/** Hexadecimal data, up to its `>` end mark. */
+export function asciiHex(data: Uint8Array): Uint8Array {
+  const out: number[] = [];
+  let high = -1;
+  for (const c of data) {
+    if (isSpace(c)) continue;
+    if (c === 62) {
+      if (high >= 0) out.push(high << 4);
+      return Uint8Array.from(out);
+    }
+    const v =
+      c >= 48 && c <= 57
+        ? c - 48
+        : c >= 65 && c <= 70
+          ? c - 55
+          : c >= 97 && c <= 102
+            ? c - 87
+            : no("bad hex data");
+    if (high < 0) high = v;
+    else {
+      out.push((high << 4) | v);
+      high = -1;
+    }
+  }
+  return no("bad hex data");
 }
 
 function unpredict(data: Uint8Array, dp: Dict): Uint8Array {

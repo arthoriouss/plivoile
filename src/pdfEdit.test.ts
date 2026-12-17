@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { strFromU8, zlibSync } from "fflate";
 import {
+  ascii85,
+  asciiHex,
   Doc,
   editPdf,
   pagesOf,
@@ -111,6 +113,72 @@ const edit = (
 
 const line = "Mandataire : M. Jean Martin, gerant";
 const code = "[[PER_0A1B2C3D4E5F]]";
+
+/** ASCII base-85 encoding, as some generators wrap their streams. */
+function toAscii85(bytes: Uint8Array) {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 4) {
+    const n = Math.min(4, bytes.length - i);
+    let v = 0;
+    for (let k = 0; k < 4; k++) v = v * 256 + (bytes[i + k] ?? 0);
+    if (n === 4 && v === 0) {
+      out += "z";
+      continue;
+    }
+    const digits: string[] = [];
+    for (let k = 0; k < 5; k++) {
+      digits.unshift(String.fromCharCode(33 + (v % 85)));
+      v = Math.floor(v / 85);
+    }
+    out += digits.slice(0, n + 1).join("") + (i % 64 === 60 ? "\n" : "");
+  }
+  return out + "~>";
+}
+const bytesOf = (s: string) => new TextEncoder().encode(s);
+
+describe("ASCII stream filters", () => {
+  it("decodes base-85 data, zero groups and a short last group", () => {
+    const data = Uint8Array.from([0, 0, 0, 0, 1, 2, 3, 4, 250, 251, 5]);
+    expect(ascii85(bytesOf(toAscii85(data)))).toEqual(data);
+    expect(ascii85(bytesOf("87cURD_*#TDfTZ)~>"))).toEqual(
+      bytesOf("Hello, world"),
+    );
+  });
+  it("decodes hexadecimal data with spaces and an odd last digit", () => {
+    expect(asciiHex(bytesOf("48 65 6c\n6C 6f 7>"))).toEqual(
+      Uint8Array.from([0x48, 0x65, 0x6c, 0x6c, 0x6f, 0x70]),
+    );
+  });
+  it("refuses malformed or unterminated data", () => {
+    expect(() => ascii85(bytesOf("87cUR{~>"))).toThrow(Unsupported);
+    expect(() => ascii85(bytesOf("87cUR"))).toThrow(Unsupported);
+    expect(() => ascii85(bytesOf('s8W-"~>'))).toThrow(Unsupported);
+    expect(() => asciiHex(bytesOf("4G>"))).toThrow(Unsupported);
+    expect(() => asciiHex(bytesOf("48"))).toThrow(Unsupported);
+  });
+  it("edits a page whose content is wrapped in ASCII85 over Flate", () => {
+    const content = `BT /F1 12 Tf 72 700 Td (${line}) Tj ET`;
+    const pdf = build([
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 595 842] >>",
+      "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+      simpleFont,
+      {
+        dict: "<< /Filter [/ASCII85Decode /FlateDecode] >>",
+        data: bytesOf(toAscii85(zlibSync(bytesOf(content)))),
+      },
+    ]);
+    expect(textOf(pdf)).toEqual([line]);
+    const out = editPdf(
+      pdf,
+      [[line]],
+      [[edit(0, line, "Jean Martin", code)]],
+      measure,
+    );
+    expect(textOf(out)).toEqual([`Mandataire : M. ${code}, gerant`]);
+    expect(strFromU8(out, true)).not.toMatch(/Jean|Martin/);
+  });
+});
 
 describe("faithful PDF copy", () => {
   it("replaces the glyphs of a value with its code, in place", () => {

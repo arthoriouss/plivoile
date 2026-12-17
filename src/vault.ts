@@ -1,5 +1,8 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import type { Entry } from "./engine";
+import { maxValues, type Entry } from "./engine";
+
+/** Largest vault file: room for the most values a mission may hold. */
+export const maxVaultBytes = 20_000_000;
 const utf8 = new TextEncoder();
 // PLIVOILE1: sealed with a passphrase, opens anywhere.
 // PLIVOILE2: sealed with this computer's key, opens here without a phrase.
@@ -70,7 +73,7 @@ export async function unlock(
   password: string,
   here: CryptoKey | null = null,
 ): Promise<Entry[]> {
-  if (data.length > 5000000) throw Error("Format de coffre invalide.");
+  if (data.length > maxVaultBytes) throw Error("Format de coffre invalide.");
   if (starts(data, deviceHeader)) {
     if (!here)
       throw Error(
@@ -117,7 +120,7 @@ function checked(clear: ArrayBuffer): Entry[] {
 export function validEntries(entries: unknown): Entry[] {
   if (
     !Array.isArray(entries) ||
-    entries.length > 500 ||
+    entries.length > maxValues ||
     !entries.every(
       (e) =>
         typeof e.value === "string" &&

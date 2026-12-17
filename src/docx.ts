@@ -20,6 +20,7 @@ import {
   type Spans,
   type Tag,
 } from "./ooxml";
+import { tooLong } from "./engine";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
@@ -175,8 +176,7 @@ export function readDocx(data: Uint8Array): OfficeNow {
   }
   const text = model(() => []).text;
   if (!text.trim()) fail("Ce document Word ne contient aucun texte.");
-  if (text.length > maxText)
-    fail("Document de plus de 100 000 caractères : découpez-le.");
+  if (text.length > maxText) fail("Document de " + tooLong);
   return {
     format: "docx",
     text,

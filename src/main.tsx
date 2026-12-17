@@ -26,7 +26,13 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { detectWith, maskLines, type Entry, type Preferences } from "./engine";
+import {
+  detectWith,
+  maskLines,
+  maxValues,
+  type Entry,
+  type Preferences,
+} from "./engine";
 import { detectionPreferences, loadDetection } from "./detection";
 import {
   analyzeHybrid,
@@ -302,8 +308,8 @@ function App() {
       ? detected.entries
       : maskLines(source.office?.illegible ?? [], detected.entries, vault);
     const next = [...vault, ...entries.filter((e) => !vault.includes(e))];
-    if (next.length > 500)
-      throw Error("Limite de 500 valeurs par mission atteinte.");
+    if (next.length > maxValues)
+      throw Error("Limite de 20 000 valeurs par mission atteinte.");
     setKnown(next);
     const deep = !back && hybridPossible();
     const id = ++run.current;
@@ -324,7 +330,7 @@ function App() {
   async function deepen(id: number, text: string, prefs: Preferences) {
     const shipped = await engineExpected();
     const candidates = shipped
-      ? await analyzeHybrid(text).catch(() => null)
+      ? await analyzeHybrid(text, () => run.current === id).catch(() => null)
       : null;
     const { job, known } = latest.current;
     if (run.current !== id || !job || job.source.text !== text) return;
@@ -335,7 +341,7 @@ function App() {
       job.entries,
       candidates,
       known,
-      job.entries.length + 500 - known.length,
+      job.entries.length + maxValues - known.length,
       prefs,
     );
     const added = merged.entries.filter((e) => !known.includes(e));
@@ -948,7 +954,7 @@ function App() {
             onMessage={setNotice}
             onCancel={cancelDeep}
             onAdd={(e) => {
-              if (known.length >= 500)
+              if (known.length >= maxValues)
                 return setNotice("Limite de la mission atteinte.");
               setKnown([...known, e]);
               setJob({ ...job, entries: [...job.entries, e] });

@@ -12,8 +12,8 @@ export type Piece = { text: string; item?: number };
 
 /**
  * New text of each run once the spans are applied to the joined text. A
- * value split across runs is written in the run where it starts; the runs it
- * crossed lose their share.
+ * value split across runs, or wrapped over two lines, is written in the run
+ * where it starts; the runs it crossed lose their share.
  */
 export function remap(pieces: Piece[], spans: Span[]) {
   const texts = new Map<number, string>();
@@ -36,11 +36,18 @@ export function remap(pieces: Piece[], spans: Span[]) {
         pos = end;
         break;
       }
-      const item =
-        piece.item ??
-        fail(
-          "Une valeur protégée est coupée par un saut de ligne dans le PDF : sélectionnez-la sans.",
-        );
+      if (piece.item === undefined) {
+        // A line break inside a value wrapped over two lines: it is no run
+        // of the page and goes with the value, as transform() drops it.
+        if (pos <= span.start)
+          fail(
+            "Une valeur protégée commence sur un saut de ligne dans le PDF : sélectionnez-la sans.",
+          );
+        pos = Math.min(end, span.end);
+        if (pos === span.end) i++;
+        continue;
+      }
+      const item = piece.item;
       const from = Math.max(pos, span.start) - begin;
       const token = pos <= span.start ? span.entry.token : "";
       if (pos <= span.start)

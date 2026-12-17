@@ -1,7 +1,7 @@
 // Excel workbooks are pseudonymized in place (see ooxml.ts): shared and
 // inline strings, text results of formulas, text inside formulas, comments
 // and every other part that can hold a cell value.
-import { transform } from "./engine";
+import { tooLong, transform } from "./engine";
 import {
   attr,
   attributes,
@@ -381,8 +381,7 @@ export function readXlsx(data: Uint8Array): OfficeNow {
 
   const text = model(() => []).text;
   if (!text.trim()) fail("Ce classeur ne contient aucun texte.");
-  if (text.length > maxText)
-    fail("Classeur de plus de 100 000 caractères : découpez-le.");
+  if (text.length > maxText) fail("Classeur de " + tooLong);
   const hidden = book.sheets.filter((s) => s.hidden).length;
   const notes = hidden
     ? [

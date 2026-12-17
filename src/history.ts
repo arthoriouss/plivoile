@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import type { Entry } from "./engine";
+import { maxValues, type Entry } from "./engine";
 import { deviceKey, validEntries } from "./vault";
 
 // PLIVHIST1: one mission of the history, sealed with this computer's key.
@@ -95,7 +95,7 @@ function checked(id: string, value: unknown): Mission {
           (typeof e.originals === "string" && hex32.test(e.originals))),
     ) ||
     !Array.isArray(m.entries) ||
-    m.entries.length > 500
+    m.entries.length > maxValues
   )
     throw Error();
   if (m.entries.length) validEntries(m.entries);
