@@ -1,12 +1,13 @@
 """Check that the shipped ONNX wrapper matches the gliner library on one graph.
 
 Runs both wrappers on every synthetic v2 case, all suites and splits, and on
-the raw window level (offsets, labels and scores). Needs the build
+the raw window level. Offsets, labels and counts must be identical; scores may
+differ by float32 rounding only, since numpy and PyTorch round the sigmoid
+differently (one unit in the last place, about 1.2e-7). Needs the build
 environment, where gliner is installed. Prints counts only, never text.
 """
 import argparse
 import json
-import math
 from pathlib import Path
 import sys
 
@@ -23,32 +24,61 @@ def raw(model, text):
     return found
 
 
-def compare(reference, native, tolerance):
+def compare(reference, native, tolerance, report):
+    """Count the kind of each difference; return True when within tolerance."""
     if len(reference) != len(native):
+        report["count_mismatches"] += 1
         return False
-    return all(a[:4] == b[:4] and math.isclose(a[4], b[4], rel_tol=0, abs_tol=tolerance)
+    if any(a[:4] != b[:4] for a, b in zip(reference, native)):
+        report["span_mismatches"] += 1
+        return False
+    gap = max((abs(a[4] - b[4]) for a, b in zip(reference, native)), default=0.0)
+    report["max_score_gap"] = max(report["max_score_gap"], gap)
+    return gap <= tolerance
+
+
+def same_hits(reference, native, tolerance):
+    if isinstance(reference, str) or isinstance(native, str) or len(reference) != len(native):
+        return reference == native
+    return all((a.start, a.end, a.kind, a.detector) == (b.start, b.end, b.kind, b.detector)
+               and abs(a.confidence - b.confidence) <= tolerance
                for a, b in zip(reference, native))
+
+
+def outcome(call, text):
+    try:
+        return call(text)
+    except Exception as error:  # compared by type only, never by message
+        return type(error).__name__
 
 
 def run(directory, filename, tolerance):
     library = LibraryOnnxDetector(directory, filename)
     native = OnnxDetector(directory, filename)
     texts = list(dict.fromkeys(case.text for suite in v2.SUITES for case in v2.corpus(suite)))
-    differing, entities = 0, 0
+    report = {"texts": len(texts), "reference_entities": 0, "differing_texts": 0,
+              "count_mismatches": 0, "span_mismatches": 0, "hit_mismatches": 0,
+              "errors": 0, "max_score_gap": 0.0}
     for text in texts:
-        reference = raw(library.model, text)
-        entities += len(reference)
-        same_raw = compare(reference, raw(native.model, text), tolerance)
-        same_hits = library.detect(text) == native.detect(text)
-        differing += not (same_raw and same_hits)
-    return {"texts": len(texts), "reference_entities": entities, "differing_texts": differing}
+        reference = outcome(lambda t: raw(library.model, t), text)
+        candidate = outcome(lambda t: raw(native.model, t), text)
+        if isinstance(reference, str) or isinstance(candidate, str):
+            report["errors"] += 1
+            report["differing_texts"] += reference != candidate
+            continue
+        report["reference_entities"] += len(reference)
+        same_raw = compare(reference, candidate, tolerance, report)
+        hits = same_hits(outcome(library.detect, text), outcome(native.detect, text), tolerance)
+        report["hit_mismatches"] += not hits
+        report["differing_texts"] += not (same_raw and hits)
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--graph", type=Path, required=True)
     parser.add_argument("--filename", default="model.onnx")
-    parser.add_argument("--tolerance", type=float, default=0.0)
+    parser.add_argument("--tolerance", type=float, default=1e-6)
     args = parser.parse_args()
     report = run(args.graph.resolve(strict=True), args.filename, args.tolerance)
     print(json.dumps(report))
