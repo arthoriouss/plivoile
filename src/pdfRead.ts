@@ -5,6 +5,7 @@ import * as pdfjs from "pdfjs-dist";
 import type { PDFPageProxy } from "pdfjs-dist";
 import type { TextItem } from "pdfjs-dist/types/src/display/api";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { tooLong } from "./engine";
 import { fail, maxText, type Office } from "./ooxml";
 import {
   layoutPage,
@@ -39,11 +40,13 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 const maxCopy = 24_000_000;
 const maxPixels = 16_000_000;
 // 216 dpi keeps small figures sharp; long documents stay at 144 dpi so that
-// the copy fits under its size limit.
+// the copy fits under its size limit, and go lower, down to 72 dpi, when it
+// still does not.
 // Paths on a textless page from which it is taken for drawn text.
 const outlined = 40;
 const sharp = 3,
   plain = 2,
+  lowest = 1,
   longDoc = 15;
 // Pages without text are read at 300 dpi, the resolution OCR expects.
 const ocrScale = 300 / 72;
@@ -202,8 +205,7 @@ export async function readPdf(
         ? "Aucun texte reconnu dans ce PDF, même par reconnaissance de texte : il est peut-être vide, flou ou manuscrit."
         : "Ce PDF ne contient aucun texte.",
     );
-  if (text.length > maxText)
-    fail("Document de plus de 100 000 caractères : découpez-le.");
+  if (text.length > maxText) fail("Document de " + tooLong);
 
   return {
     format: "pdf",
@@ -304,14 +306,26 @@ export async function readPdf(
               ". Le texte, lui, est restitué."
             : "Pages d’origine gardées : seul le texte des valeurs a changé.",
         };
-      const out: OutPage[] = [];
-      const crops: Crop[] = [];
-      for (const [n, p] of pages.entries()) {
-        const r = await render(p, texts, most, n);
-        out.push(r.page);
-        crops.push(...r.crops);
+      const draw = async (scale: number) => {
+        const out: OutPage[] = [];
+        const crops: Crop[] = [];
+        for (const [n, p] of pages.entries()) {
+          const r = await render(p, texts, scale, n);
+          out.push(r.page);
+          crops.push(...r.crops);
+        }
+        return { bytes: writePdf(out), crops };
+      };
+      let scale = most;
+      let { bytes, crops } = await draw(scale);
+      // A long document drawn again at a resolution that fits, down to
+      // 72 dpi, rather than refused. The size of a page of text grows about
+      // as its resolution: the edges of the letters weigh most.
+      for (let tries = 0; bytes.length > maxCopy && tries < 2; tries++) {
+        scale = Math.max(lowest, (scale * 0.9 * maxCopy) / bytes.length);
+        ({ bytes, crops } = await draw(scale));
+        if (scale === lowest) break;
       }
-      const bytes = writePdf(out);
       if (bytes.length > maxCopy)
         fail("Copie PDF de plus de 24 Mo : découpez le PDF.");
       return {

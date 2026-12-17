@@ -2,14 +2,14 @@
 // every part is kept byte for byte, except the text that changes, the
 // metadata that names people, and the parts that cannot be checked.
 import { strToU8, unzipSync, zipSync, type Zippable } from "fflate";
-import { transform, type Span } from "./engine";
+import { maxText, transform, type Span } from "./engine";
 import { residualCheck } from "./residuals";
 import type { Crop } from "./pdfPixels";
 
 export const maxOfficeFile = 20_000_000;
 const maxUnzipped = 120_000_000;
 const maxEntries = 4000;
-export const maxText = 100000;
+export { maxText };
 
 /** Spans to replace in a piece of text: protection or restoration. */
 export type Spans = (text: string) => Span[];

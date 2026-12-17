@@ -59,9 +59,21 @@ describe("remap", () => {
     const p = pieces("Rien", null, "ici");
     expect(remap(p, []).texts.size).toBe(0);
   });
-  it("refuses a value split by a line break", () => {
+  it("writes a value wrapped over two lines in its first run", () => {
+    const p = pieces("Signé : Jean", null, "Martin, gérant.");
+    const { texts, text, edits } = remap(p, locate(join(p), entries));
+    expect(text).toBe("Signé : [[PER_0123456789AB]], gérant.");
+    expect(texts).toEqual(
+      new Map([
+        [0, "Signé : [[PER_0123456789AB]]"],
+        [2, ", gérant."],
+      ]),
+    );
+    expect(edits.get(2)).toEqual([{ start: 0, end: 6, text: "" }]);
+  });
+  it("refuses a value that starts on a line break", () => {
     const p = pieces("Jean", null, "Martin");
-    const spans = [{ start: 0, end: 11, entry: entries[0] }] as ReturnType<
+    const spans = [{ start: 4, end: 11, entry: entries[0] }] as ReturnType<
       typeof locate
     >;
     expect(() => remap(p, spans)).toThrow(/saut de ligne/);

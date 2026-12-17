@@ -4,7 +4,7 @@ import type { Entry } from "./engine";
 import { plain, readSource, type Source } from "./documents";
 import type { Mission } from "./history";
 import { projectTitle } from "./HistoryView";
-import { needsPassphrase, unlock } from "./vault";
+import { maxVaultBytes, needsPassphrase, unlock } from "./vault";
 
 // Where the mappings to decode with come from.
 export type DecodeVault =
@@ -100,7 +100,7 @@ export function DecodeView({
         vault = { from: "project", mission: project };
       } else {
         if (!file) throw Error("Choisissez le fichier du coffre.");
-        if (file.size > 5000000) throw Error("Coffre trop volumineux.");
+        if (file.size > maxVaultBytes) throw Error("Coffre trop volumineux.");
         const entries = await unlock(
           new Uint8Array(await file.arrayBuffer()),
           password,

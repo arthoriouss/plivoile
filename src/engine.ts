@@ -1,4 +1,14 @@
 export type Entry = { value: string; token: string; kind: string };
+// Bounds that stop a document rather than freeze the computer: far above an
+// annual report (about 3,400 characters a page), far below what a crafted
+// file could unpack.
+/** Largest text of one document, about 800 dense pages. */
+export const maxText = 3_000_000;
+/** Most values one document, mission or vault may hold. */
+export const maxValues = 20_000;
+/** Most occurrences of protected values in one text. */
+export const maxHits = 300_000;
+export const tooLong = "plus de 3 millions de caractères : découpez-le.";
 export type Span = {
   start: number;
   end: number;
@@ -506,8 +516,10 @@ function rulesOnly(text: string, known: Entry[]): Entry[] {
         )
           continue;
         if (!found.has(value)) found.set(value, makeEntry(value, kind));
-        if (found.size > 500)
-          throw Error("Plus de 500 valeurs distinctes. Découpez le document.");
+        if (found.size > maxValues)
+          throw Error(
+            "Plus de 20 000 valeurs distinctes. Découpez le document.",
+          );
       }
     for (const m of plain.matchAll(addressee)) {
       const value = held(original(m));
@@ -552,16 +564,28 @@ function separate(text: string, entries: Entry[], known: Entry[]) {
     locate(text, entries);
     return entries;
   } catch {
-    const kept = entries.filter((e) => known.includes(e));
+    // A value fits when none of its occurrences partly overlaps one of
+    // the values kept so far; one inside or around it is fine.
+    const outer = cover();
+    const find = finder(text);
+    const spansOf = (value: string) =>
+      find(value)
+        .filter((o) => o.exact)
+        .map(({ start, end }) => ({ start, end }));
+    const add = (spans: Range[]) => spans.forEach(outer.add);
+    const fits = (spans: Range[]) => spans.every(outer.fits);
+    const kept = new Set(entries.filter((e) => known.includes(e)));
+    for (const e of kept) add(spansOf(e.value));
     for (const e of entries)
-      if (!kept.includes(e))
-        try {
-          locate(text, [...kept, e]);
-          kept.push(e);
-        } catch {
-          // Left to the reviewer: the overlapping value stays visible.
+      if (!kept.has(e)) {
+        const spans = spansOf(e.value);
+        // Otherwise left to the reviewer: the overlapping value stays visible.
+        if (fits(spans)) {
+          add(spans);
+          kept.add(e);
         }
-    return entries.filter((e) => kept.includes(e));
+      }
+    return entries.filter((e) => kept.has(e));
   }
 }
 
@@ -611,31 +635,120 @@ export function aliases(text: string, entries: Entry[]) {
   }
   return added;
 }
+type Range = { start: number; end: number };
+// The outermost of nested ranges, sorted and disjoint, as locate() keeps
+// them; a range that partly overlaps one of them does not fit.
+function cover<T extends Range>() {
+  const outer: T[] = [];
+  const first = (from: number) => {
+    let low = 0;
+    let high = outer.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (outer[mid].end <= from) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  };
+  return {
+    outer,
+    fits: ({ start, end }: Range) => {
+      for (
+        let i = first(start);
+        i < outer.length && outer[i].start < end;
+        i++
+      ) {
+        const o = outer[i];
+        if (
+          !(o.start <= start && end <= o.end) &&
+          !(start <= o.start && o.end <= end)
+        )
+          return false;
+      }
+      return true;
+    },
+    add: (range: T) => {
+      const i = first(range.start);
+      if (
+        i < outer.length &&
+        outer[i].start <= range.start &&
+        range.end <= outer[i].end
+      )
+        return;
+      let j = i;
+      while (j < outer.length && outer[j].start < range.end) j++;
+      outer.splice(i, j - i, range);
+    },
+  };
+}
+// A value matches across any run of spaces or line breaks: a PDF wraps a
+// name or a number at the end of a line, and the copy must hide it there
+// too. The export would otherwise stop on that residual variant.
+export function finder(text: string) {
+  const at = new Int32Array(text.length);
+  const stop = new Int32Array(text.length);
+  const parts: string[] = [];
+  let n = 0;
+  let last = 0;
+  const copy = (to: number) => {
+    for (let i = last; i < to; i++, n++) {
+      at[n] = i;
+      stop[n] = i + 1;
+    }
+    parts.push(text.slice(last, to));
+  };
+  for (const m of text.matchAll(/\s+/g)) {
+    copy(m.index);
+    at[n] = m.index;
+    stop[n++] = last = m.index + m[0].length;
+    parts.push(" ");
+  }
+  copy(text.length);
+  const flat = parts.join("");
+  return (value: string) => {
+    const term = value.replace(/\s+/g, " ");
+    const found: (Range & { exact: boolean })[] = [];
+    if (!term) return found;
+    for (
+      let i = flat.indexOf(term);
+      i !== -1;
+      i = flat.indexOf(term, i + term.length)
+    ) {
+      const start = at[i];
+      const end = stop[i + term.length - 1];
+      found.push({ start, end, exact: text.slice(start, end) === value });
+    }
+    return found;
+  };
+}
 export function locate(text: string, entries: Entry[]): Span[] {
   const hits: Span[] = [];
+  const wrapped: Span[] = [];
+  const find = finder(text);
   for (const entry of entries) {
     if (!entry.value) throw Error("Valeur vide");
-    let start = text.indexOf(entry.value);
-    while (start !== -1) {
-      const end = start + entry.value.length;
-      hits.push({ start, end, entry });
-      if (hits.length > 10000)
+    for (const { start, end, exact } of find(entry.value)) {
+      (exact ? hits : wrapped).push({ start, end, entry });
+      if (hits.length + wrapped.length > maxHits)
         throw Error("Trop d’occurrences. Découpez le texte.");
-      start = text.indexOf(entry.value, end);
     }
   }
   hits.sort((a, b) => a.start - b.start || b.end - a.end);
-  const spans: Span[] = [];
+  const spans = cover<Span>();
   for (const hit of hits) {
-    const last = spans.at(-1);
+    const last = spans.outer.at(-1);
     if (last && hit.start < last.end) {
       if (hit.end > last.end)
         throw Error(
           "Deux sélections se chevauchent. Protégez le passage entier.",
         );
-    } else spans.push(hit);
+    } else spans.outer.push(hit);
   }
-  return spans;
+  // A wrapped occurrence only adds to the exact ones: one that partly
+  // overlaps another value stays visible, as before.
+  wrapped.sort((a, b) => b.end - b.start - (a.end - a.start));
+  for (const hit of wrapped) if (spans.fits(hit)) spans.add(hit);
+  return spans.outer;
 }
 export function transform(text: string, spans: Span[]) {
   const parts: string[] = [];
