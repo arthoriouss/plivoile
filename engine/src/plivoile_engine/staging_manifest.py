@@ -35,3 +35,14 @@ def verify_manifest(root: Path):
     expected = json.loads(path.read_text(encoding="utf-8"))
     if expected != {"version": 1, "files": inventory(root)}:
         raise ValueError("Engine staging integrity check failed.")
+
+
+# They export the GLiNER graph at build time; the shipped engine runs it with
+# onnxruntime and tokenizers only (gliner_onnx.py).
+BUILD_ONLY_PACKAGES = ("torch", "gliner", "transformers")
+
+
+def check_runtime_packages(site: Path):
+    present = [name for name in BUILD_ONLY_PACKAGES if (site / name).exists()]
+    if present:
+        raise RuntimeError("Stage from the runtime environment, without " + ", ".join(present) + ".")

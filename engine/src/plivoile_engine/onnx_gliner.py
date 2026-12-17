@@ -19,23 +19,47 @@ def parity(reference, candidate):
     return {"unchanged": len(old & new), "lost": len(old - new), "added": len(new - old)}
 
 
-class OnnxDetector:
-    def __init__(self, directory, filename):
-        if filename not in {"model.onnx", "model_quantized.onnx"}:
-            raise ValueError("Unsupported ONNX variant.")
-        if os.environ.get("HF_HUB_OFFLINE") != "1" or os.environ.get("TRANSFORMERS_OFFLINE") != "1":
-            raise RuntimeError("Offline flags required.")
-        if not (directory / filename).is_file():
-            raise ValueError("Missing local ONNX graph.")
-        from gliner import GLiNER
-        import onnxruntime as ort
+def _session_options():
+    import onnxruntime as ort
 
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = 2
-        options.inter_op_num_threads = 1
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 2
+    options.inter_op_num_threads = 1
+    return options
+
+
+def _check(directory, filename):
+    if filename not in {"model.onnx", "model_quantized.onnx"}:
+        raise ValueError("Unsupported ONNX variant.")
+    if os.environ.get("HF_HUB_OFFLINE") != "1" or os.environ.get("TRANSFORMERS_OFFLINE") != "1":
+        raise RuntimeError("Offline flags required.")
+    if not (directory / filename).is_file():
+        raise ValueError("Missing local ONNX graph.")
+
+
+class OnnxDetector:
+    """Shipped detector: the ONNX graph with onnxruntime and tokenizers only."""
+
+    def __init__(self, directory, filename):
+        _check(directory, filename)
+        from .gliner_onnx import NativeGliner
+
+        self.model = NativeGliner(directory, filename, _session_options())
+
+    def detect(self, text):
+        return detect_windows(self.model, text)
+
+
+class LibraryOnnxDetector:
+    """Reference wrapper through the gliner library (and PyTorch), build only."""
+
+    def __init__(self, directory, filename):
+        _check(directory, filename)
+        from gliner import GLiNER
+
         self.model = GLiNER.from_pretrained(
             str(directory), local_files_only=True, load_onnx_model=True,
-            onnx_model_file=filename, map_location="cpu", session_options=options,
+            onnx_model_file=filename, map_location="cpu", session_options=_session_options(),
         )
 
     def detect(self, text):

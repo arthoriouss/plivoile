@@ -1,4 +1,7 @@
-"""Stage a Windows CI Python runtime and provisioned models for relocation testing."""
+"""Stage a Windows CI Python runtime and provisioned models for relocation testing.
+
+Run with the runtime environment (requirements-runtime.in), not the build one.
+"""
 import argparse
 import hashlib
 import json
@@ -7,21 +10,17 @@ import shutil
 import sys
 import sysconfig
 
-from plivoile_engine.staging_manifest import write_manifest, verify_manifest
+from plivoile_engine.staging_manifest import check_runtime_packages, write_manifest, verify_manifest
 from plivoile_engine import vc_runtime
 
 
 RUNTIME_FILES = {"python.exe", "pythonw.exe", "license.txt"}
-# C++ headers, CMake files and import libraries serve native extension builds,
-# never the interpreter at run time. Licenses stay in the dist-info folders.
-BUILD_ONLY_DIRS = {"include", "share"}
 
 
 def build_only(directory, names):
+    # Import libraries serve native extension builds, never the interpreter.
     ignored = {n for n in names if n == "__pycache__"}
-    if Path(directory).name == "torch":
-        ignored |= {n for n in names if n in BUILD_ONLY_DIRS}
-    if Path(directory).parent.name == "torch" or Path(directory).name == "lib":
+    if Path(directory).name == "lib":
         ignored |= {n for n in names if n.lower().endswith(".lib")}
     return ignored
 
@@ -29,6 +28,8 @@ def build_only(directory, names):
 def stage(destination, source_model, graph):
     if sys.platform != "win32" or sys.prefix == sys.base_prefix:
         raise RuntimeError("Run in a trusted Windows virtual environment.")
+    site = Path(sysconfig.get_path("purelib"))
+    check_runtime_packages(site)
     destination = destination.resolve()
     destination.mkdir(parents=True, exist_ok=False)
     runtime = destination / "runtime"
@@ -43,7 +44,7 @@ def stage(destination, source_model, graph):
     shutil.copytree(base / "DLLs", runtime / "DLLs")
     shutil.copytree(base / "Lib", runtime / "Lib",
                     ignore=shutil.ignore_patterns("site-packages", "__pycache__", "test", "tests"))
-    shutil.copytree(Path(sysconfig.get_path("purelib")), runtime / "Lib" / "site-packages",
+    shutil.copytree(site, runtime / "Lib" / "site-packages",
                     ignore=build_only)
     engine = Path(__file__).resolve().parents[1]
     shutil.copytree(engine / "src", destination / "src",

@@ -11,6 +11,10 @@ on:
       - "src-tauri/src/engine_manifest.rs"
       - "src-tauri/src/hybrid_host.rs"
       - "engine/experiments/stage_windows_engine.py"
+      - "engine/experiments/gliner_native_parity.py"
+      - "engine/experiments/requirements-*.in"
+      - "engine/src/plivoile_engine/gliner_onnx.py"
+      - "engine/src/plivoile_engine/onnx_gliner.py"
       - "engine/src/plivoile_engine/onnx_variants.py"
       - "engine/src/plivoile_engine/staging_manifest.py"
       - "engine/src/plivoile_engine/vc_runtime.py"
@@ -66,7 +70,17 @@ jobs:
           # Ship the FP16 graph: same candidates as FP32 on the PPB holdouts at half the size.
           uv run --no-sync --offline python -m plivoile_engine.onnx_variants --mode convert --variant fp16 --fp32 "$env:RUNNER_TEMP/gliner-onnx" --target "$env:RUNNER_TEMP/gliner-fp16"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          uv run --no-sync --offline python experiments/stage_windows_engine.py --destination "$env:GITHUB_WORKSPACE/engine-stage" --source-model "$env:RUNNER_TEMP/gliner-source" --graph "$env:RUNNER_TEMP/gliner-fp16"
+          uv run --no-sync --offline python experiments/gliner_native_parity.py --graph "$env:RUNNER_TEMP/gliner-fp16"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Stage from a runtime environment without PyTorch, gliner or transformers.
+          uv venv "$env:RUNNER_TEMP/runtime-venv"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $runtime = "$env:RUNNER_TEMP/runtime-venv/Scripts/python.exe"
+          uv pip compile --python $runtime --generate-hashes --only-binary :all: experiments/requirements-runtime.in -o experiments/requirements-runtime-resolved.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv pip sync --python $runtime --require-hashes --only-binary :all: experiments/requirements-runtime-resolved.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $runtime experiments/stage_windows_engine.py --destination "$env:GITHUB_WORKSPACE/engine-stage" --source-model "$env:RUNNER_TEMP/gliner-source" --graph "$env:RUNNER_TEMP/gliner-fp16"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item -Recurse -Force "$env:RUNNER_TEMP/gliner-source", "$env:RUNNER_TEMP/gliner-onnx", "$env:RUNNER_TEMP/gliner-fp16"
           $anchor = (Get-FileHash "$env:GITHUB_WORKSPACE/engine-stage/engine-manifest.json" -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -138,4 +152,5 @@ jobs:
           name: engine-installer-provenance
           path: |
             engine/experiments/requirements-staging-resolved.txt
+            engine/experiments/requirements-runtime-resolved.txt
             engine-stage/engine-manifest.json

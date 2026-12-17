@@ -7,6 +7,11 @@ on:
       - "engine/tests/test_staging_manifest.py"
       - "engine/tests/test_vc_runtime.py"
       - "engine/experiments/stage*.py"
+      - "engine/experiments/gliner_native_parity.py"
+      - "engine/experiments/requirements-*.in"
+      - "engine/src/plivoile_engine/gliner_onnx.py"
+      - "engine/src/plivoile_engine/onnx_gliner.py"
+      - "engine/tests/test_gliner_onnx.py"
       - ".github/workflows/experiment-windows-engine-staging.yml"
   workflow_dispatch:
 permissions:
@@ -52,7 +57,17 @@ jobs:
         run: |
           uv run --no-sync --offline python -m plivoile_engine.onnx_fp32_validation --source "$env:RUNNER_TEMP/gliner-source" --target "$env:RUNNER_TEMP/gliner-onnx" --mode export
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          uv run --no-sync --offline python experiments/stage_windows_engine.py --destination "$env:RUNNER_TEMP/plivoile-stage" --source-model "$env:RUNNER_TEMP/gliner-source" --graph "$env:RUNNER_TEMP/gliner-onnx"
+          uv run --no-sync --offline python experiments/gliner_native_parity.py --graph "$env:RUNNER_TEMP/gliner-onnx"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Stage from a runtime environment without PyTorch, gliner or transformers.
+          uv venv "$env:RUNNER_TEMP/runtime-venv"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $runtime = "$env:RUNNER_TEMP/runtime-venv/Scripts/python.exe"
+          uv pip compile --python $runtime --generate-hashes --only-binary :all: experiments/requirements-runtime.in -o experiments/requirements-runtime-resolved.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv pip sync --python $runtime --require-hashes --only-binary :all: experiments/requirements-runtime-resolved.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $runtime experiments/stage_windows_engine.py --destination "$env:RUNNER_TEMP/plivoile-stage" --source-model "$env:RUNNER_TEMP/gliner-source" --graph "$env:RUNNER_TEMP/gliner-onnx"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Move-Item "$env:RUNNER_TEMP/plivoile-stage" "$env:RUNNER_TEMP/Plivoile relocated engine"
           if (Test-Path "$env:RUNNER_TEMP/plivoile-stage") { throw "Original staging path remains" }
@@ -67,4 +82,5 @@ jobs:
           name: staging-provenance
           path: |
             engine/experiments/requirements-staging-resolved.txt
+            engine/experiments/requirements-runtime-resolved.txt
             ${{ runner.temp }}/Plivoile relocated engine/engine-manifest.json
