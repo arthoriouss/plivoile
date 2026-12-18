@@ -2500,9 +2500,11 @@ label.check input {
   white-space: normal;
   scroll-padding: 16px;
 }
-.pdf-page {
+.sheet > .pdf-page {
   position: relative;
   flex-shrink: 0;
+  /* Pages keep their own size: the reading width of text does not apply. */
+  max-width: none;
   margin: 0 auto;
   background: #ffffff;
   box-shadow:
@@ -2518,6 +2520,24 @@ label.check input {
 }
 .pdf-page canvas.drawn {
   opacity: 1;
+}
+/* The page text, invisible, for selection only. */
+.pdf-text {
+  position: absolute;
+  inset: 0;
+  line-height: 1;
+  font-family: sans-serif;
+  color: transparent;
+  cursor: text;
+}
+.pdf-text span {
+  position: absolute;
+  white-space: pre;
+  transform-origin: 0 0;
+}
+.pdf-text span::selection {
+  background: rgb(79 70 229 / 0.3);
+  color: transparent;
 }
 .pdf-mark {
   position: absolute;
@@ -2556,7 +2576,10 @@ label.check input {
   line-height: 1;
   letter-spacing: -0.01em;
   white-space: nowrap;
-  text-overflow: ellipsis;
+  /* A label is never cut: past the value it hides, it widens over the
+     next words of the page rather than end in an ellipsis. */
+  min-width: max-content;
+  z-index: 1;
 }
 .pdf-mark.spot {
   outline: 2px solid var(--sync-line);

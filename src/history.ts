@@ -36,6 +36,8 @@ export type Mission = {
   events: MissionEvent[];
   name?: string;
   done?: boolean;
+  // Codes that left in a copy: a reply is checked against them only.
+  sent?: string[];
 };
 export type Backend = {
   list(): Promise<[string, Uint8Array][]>;
@@ -77,6 +79,10 @@ function checked(id: string, value: unknown): Mission {
     (m.name !== undefined &&
       (typeof m.name !== "string" || m.name.length > 200)) ||
     (m.done !== undefined && typeof m.done !== "boolean") ||
+    (m.sent !== undefined &&
+      (!Array.isArray(m.sent) ||
+        m.sent.length > maxValues ||
+        !m.sent.every((t) => typeof t === "string" && t.length <= 64))) ||
     !number(m.created) ||
     !number(m.updated) ||
     !Array.isArray(m.events) ||

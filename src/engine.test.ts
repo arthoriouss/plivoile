@@ -101,6 +101,18 @@ describe("Pseudonymisation locale", () => {
     const b = makeEntry("Jeanne Morel", "PER");
     expect(missing(restore(a.token, [a, b]), [a, b])).toEqual([b]);
   });
+  it("ne compte absentes que les valeurs envoyées, une fois chacune", () => {
+    const a = makeEntry("Horizon");
+    const b = makeEntry("Jeanne Morel", "PER");
+    const twin = makeEntry("Jeanne Morel", "ORG");
+    const kept = makeEntry("Messieurs");
+    const spans = restore(a.token, [a, b, twin, kept]);
+    const sent = new Set([a.token, b.token, twin.token]);
+    expect(missing(spans, [a, b, twin, kept], sent)).toEqual([b]);
+    expect(missing(restore(a.token + b.token, [a, b]), [a, b], sent)).toEqual(
+      [],
+    );
+  });
   it("accepte un identifiant ordinaire proche d’un marqueur", () => {
     const a = makeEntry("Horizon");
     const text = "Le contrat " + a.token + ", voir export_2024120115.csv";

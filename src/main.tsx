@@ -164,6 +164,7 @@ function App() {
     event?: Omit<MissionEvent, "at" | "file" | "originals">,
     written?: Blob,
     crops?: Crop[],
+    sent?: string[],
   ): Promise<{ originalsLost: boolean }> {
     const store = await history();
     const now = Date.now();
@@ -190,6 +191,9 @@ function App() {
       ...base,
       updated: now,
       entries: latest.current.known,
+      ...((base.sent || sent?.length) && {
+        sent: [...new Set([...(base.sent ?? []), ...(sent ?? [])])],
+      }),
       events: event
         ? [
             ...base.events,
@@ -321,6 +325,7 @@ function App() {
       back,
       analysis: deep ? "pending" : "rules",
       ...(kept && { originals: kept }),
+      ...(back && mission.current?.sent && { sent: mission.current.sent }),
       ...(prefs && { withheld, visible: prefs.never }),
     });
     setDraft("");
@@ -609,14 +614,10 @@ function App() {
     setDark(next);
     localStorage.setItem("theme", next ? "dark" : "light");
   };
+  // Only work that would be lost blocks an update: a saved project reopens
+  // after the restart.
   const busy =
-    !!job ||
-    !!known.length ||
-    !!draft ||
-    vault ||
-    workspace ||
-    nlpPilot ||
-    pending;
+    !!job || unsaved || !!draft || vault || workspace || nlpPilot || pending;
   const link = (
     target: Page,
     label: string,
@@ -662,7 +663,7 @@ function App() {
     ...(
       [
         ["home", "Accueil", <House />],
-        ["decode", "Décoder une réponse d’IA", <KeyRound />],
+        ["decode", "Décoder", <KeyRound />],
         ["history", "Projets", <HistoryIcon />],
         ["documents", "Documents", <Files />],
         ["journal", "Journal", <ListChecks />],
@@ -777,7 +778,7 @@ function App() {
         </ul>
         <h2 id="nav-tools">Outils</h2>
         <ul aria-labelledby="nav-tools">
-          {link("decode", "Décoder une réponse d’IA", <KeyRound />)}
+          {link("decode", "Décoder", <KeyRound />)}
         </ul>
         <ul className="end">
           {link("help", "Guides et aide", <LifeBuoy />)}

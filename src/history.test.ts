@@ -128,6 +128,12 @@ describe("historique des missions", () => {
     await expect(
       store.save({ ...named, name: "x".repeat(201) }),
     ).rejects.toThrow();
+    const sent = { ...named, sent: ["[[PER_0123456789AB]]"] };
+    await store.save(sent);
+    expect((await store.list()).missions).toEqual([sent]);
+    await expect(
+      store.save({ ...named, sent: [42] as unknown as string[] }),
+    ).rejects.toThrow();
     await expect(
       store.save({ ...named, events: [{ ...m.events[0], file: "../x" }] }),
     ).rejects.toThrow();

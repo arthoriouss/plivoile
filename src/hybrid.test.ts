@@ -253,6 +253,11 @@ describe("hybrid candidates", () => {
     expect(merged.entries.map((e) => e.value)).toEqual(["Yannick Kerbrat"]);
     // A capitalised common word is only offered, never masked on its own.
     expect(merged.hints).toEqual(["Résultat", "Brest"]);
+    // Each hint keeps the kind the engine gave it.
+    expect(merged.hinted).toEqual([
+      { value: "Résultat", kind: "ORG" },
+      { value: "Brest", kind: "LOC" },
+    ]);
   });
 
   it("still masks a detector's value that is also a common word", () => {

@@ -185,6 +185,8 @@ export function trimCandidate(text: string, c: Candidate): Candidate | null {
 export type Merge = {
   entries: Entry[];
   hints: string[];
+  // The kind the engine gave each hint: a person stays a person.
+  hinted: Term[];
   dropped: number;
   // Values of a kind the settings leave out: offered for confirmation.
   withheld: Term[];
@@ -203,6 +205,7 @@ export function mergeCandidates(
   const values = new Set(entries.map((e) => e.value));
   const taken = entries.flatMap((e) => occurrences(text, e.value));
   const hints: string[] = [];
+  const hinted: Term[] = [];
   const withheld: Term[] = [];
   let dropped = 0;
   // Agreement between detectors first, then the longest span.
@@ -237,7 +240,10 @@ export function mergeCandidates(
       advisory(text, candidate) ||
       (modelOnly(candidate) && commonWords(text, value))
     ) {
-      if (!hints.includes(value)) hints.push(value);
+      if (!hints.includes(value)) {
+        hints.push(value);
+        hinted.push({ value, kind: candidate.kind });
+      }
       continue;
     }
     const spans = occurrences(text, value);
@@ -274,6 +280,7 @@ export function mergeCandidates(
   return {
     entries: result,
     hints: hints.filter((h) => !values.has(h)),
+    hinted: hinted.filter((h) => !values.has(h.value)),
     dropped,
     withheld: withheld.filter(
       (w) =>
