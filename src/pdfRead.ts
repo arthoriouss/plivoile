@@ -228,6 +228,7 @@ export async function readPdf(
             viewport,
             offsets[p.first + i],
             item.str.length,
+            item.str,
           );
           return box ? [box] : [];
         }),
@@ -306,7 +307,21 @@ export async function readPdf(
               most,
             )
           : undefined;
-      const without = images?.missing.map((v) => "« " + v + " »").join(", ");
+      // How many values lack their pixels, with a few of them: a long
+      // report can miss hundreds.
+      const missing = images?.missing ?? [];
+      const few =
+        missing
+          .slice(0, 3)
+          .map((v) => "« " + v + " »")
+          .join(", ") + (missing.length > 3 ? "…" : "");
+      const lacking = (one: string, many: string) =>
+        (missing.length > 1
+          ? missing.length + " valeurs " + many
+          : "1 valeur " + one) +
+        " (" +
+        few +
+        ") : cette copie n’est pas gardée dans le projet ouvert, ou a été modifiée depuis.";
       const partly = images?.restored
         ? "Pixels d’origine replacés pour " +
           images.restored +
@@ -320,21 +335,24 @@ export async function readPdf(
             type: "application/pdf",
           }),
           text: next,
-          note: images.missing.length
+          note: missing.length
             ? partly +
-              "Image d’origine introuvable dans le projet, ou copie modifiée depuis : l’image montre encore le code de " +
-              without +
-              ". Le texte, lui, est restitué."
+              lacking(
+                "garde son code sur l’image",
+                "gardent leur code sur l’image",
+              ) +
+              " Le texte, lui, est restitué."
             : "Pixels d’origine replacés sous chaque valeur, depuis ceux gardés avec la copie dans le projet.",
         };
       if (kept)
         return {
           blob: new Blob([new Uint8Array(kept)], { type: "application/pdf" }),
           text: next,
-          note: images?.missing.length
-            ? "Image d’origine introuvable dans le projet, ou copie modifiée depuis : l’image montre encore le code de " +
-              without +
-              ". Le texte, lui, est restitué."
+          note: missing.length
+            ? lacking(
+                "garde son code sur l’image",
+                "gardent leur code sur l’image",
+              ) + " Le texte, lui, est restitué."
             : "Pages d’origine gardées : seul le texte des valeurs a changé.",
         };
       const draw = async (scale: number) => {
@@ -363,13 +381,11 @@ export async function readPdf(
         blob: new Blob([new Uint8Array(bytes)], { type: "application/pdf" }),
         text: next,
         ...(crops.length && { crops }),
-        note: images?.missing.length
-          ? "Image d’origine introuvable dans le projet, ou copie modifiée depuis : " +
-            without +
-            (images.missing.length > 1
-              ? " sont redessinées"
-              : " est redessinée") +
-            " sur l’image, sans les pixels d’origine. Vérifiez chaque page avant de la partager."
+        note: missing.length
+          ? lacking(
+              "redessinée sans les pixels d’origine",
+              "redessinées sans les pixels d’origine",
+            ) + " Vérifiez chaque page avant de la partager."
           : read.length
             ? "Pages devenues des images, avec le texte reconnu pour l’IA : vérifiez chaque page avant de la partager."
             : "Ce PDF ne se modifie pas directement : ses pages sont devenues des images.",

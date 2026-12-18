@@ -173,14 +173,20 @@ export function PdfPages({
             near={near.has(n)}
           />
           {pages[n].map((r, i) => {
+            const covered = cover && r.kind === "prot";
+            const high = r.h * p.height * scale;
+            // A label fits the value it hides: smaller type rather than
+            // letters cut off by the next word.
+            const room = r.w * p.width * scale - 4;
+            const fit =
+              covered && r.label ? room / (r.label.length * 0.56) : high;
             const style = {
               left: r.x * 100 + "%",
               top: r.y * 100 + "%",
               width: r.w * 100 + "%",
               height: r.h * 100 + "%",
-              fontSize: Math.max(r.h * p.height * scale * 0.72, 6),
+              fontSize: Math.max(Math.min(high * 0.72, fit), 5),
             };
-            const covered = cover && r.kind === "prot";
             const pickable = !!onPick && r.kind !== "prot";
             return (
               <span

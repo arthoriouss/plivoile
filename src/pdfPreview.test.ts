@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxOf, pageOf, rectsOf, type Box } from "./pdfPreview";
+import { boxOf, glyphEnds, pageOf, rectsOf, type Box } from "./pdfPreview";
 
 const page = { width: 600, height: 800 };
 
@@ -39,6 +39,34 @@ describe("rectsOf", () => {
     expect(rects).toHaveLength(2);
     expect(rects.every((r) => r.start === 8 && r.end === 13)).toBe(true);
     expect(rects[1].x).toBeCloseTo(0.1);
+  });
+  it("gives a wide capital more room than a narrow letter", () => {
+    const text = "il MW";
+    const box = boxOf(
+      [10, 0, 0, 10, 0, 50],
+      100,
+      { width: 100, height: 100 },
+      0,
+      text.length,
+      text,
+    )!;
+    const [narrow] = rectsOf([box], 0, 2);
+    const [wide] = rectsOf([box], 3, 5);
+    expect(wide.w).toBeGreaterThan(narrow.w * 3);
+    expect(wide.x + wide.w).toBeCloseTo(box.x + box.w);
+  });
+  it("ignores widths that do not match the run", () => {
+    expect(glyphEnds("")).toBeUndefined();
+    const box = boxOf(
+      [10, 0, 0, 10, 0, 50],
+      100,
+      { width: 100, height: 100 },
+      0,
+      4,
+      "abc",
+    )!;
+    expect(box.ends).toBeUndefined();
+    expect(rectsOf([box], 1, 2)[0].w).toBeCloseTo(0.25);
   });
   it("finds nothing outside the runs", () => {
     expect(rectsOf(boxes, 10, 11)).toEqual([]);

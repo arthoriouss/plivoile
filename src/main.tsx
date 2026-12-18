@@ -164,7 +164,7 @@ function App() {
     event?: Omit<MissionEvent, "at" | "file" | "originals">,
     written?: Blob,
     crops?: Crop[],
-  ) {
+  ): Promise<{ originalsLost: boolean }> {
     const store = await history();
     const now = Date.now();
     const base = mission.current ?? {
@@ -207,6 +207,7 @@ function App() {
     setMissionId(next.id);
     setSaves((n) => n + 1);
     if (event?.action === "copie") void republish(next, store);
+    return { originalsLost: !!crops?.length && !originals };
   }
   // A new copy in a connected project reaches the AI after the same checks.
   async function republish(m: Mission, store: History) {

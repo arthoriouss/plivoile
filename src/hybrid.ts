@@ -2,6 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   aliases,
   civility,
+  commonWords,
   fullNameOf,
   kindOff,
   makeEntry,
@@ -114,7 +115,10 @@ const generic = new Set(
     "directeur directrice gérant gérante administrateur administratrice " +
     "commissaire comptable expert experte trésorier trésorière secrétaire " +
     "dirigeant dirigeante actionnaire général générale délégué déléguée " +
-    "conseil conseiller conseillère"
+    "conseil conseiller conseillère unique seul seule personnel agence " +
+    "direction service services équipe collaborateur collaboratrice " +
+    "employé employée employés salariés filiale groupe holding bureau " +
+    "assemblée associés commissaires comptes aux au et"
   ).split(" "),
 );
 const words = (value: string) =>
@@ -133,12 +137,17 @@ function advisory(text: string, c: Candidate) {
   if (c.kind === "DOB") return !birth.test(text.slice(0, c.start));
   return (c.kind === "PER" || c.kind === "ORG") && !/\p{Lu}/u.test(value);
 }
-// A name made only of generic words is not a value at all.
-const genericName = (text: string, c: Candidate) =>
-  modelOnly(c) &&
-  (c.kind === "PER" || c.kind === "ORG") &&
-  words(text.slice(c.start, c.end)).every((w) => generic.has(w));
-
+// A name made only of generic words is not a value at all, nor a place
+// without any capital ("le", "la direction").
+const genericName = (text: string, c: Candidate) => {
+  if (!modelOnly(c)) return false;
+  const value = text.slice(c.start, c.end);
+  if (c.kind === "LOC") return !/\p{Lu}/u.test(value);
+  return (
+    (c.kind === "PER" || c.kind === "ORG") &&
+    words(value).every((w) => generic.has(w))
+  );
+};
 function occurrences(text: string, value: string) {
   const found: [number, number][] = [];
   for (let i = text.indexOf(value); i !== -1; i = text.indexOf(value, i + 1))
@@ -224,7 +233,10 @@ export function mergeCandidates(
         withheld.push({ value, kind: candidate.kind });
       continue;
     }
-    if (advisory(text, candidate)) {
+    if (
+      advisory(text, candidate) ||
+      (modelOnly(candidate) && commonWords(text, value))
+    ) {
       if (!hints.includes(value)) hints.push(value);
       continue;
     }

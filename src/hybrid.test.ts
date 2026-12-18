@@ -222,4 +222,54 @@ describe("hybrid candidates", () => {
     );
     expect(merged.entries.map((e) => e.value)).toEqual(["Cabinet Orme"]);
   });
+
+  it("keeps common words of an annual report out of the markers", () => {
+    const page =
+      "Clos le 31 décembre. L'associé unique approuve. Agence de Brest. " +
+      "Le personnel et le résultat. Rapport du commissaire aux comptes. " +
+      "Résultat de l'exercice. Signé : Yannick Kerbrat.";
+    const span = (value: string, kind: string): Candidate => {
+      const start = page.indexOf(value);
+      return {
+        start,
+        end: start + value.length,
+        kind,
+        sources: ["gliner-multi-v21"],
+      };
+    };
+    const merged = mergeCandidates(
+      page,
+      [],
+      [
+        span("le", "LOC"),
+        span("L'associé unique", "PER"),
+        span("Agence", "ORG"),
+        span("commissaire aux comptes", "LOC"),
+        span("Résultat", "ORG"),
+        span("Brest", "LOC"),
+        span("Yannick Kerbrat", "PER"),
+      ],
+    );
+    expect(merged.entries.map((e) => e.value)).toEqual(["Yannick Kerbrat"]);
+    // A capitalised common word is only offered, never masked on its own.
+    expect(merged.hints).toEqual(["Résultat", "Brest"]);
+  });
+
+  it("still masks a detector's value that is also a common word", () => {
+    const page = "Signé : Martin Blanc. Un mur blanc.";
+    const start = page.indexOf("Martin Blanc");
+    const merged = mergeCandidates(
+      page,
+      [],
+      [
+        {
+          start,
+          end: start + 12,
+          kind: "PER",
+          sources: ["presidio-business-fr"],
+        },
+      ],
+    );
+    expect(merged.entries.map((e) => e.value)).toEqual(["Martin Blanc"]);
+  });
 });

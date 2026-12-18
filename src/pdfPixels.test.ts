@@ -100,6 +100,34 @@ describe("pixels d’origine d’une copie image", () => {
     expect(unpackCrops(packCrops([]))).toEqual([]);
   });
 
+  it("écrit les codes d’une page une seule fois, même pour un long rapport", () => {
+    const codes = Array.from({ length: 80 }, (_, i) =>
+      at("[[ORG_" + i.toString(16).padStart(12, "0").toUpperCase() + "]]", i),
+    );
+    const crops = codes.map((a) => crop({ anchors: [a], codes, png: png(3) }));
+    const data = packCrops(crops);
+    expect(new TextDecoder().decode(data.subarray(0, 8))).toBe("PLIVPIX2");
+    expect(unpackCrops(data)).toEqual(crops);
+    // The page's 80 codes are written once, not 80 times.
+    expect(data.length).toBeLessThan(JSON.stringify(codes).length * 10);
+  });
+
+  it("refuse un renvoi vers des codes de page absents", () => {
+    const { png: image, ...meta } = crop();
+    const json = new TextEncoder().encode(
+      JSON.stringify({
+        codes: [meta.codes],
+        crops: [{ ...meta, codes: 1, length: image.length }],
+      }),
+    );
+    const out = new Uint8Array(12 + json.length + image.length);
+    out.set(new TextEncoder().encode("PLIVPIX2"));
+    new DataView(out.buffer).setUint32(8, json.length);
+    out.set(json, 12);
+    out.set(image, 12 + json.length);
+    expect(() => unpackCrops(out)).toThrow(/illisibles/);
+  });
+
   it("refuse un fichier de bandeaux altéré ou tronqué", () => {
     const data = packCrops([crop()]);
     const refused = (bytes: Uint8Array) =>

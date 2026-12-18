@@ -902,13 +902,43 @@ const ordinary = new Set(
     "Entre Vers Chez Depuis Pendant Après Avant Lors Ainsi Enfin Cependant " +
     "Monsieur Madame Mademoiselle Maître Mme Mlle Objet Note Exercice Article " +
     "Annexe Contact Signé Fait Total Bilan Rapport Société Contrat Client " +
-    "Direction Conseil France Paris Euro Euros"
+    "Direction Conseil France Paris Euro Euros " +
+    // Headings of accounts and reports.
+    "Page Capital Primes Prime Réserve Réserves Report Résultat Résultats " +
+    "Provisions Provision Emprunts Dettes Créances Produits Charges Actif " +
+    "Passif Immobilisations Stocks Disponibilités Capitaux Exploitation " +
+    "Financier Financiers Exceptionnel Exceptionnels Impôts Impôt Président " +
+    "Présidente Commissaire Comptes Assemblée Associé Associée Personnel " +
+    "Agence Opinion Fondement Justification Vérifications Responsabilités " +
+    "Montant Montants Brut Net Amortissements Dépréciations Chiffre Affaires"
   ).split(" "),
 );
+// A capitalised word the document also writes in lower case ("Résultat",
+// "résultat") is a common word, not a name: only offered for confirmation.
+export function commonWords(text: string, value: string) {
+  const own = value
+    .split(/[\s'’-]+/)
+    .filter((w) => w.length > 1 && /^\p{Lu}/u.test(w));
+  return (
+    own.length > 0 &&
+    own.every((w) => {
+      const lower = w.toLowerCase();
+      if (lower === w) return false;
+      const re = new RegExp(
+        "(?<![\\p{L}\\d])" +
+          lower.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
+          "(?![\\p{L}\\d])",
+        "u",
+      );
+      return re.test(text);
+    })
+  );
+}
 // Capitalised words inside a sentence that no rule caught, such as a project
 // or client name. Advisory only: the user confirms or dismisses each one.
 export function suggest(text: string, entries: Entry[]) {
   const found = new Set<string>();
+  const commonSeen = new Map<string, boolean>();
   const covered: [number, number][] = [];
   for (const e of entries)
     for (
@@ -940,6 +970,10 @@ export function suggest(text: string, entries: Entry[]) {
     const start = m.index + at;
     const end = start + value.length;
     if (covered.some(([a, b]) => start < b && end > a)) continue;
+    let common = commonSeen.get(value);
+    if (common === undefined)
+      commonSeen.set(value, (common = commonWords(text, value)));
+    if (common) continue;
     found.add(value);
     if (found.size >= 20) break;
   }

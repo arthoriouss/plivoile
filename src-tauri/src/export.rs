@@ -1,21 +1,46 @@
 use std::{fs::OpenOptions, io::Write};
 use tauri_plugin_dialog::DialogExt;
 
+/// A document's own name with what was done to it, as `exportName` builds
+/// it: a plain file name, never a folder, for an exported document only.
+fn named_after_document(name: &str) -> bool {
+    let Some((stem, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    if !matches!(ext, "docx" | "xlsx" | "pdf" | "txt") {
+        return false;
+    }
+    let Some(base) = stem
+        .strip_suffix(" - anonymisé")
+        .or_else(|| stem.strip_suffix(" - restitué"))
+    else {
+        return false;
+    };
+    let length = base.chars().count();
+    (1..=120).contains(&length)
+        && !base.starts_with(['.', ' '])
+        && !base.ends_with(['.', ' '])
+        && base
+            .chars()
+            .all(|c| !c.is_control() && !"<>:\"/\\|?*".contains(c))
+}
+
 fn allowed(name: &str) -> bool {
-    matches!(
-        name,
-        "copie.docx"
-            | "copie.xlsx"
-            | "copie.pdf"
-            | "copie.txt"
-            | "restitution.docx"
-            | "restitution.txt"
-            | "restitution.xlsx"
-            | "restitution.pdf"
-            | "mission.plivoile"
-            | "espace.plivoile"
-            | "journal.csv"
-    )
+    named_after_document(name)
+        || matches!(
+            name,
+            "copie.docx"
+                | "copie.xlsx"
+                | "copie.pdf"
+                | "copie.txt"
+                | "restitution.docx"
+                | "restitution.txt"
+                | "restitution.xlsx"
+                | "restitution.pdf"
+                | "mission.plivoile"
+                | "espace.plivoile"
+                | "journal.csv"
+        )
 }
 
 #[tauri::command]
@@ -69,5 +94,21 @@ mod tests {
         assert!(!allowed("copie.xlsm"));
         assert!(!allowed("../copie.docx"));
         assert!(!allowed("mission.exe"));
+    }
+    #[test]
+    fn document_names_stay_plain_file_names() {
+        assert!(allowed("bilan 2025 - anonymisé.pdf"));
+        assert!(allowed("document - anonymisé.xlsx"));
+        assert!(allowed("Rapport (version 2) - restitué.docx"));
+        assert!(!allowed(" - anonymisé.pdf"));
+        assert!(!allowed("bilan - anonymisé.exe"));
+        assert!(!allowed("bilan.pdf"));
+        assert!(!allowed("../bilan - anonymisé.pdf"));
+        assert!(!allowed("..\\bilan - anonymisé.pdf"));
+        assert!(!allowed("C:bilan - anonymisé.pdf"));
+        assert!(!allowed(".bilan - restitué.txt"));
+        assert!(!allowed("bilan\u{7} - restitué.txt"));
+        assert!(!allowed(&("x".repeat(121) + " - anonymisé.pdf")));
+        assert!(allowed(&("x".repeat(120) + " - anonymisé.pdf")));
     }
 }

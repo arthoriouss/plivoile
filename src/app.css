@@ -2431,14 +2431,46 @@ label.check input {
 }
 
 /* PDF pages: the document as printed, the review marks over it. */
-.work:has(> .pagebar) {
-  grid-template-rows: auto auto 1fr auto;
+/* The document area, with the PDF reading bar floating over its foot. */
+.stage {
+  position: relative;
+  display: grid;
+  min-height: 0;
+}
+.stage > .sheets {
+  min-height: 0;
 }
 .pagebar {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  z-index: 2;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  padding: 5px;
+  overflow-x: auto;
+  transform: translateX(-50%);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow:
+    0 1px 2px rgb(17 24 39 / 0.06),
+    0 10px 30px rgb(17 24 39 / 0.16);
+  white-space: nowrap;
+}
+.pagebar > * + * {
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+.pagebar .segmented {
+  flex-shrink: 0;
+}
+/* The last lines of a page stay readable above the floating bar. */
+.stage:has(> .pagebar) .sheet {
+  padding-bottom: 76px;
+  scroll-padding-bottom: 76px;
 }
 .pager {
   display: flex;
@@ -2522,7 +2554,9 @@ label.check input {
   font-family: "Geist", sans-serif;
   font-weight: 500;
   line-height: 1;
+  letter-spacing: -0.01em;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .pdf-mark.spot {
   outline: 2px solid var(--sync-line);
@@ -2544,13 +2578,13 @@ label.check input {
 
 /* Export screen: the checkpoint beside the copy that will leave. */
 .privacy-dialog.export-screen {
-  width: min(1280px, calc(100vw - 32px));
-  height: calc(100dvh - 32px);
+  width: min(1760px, calc(100vw - 24px));
+  height: calc(100dvh - 24px);
   max-height: none;
 }
 .export-layout {
   display: grid;
-  grid-template-columns: minmax(340px, 440px) minmax(0, 1fr);
+  grid-template-columns: minmax(320px, 380px) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
 }
