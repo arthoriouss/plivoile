@@ -17,10 +17,11 @@ def build_hybrid(directory: Path, expected_sha256: str):
     with (directory / "model.onnx").open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != expected_sha256:
             raise ValueError("Unexpected ONNX graph digest.")
-    from .nlp import PresidioFrenchDetector
+    from .business_recognizers import FrenchBusinessRules
     from .onnx_gliner import OnnxDetector
 
-    business = PresidioFrenchDetector().business_detector()
+    # No spaCy or Presidio: the business rules are plain regexes.
+    business = FrenchBusinessRules()
     gliner = OnnxDetector(directory, "model.onnx")
     # Keep every candidate and detector identity. Review grouping is a
     # separate step; the preferred-only diagnostic is never used here.

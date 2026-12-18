@@ -2,7 +2,7 @@
 
 ## Côté collaborateur
 
-Le paquet contient le moteur local (règles françaises, reconnaisseurs Presidio et GLiNER ONNX FP16). Il pèse donc quelques centaines de Mo, et chaque mise à jour retélécharge le paquet entier.
+Le paquet contient le moteur local (règles françaises, règles métier et GLiNER ONNX FP16). Il pèse donc quelques centaines de Mo, et chaque mise à jour retélécharge le paquet entier.
 
 Installer une première fois le paquet Windows x64 depuis [GitHub Releases](https://github.com/arthoriouss/plivoile/releases/latest). La recherche de mises à jour se fait sur demande, ou au démarrage après activation de la case correspondante. GitHub reçoit alors une requête réseau. Le traitement des documents fonctionne sans cette recherche.
 

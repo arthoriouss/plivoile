@@ -1,6 +1,6 @@
-# Shipped engine runtime: rules, Presidio/spaCy and the GLiNER ONNX graph run
-# by gliner_onnx.py. No PyTorch, gliner or transformers: they only export the
-# graph at build time (requirements-onnx.in). Resolve with hashes before staging.
--r requirements.in
+# Shipped engine runtime: regex rules and the GLiNER ONNX graph run by
+# gliner_onnx.py. No PyTorch, gliner or transformers: they only export the
+# graph at build time (requirements-onnx.in). No Presidio or spaCy either: the
+# business rules are plain regexes. Resolve with hashes before staging.
 onnxruntime==1.32.0
 tokenizers==0.23.3

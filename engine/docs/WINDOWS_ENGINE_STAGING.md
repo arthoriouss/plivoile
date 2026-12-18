@@ -1,7 +1,8 @@
 # Windows engine staging and relocation pilot
 
-Stage the trusted CI CPython runtime, hash-resolved dependencies, installed
-French spaCy model, and locally exported GLiNER FP32 graph and backbone.
+Stage the trusted CI CPython runtime, hash-resolved dependencies and the
+locally exported GLiNER graph and backbone. Staging refuses build-only and
+experiment-only packages (PyTorch, gliner, transformers, Presidio, spaCy).
 Record SHA256 and length of every staged file. Use a relative backbone
 reference resolved from the model directory in the dedicated smoke process.
 Move the entire staging tree to a path containing spaces, remove the

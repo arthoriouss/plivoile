@@ -1,7 +1,9 @@
 # Persistent hybrid worker
 
-Compose FrenchRules, the local Presidio business recognizer and GLiNER ONNX
-FP32 once per worker. Reuse the bounded sequential IPC contract and return
+Compose FrenchRules, the French business rules and GLiNER ONNX once per
+worker. The business rules are plain regexes called directly: the worker loads
+neither Presidio nor spaCy, and keeps the `presidio-business-fr` detector
+identifier for protocol compatibility. Reuse the bounded sequential IPC contract and return
 all candidates with original detector identifiers, including overlaps.
 No preferred-only filtering, silent fallback or export approval. Startup
 failure is a fixed protocol error and nonzero exit. The trusted developer

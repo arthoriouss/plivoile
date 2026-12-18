@@ -54,3 +54,17 @@ class NlpIntegrationTests(unittest.TestCase):
             self.assertEqual(actual, business_candidates(text))
             self.assertEqual({hit.kind for hit in actual}, {"EMP", "REF", "DOB"})
             self.assertEqual(baseline.detect(text), before)
+
+    def test_bare_rules_match_presidio_wrapper_on_synthetic_corpora(self):
+        # The shipped engine calls the rules directly; Presidio only wrapped them.
+        from plivoile_engine import benchmark_corpus_v2
+        from plivoile_engine.business_recognizers import FrenchBusinessRules
+
+        wrapped = PresidioFrenchDetector().business_detector()
+        texts = [case.text for case in corpus()]
+        texts += [case.text for case in benchmark_corpus_v2.corpus("core")]
+        for text in texts:
+            self.assertEqual(
+                {(h.start, h.end, h.kind) for h in FrenchBusinessRules().detect(text)},
+                {(h.start, h.end, h.kind) for h in wrapped.detect(text)},
+            )

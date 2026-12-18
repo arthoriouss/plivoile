@@ -69,6 +69,17 @@ def business_candidates(text: str) -> list[Detection]:
     return result
 
 
+class FrenchBusinessRules:
+    """Shipped business detector: the regexes above, with no NLP pipeline.
+
+    Presidio only wrapped business_candidates and loaded spaCy for nothing the
+    rules use. The detector name stays stable for the review protocol.
+    """
+
+    def detect(self, text: str) -> list[Detection]:
+        return business_candidates(text)
+
+
 def create_business_recognizer():
     """Register local deterministic rules as an actual Presidio recognizer."""
     from presidio_analyzer import EntityRecognizer, RecognizerResult

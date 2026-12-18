@@ -1,6 +1,8 @@
 import unittest
 
-from plivoile_engine.business_recognizers import business_candidates
+import sys
+
+from plivoile_engine.business_recognizers import FrenchBusinessRules, business_candidates
 
 
 class BusinessRecognizerTests(unittest.TestCase):
@@ -78,6 +80,16 @@ class BusinessRecognizerTests(unittest.TestCase):
             "dossier 2024-118 ; facture F2024-001.",
             [("REF", "LOYER-03"), ("REF", "PRLV-88"), ("REF", "2024-118"), ("REF", "F2024-001")],
         )
+
+    def test_shipped_detector_is_the_bare_rules(self):
+        text = "Matricule RH-42 ; facture INV-834 ; née le 3 mars 1985 ; 7 av. des Brumes"
+        hits = FrenchBusinessRules().detect(text)
+        self.assertEqual(hits, business_candidates(text))
+        self.assertEqual({h.kind for h in hits}, {"EMP", "REF", "DOB", "ADR"})
+        self.assertTrue(all(h.detector == "presidio-business-fr" for h in hits))
+        self.assertEqual(FrenchBusinessRules().detect(""), [])
+        for name in ("spacy", "presidio_analyzer"):
+            self.assertNotIn(name, sys.modules)
 
     def test_surrogate_rejected(self):
         with self.assertRaises(ValueError):
