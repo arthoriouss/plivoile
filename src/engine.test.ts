@@ -9,6 +9,7 @@ import {
   RestoreError,
   missing,
   suggest,
+  commonWords,
   transform,
 } from "./engine";
 import { needsPassphrase, seal, sealHere, unlock } from "./vault";
@@ -232,8 +233,16 @@ describe("Aide à la vérification", () => {
         "Margaux Villeneuve",
       ]),
     );
-    // A heading at the start of a line keeps only its second word.
-    expect(suggest(text, detect(text))).toEqual(["Montant", "Saint-Aubin"]);
+    // A heading of accounts is never offered ("Désignation Montant").
+    expect(suggest(text, detect(text))).toEqual(["Saint-Aubin"]);
+  });
+  it("ne propose pas un mot que le document écrit aussi en minuscules", () => {
+    const text =
+      "Le bilan montre un résultat net positif.\nTableau : Résultat Quelvenec\nLa société Quelvenec SAS.";
+    expect(suggest(text, [])).toEqual(["Quelvenec"]);
+    expect(commonWords(text, "Résultat")).toBe(true);
+    expect(commonWords(text, "RÉSULTAT")).toBe(true);
+    expect(commonWords(text, "Quelvenec")).toBe(false);
   });
   it("ne garde pas un mot banal en tête de phrase ni un tiret final", () => {
     const text = "Objet : Contrat Orme.\nMonsieur Renard-. Selon Paris, rien.";

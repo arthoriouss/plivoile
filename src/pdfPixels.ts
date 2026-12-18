@@ -33,8 +33,12 @@ export type Crop = {
 // decimals, and pdf.js reads its matrices back in single precision.
 export const tolerance = 0.5;
 const code = /\[\[[A-Z]+_[0-9A-Z]+\]\]/g;
-const header = new TextEncoder().encode("PLIVPIX1");
-const maxCrops = 5000;
+// PLIVPIX1 repeated the codes of the page with each crop, which outgrew the
+// project's file limit on a long report; PLIVPIX2 writes them once a page.
+// Both are read.
+const header = new TextEncoder().encode("PLIVPIX2");
+const header1 = new TextEncoder().encode("PLIVPIX1");
+const maxCrops = 50_000;
 
 /**
  * The codes of a run of the invisible text layer, where they are written.
@@ -123,8 +127,20 @@ export function matching(
 
 /** The crops of a copy, in one file to keep with the project. */
 export function packCrops(crops: Crop[]): Uint8Array<ArrayBuffer> {
-  const meta = crops.map(({ png, ...c }) => ({ ...c, length: png.length }));
-  const json = new TextEncoder().encode(JSON.stringify(meta));
+  const lists: Anchor[][] = [];
+  const index = new Map<string, number>();
+  const meta = crops.map(({ png, codes, ...c }) => {
+    const key = JSON.stringify(codes);
+    let n = index.get(key);
+    if (n === undefined) {
+      n = lists.push(codes) - 1;
+      index.set(key, n);
+    }
+    return { ...c, codes: n, length: png.length };
+  });
+  const json = new TextEncoder().encode(
+    JSON.stringify({ codes: lists, crops: meta }),
+  );
   const out = new Uint8Array(
     header.length +
       4 +
@@ -154,7 +170,11 @@ export function unpackCrops(data: Uint8Array): Crop[] {
   const bad = () => {
     throw Error("Images d’origine illisibles.");
   };
-  if (data.length < header.length + 4 || !header.every((b, i) => data[i] === b))
+  const v2 = header.every((b, i) => data[i] === b);
+  if (
+    data.length < header.length + 4 ||
+    (!v2 && !header1.every((b, i) => data[i] === b))
+  )
     return bad();
   const length = new DataView(
     data.buffer,
@@ -173,6 +193,15 @@ export function unpackCrops(data: Uint8Array): Crop[] {
   } catch {
     return bad();
   }
+  // Version 2: the codes of each page once, and crops pointing to them.
+  let lists: unknown[] | undefined;
+  if (v2) {
+    const m = meta as { codes?: unknown; crops?: unknown } | null;
+    if (!m || !Array.isArray(m.codes) || !Array.isArray(m.crops)) return bad();
+    if (m.codes.length > maxCrops) return bad();
+    lists = m.codes;
+    meta = m.crops;
+  }
   if (!Array.isArray(meta) || meta.length > maxCrops) return bad();
   const finite = (n: unknown): n is number =>
     typeof n === "number" && Number.isFinite(n);
@@ -181,7 +210,13 @@ export function unpackCrops(data: Uint8Array): Crop[] {
   const crops: Crop[] = [];
   for (const m of meta as Record<string, unknown>[]) {
     const anchors = m?.anchors as Anchor[] | undefined;
-    const codes = m?.codes as Anchor[] | undefined;
+    const codes = (
+      lists
+        ? Number.isInteger(m?.codes)
+          ? lists[m.codes as number]
+          : undefined
+        : m?.codes
+    ) as Anchor[] | undefined;
     const valid = (list: Anchor[] | undefined): list is Anchor[] =>
       Array.isArray(list) &&
       list.length > 0 &&

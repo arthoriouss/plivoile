@@ -858,7 +858,7 @@ test("PDF numérisé : sans pixels d’origine, la restitution le dit et redessi
   await button(page, "Décoder").click();
   const [restored] = await download(page, "Enregistrer la restitution");
   await expect(page.getByRole("status")).toContainText(
-    "« paul.durand@exemple.fr » est redessinée sur l’image, sans les pixels d’origine",
+    "1 valeur redessinée sans les pixels d’origine (« paul.durand@exemple.fr »)",
   );
   expect(layer(restored)).toContain("paul.durand@exemple.fr");
   expect(layer(restored)).not.toMatch(/\[\[EMAIL_/);
@@ -1969,6 +1969,30 @@ test("une valeur lisible collée à une majuscule bloque toujours l’export", a
   const [copy] = await download(page, "Exporter la copie");
   expect(copy.toString()).toContain("Le Boréal arrive");
   expect(downloads).toBe(1);
+});
+
+test("les variantes exactes sont protégées même si une autre valeur bloque", async ({
+  page,
+}) => {
+  await page
+    .getByLabel("Texte", { exact: true })
+    .fill("Le Boréal arrive à Quiberon. Voir BORÉALES. Retour à quiberon.");
+  await button(page, "Analyser").click();
+  for (const value of ["Quiberon", "Boréal"]) {
+    await page.getByLabel("Valeur à protéger").fill(value);
+    await button(page, "Ajouter").click();
+  }
+  await button(page, "Exporter la copie").click();
+  // The variant is protected on its own; only the value inside a longer
+  // word is left to the user.
+  const alert = page.locator(".export-failure");
+  await expect(alert).toBeFocused();
+  await expect(alert).toContainText("Une valeur protégée reste lisible");
+  await expect(alert.getByRole("listitem")).toHaveCount(1);
+  await expect(alert).toContainText("« Boréal »");
+  await alert.getByRole("button", { name: "Laisser visible" }).click();
+  const [copy] = await download(page, "Exporter la copie");
+  expect(copy.toString()).not.toMatch(/quiberon/i);
 });
 
 test("le récapitulatif attend la confirmation et recalcule les choix au clavier", async ({

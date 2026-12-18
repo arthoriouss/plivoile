@@ -10,6 +10,8 @@ export type Box = {
   y: number;
   w: number;
   h: number;
+  /** Where each character ends, as a fraction of the run width. */
+  ends?: number[];
 };
 export type PreviewPage = { width: number; height: number; boxes: Box[] };
 export type Preview = {
@@ -28,6 +30,30 @@ export type Rect = {
   end: number;
 };
 
+// Advance of common glyphs in a proportional font, in thousandths of the
+// font size: near enough to place a value inside a run.
+const narrow = new Set("iljI.,;:'!|()[]{}f/\\t ");
+const wide = new Set("mwMW@%");
+function advance(c: string) {
+  if (narrow.has(c)) return c === "t" || c === "f" || c === " " ? 300 : 250;
+  if (wide.has(c)) return 850;
+  if (/[0-9]/.test(c)) return 556;
+  if (c !== c.toLowerCase()) return 680;
+  return 520;
+}
+
+/** Where each character of a run ends, as a fraction of its width. */
+export function glyphEnds(text: string): number[] | undefined {
+  let total = 0;
+  const ends: number[] = [];
+  for (const c of text) {
+    total += advance(c);
+    // A character outside the basic plane takes two offsets.
+    for (let i = 0; i < c.length; i++) ends.push(total);
+  }
+  return total ? ends.map((e) => e / total) : undefined;
+}
+
 /** Where a run lies, from its transform once the viewport is applied: the
  * text grows from its baseline, a font size high. */
 export function boxOf(
@@ -36,6 +62,7 @@ export function boxOf(
   page: { width: number; height: number },
   start: number,
   length: number,
+  text?: string,
 ): Box | undefined {
   const size = Math.hypot(m[2], m[3]);
   if (!length || !size || !page.width || !page.height) return;
@@ -48,13 +75,14 @@ export function boxOf(
     y: y / page.height,
     w: Math.max(width, size * 0.3) / page.width,
     h: (size * 1.1) / page.height,
+    ...(text && text.length === length ? { ends: glyphEnds(text) } : {}),
   };
 }
 
 /**
  * The parts of the page a passage of the text covers. Within a run, the
- * width is shared by characters: close enough to show a value, not a claim
- * of where each glyph is drawn.
+ * width is shared by characters after their usual advance: close enough to
+ * show a value, not a claim of where each glyph is drawn.
  */
 export function rectsOf(boxes: Box[], start: number, end: number): Rect[] {
   const out: Rect[] = [];
@@ -63,10 +91,12 @@ export function rectsOf(boxes: Box[], start: number, end: number): Rect[] {
     const length = b.end - b.start;
     const from = Math.max(start, b.start) - b.start;
     const to = Math.min(end, b.end) - b.start;
+    const at = (n: number) =>
+      n <= 0 ? 0 : b.ends?.length === length ? b.ends[n - 1] : n / length;
     out.push({
-      x: b.x + (b.w * from) / length,
+      x: b.x + b.w * at(from),
       y: b.y,
-      w: (b.w * (to - from)) / length,
+      w: b.w * (at(to) - at(from)),
       h: b.h,
       start,
       end,

@@ -21,6 +21,7 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
+import { exportName } from "./exportName";
 import { goToPage, PdfPages, revealPage, type PageMark } from "./PdfPages";
 import {
   kindName,
@@ -107,7 +108,7 @@ type Props = {
     event?: Omit<MissionEvent, "at" | "file" | "originals">,
     written?: Blob,
     crops?: Crop[],
-  ) => Promise<void>;
+  ) => Promise<{ originalsLost: boolean }>;
   // False when the history only lasts for this session.
   kept: boolean;
   onExit: () => void;
@@ -179,8 +180,8 @@ export function Review({
   const [view, setView] = useState<View>("split");
   const [ignored, setIgnored] = useState<string[]>([]);
   const [dismissed, setDismissed] = useState<string[]>([]);
-  // Suggestions unticked in the list: left visible when it is applied.
-  const [unticked, setUnticked] = useState<string[]>([]);
+  // Suggestions whose box the user changed from its default.
+  const [flipped, setFlipped] = useState<string[]>([]);
   const [manual, setManual] = useState("");
   const [picked, setPicked] = useState("");
   const privacy = useRef<HTMLDialogElement>(null);
@@ -467,7 +468,7 @@ export function Review({
       const name = kind
         ? kindName(kind)
         : job.hints?.includes(h)
-          ? "Lieux"
+          ? "Proposées par le modèle"
           : "Noms propres";
       by.set(name, [...(by.get(name) ?? []), h]);
     }
@@ -475,14 +476,19 @@ export function Review({
   }, [hints, job.withheld, job.hints]);
   /** Settle every suggestion at once: ticked ones protected, the others
    * left visible. */
-  const leaving = hints.filter((h) => unticked.includes(h)).length;
+  // A place the model alone proposes is mostly a false positive on
+  // accounting documents: left unticked until the user ticks it.
+  const offByDefault = (h: string) =>
+    !job.withheld?.some((w) => w.value === h) && !!job.hints?.includes(h);
+  const unticked = (h: string) => flipped.includes(h) !== offByDefault(h);
+  const leaving = hints.filter(unticked).length;
   const plural = (n: number, word: string) => word + (n > 1 ? "s" : "");
   function applyAll() {
-    const keep = hints.filter((h) => !unticked.includes(h));
-    const leave = hints.filter((h) => unticked.includes(h));
+    const keep = hints.filter((h) => !unticked(h));
+    const leave = hints.filter(unticked);
     if (keep.length) onAdd(...keep.map((h) => makeEntry(h, kindOf(h))));
     if (leave.length) setDismissed([...dismissed, ...leave]);
-    setUnticked([]);
+    setFlipped([]);
     onMessage(
       [
         keep.length &&
@@ -500,12 +506,15 @@ export function Review({
         .join(", ") + ".",
     );
   }
-  const tick = (values: string[], on: boolean) =>
-    setUnticked(
-      on
-        ? unticked.filter((v) => !values.includes(v))
-        : [...new Set([...unticked, ...values])],
-    );
+  const tick = (values: string[], on: boolean) => {
+    // A box differs from its default when ticked yet off by default, or
+    // unticked yet on by default.
+    const change = values.filter((v) => offByDefault(v) === on);
+    const keep = values.filter((v) => offByDefault(v) !== on);
+    setFlipped([
+      ...new Set([...flipped.filter((v) => !keep.includes(v)), ...change]),
+    ]);
+  };
   function pick() {
     const text = window.getSelection()?.toString().trim() ?? "";
     setPicked(text && text.length <= 200 && !text.includes("\n") ? text : "");
@@ -576,7 +585,8 @@ export function Review({
       if (!back) {
         const left = leftovers(text, active);
         // Whole-word variants are protected as values of their own, once:
-        // the export then starts again on the new protection.
+        // the export then starts again on the new protection, and stops
+        // only on what is left.
         const forms = [
           ...new Map(
             left.flatMap(({ entry, variants }) =>
@@ -584,12 +594,7 @@ export function Review({
             ),
           ),
         ].filter(([v]) => !entries.some((e) => e.value === v));
-        if (
-          left.length &&
-          !retried &&
-          forms.length &&
-          left.every((l) => l.variants.length)
-        ) {
+        if (left.length && !retried && forms.length) {
           again.current = true;
           resume.current = true;
           onAdd(...forms.map(([v, kind]) => makeEntry(v, kind)));
@@ -598,24 +603,35 @@ export function Review({
               " " +
               plural(forms.length, "protégée") +
               " automatiquement : " +
-              forms.map(([v]) => "« " + v + " »").join(", ") +
+              forms
+                .slice(0, 5)
+                .map(([v]) => "« " + v + " »")
+                .join(", ") +
+              (forms.length > 5
+                ? " et " + (forms.length - 5) + " autres"
+                : "") +
               ".",
           );
           return;
         }
-        if (left.length)
+        if (left.length) {
+          const inside = left.every((l) => !l.variants.length);
           return setFailure({
             for: spans,
             message:
               (left.length > 1
-                ? left.length +
-                  " valeurs protégées restent lisibles sous une autre forme"
-                : "Une valeur protégée reste lisible sous une autre forme") +
-              " dans la copie (casse, accents ou espaces). Protégez ces variantes ou laissez la valeur visible. Export bloqué.",
-            left,
+                ? left.length + " valeurs protégées restent lisibles"
+                : "Une valeur protégée reste lisible") +
+              (inside
+                ? " dans un mot ou un nombre voisin de la copie. Laissez-la visible si ce n’est pas une donnée à protéger, ou protégez le passage entier. Export bloqué."
+                : " sous une autre forme dans la copie (casse, accents ou espaces). Protégez ces variantes ou laissez la valeur visible. Export bloqué."),
+            // The values without a variant first: only the user can settle them.
+            left: [...left].sort(
+              (a, b) => +!!a.variants.length - +!!b.variants.length,
+            ),
           });
+        }
       }
-      const stem = back ? "restitution" : "copie";
       const office = source.office;
       const written = textOut
         ? textCopy(
@@ -680,22 +696,34 @@ export function Review({
       // The mappings are kept before the copy leaves: never a copy whose
       // codes cannot be restored.
       await record();
-      if (!(await save(blob, stem + "." + format))) return;
+      // Every value met in the document, kept or not: none may leave in the
+      // copy's file name.
+      const named = exportName(job.name, format, back, [
+        ...entries.map((e) => e.value),
+        ...hints,
+        ...(job.withheld?.map((w) => w.value) ?? []),
+      ]);
+      if (!(await save(blob, named))) return;
       const action = back ? "restitution" : "copie";
       let noted = true;
+      let lost = false;
       try {
-        await record(
+        ({ originalsLost: lost } = await record(
           { action, name: job.name, format, values: spans.length },
           blob,
           written?.crops,
-        );
+        ));
       } catch {
         noted = false;
       }
       const after = noted
         ? ""
         : " Le projet n’a pas pu noter ce fichier ; son coffre est bien enregistré.";
-      const how = written?.note ? " " + written.note : "";
+      const how =
+        (written?.note ? " " + written.note : "") +
+        (lost
+          ? " Les pixels d’origine n’ont pas pu être gardés : à la restitution, les valeurs seront redessinées sur l’image."
+          : "");
       if (back)
         return onMessage(
           "Restitution enregistrée. Conservez-la hors de l’espace IA." +
@@ -867,6 +895,15 @@ export function Review({
     </section>
   );
   const pageCount = preview?.pages.length ?? 0;
+  const viewSwitch = (
+    <div className="segmented" role="group" aria-label="Affichage">
+      {views.map(([id, name]) => (
+        <button key={id} aria-pressed={view === id} onClick={() => setView(id)}>
+          {name}
+        </button>
+      ))}
+    </div>
+  );
   const zoomAt = zooms.indexOf(zoom);
 
   return (
@@ -890,94 +927,87 @@ export function Review({
               {back ? "Restitution en cours…" : "Préparation de la copie…"}
             </span>
           )}
-          <div className="segmented" role="group" aria-label="Affichage">
-            {views.map(([id, name]) => (
-              <button
-                key={id}
-                aria-pressed={view === id}
-                onClick={() => setView(id)}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
+          {!preview && viewSwitch}
         </div>
-        {preview && (
-          <div className="pagebar">
-            <div className="segmented" role="group" aria-label="Présentation">
-              <button
-                aria-pressed={layout === "pages"}
-                onClick={() => setLayout("pages")}
-              >
-                Pages
-              </button>
-              <button
-                aria-pressed={layout === "text"}
-                onClick={() => setLayout("text")}
-              >
-                Texte
-              </button>
-            </div>
-            {paged && (
-              <>
-                <div className="pager" role="group" aria-label="Pages">
-                  <button
-                    className="icon-button"
-                    aria-label="Page précédente"
-                    disabled={pageAt <= 0}
-                    onClick={() => turnTo(pageAt - 1)}
-                  >
-                    <ChevronLeft />
-                  </button>
-                  <span aria-live="polite">
-                    Page {pageAt + 1} sur {pageCount}
-                  </span>
-                  <button
-                    className="icon-button"
-                    aria-label="Page suivante"
-                    disabled={pageAt >= pageCount - 1}
-                    onClick={() => turnTo(pageAt + 1)}
-                  >
-                    <ChevronRight />
-                  </button>
-                </div>
-                <div className="pager" role="group" aria-label="Zoom">
-                  <button
-                    className="icon-button"
-                    aria-label="Réduire"
-                    disabled={zoomAt <= 0}
-                    onClick={() => setZoom(zooms[zoomAt - 1])}
-                  >
-                    <Minus />
-                  </button>
-                  <button
-                    className="zoom"
-                    title="Ajuster à la largeur"
-                    aria-label={
-                      "Zoom " +
-                      Math.round(zoom * 100) +
-                      " %, ajuster à la largeur"
-                    }
-                    onClick={() => setZoom(1)}
-                  >
-                    {Math.round(zoom * 100)} %
-                  </button>
-                  <button
-                    className="icon-button"
-                    aria-label="Agrandir"
-                    disabled={zoomAt >= zooms.length - 1}
-                    onClick={() => setZoom(zooms[zoomAt + 1])}
-                  >
-                    <Plus />
-                  </button>
-                </div>
-              </>
-            )}
+        <div className="stage">
+          <div className="sheets">
+            {view !== "copy" && left}
+            {view !== "original" && right}
           </div>
-        )}
-        <div className="sheets">
-          {view !== "copy" && left}
-          {view !== "original" && right}
+          {preview && (
+            <div className="pagebar" role="group" aria-label="Lecture du PDF">
+              {viewSwitch}
+              <div className="segmented" role="group" aria-label="Présentation">
+                <button
+                  aria-pressed={layout === "pages"}
+                  onClick={() => setLayout("pages")}
+                >
+                  Pages
+                </button>
+                <button
+                  aria-pressed={layout === "text"}
+                  onClick={() => setLayout("text")}
+                >
+                  Texte
+                </button>
+              </div>
+              {paged && (
+                <>
+                  <div className="pager" role="group" aria-label="Pages">
+                    <button
+                      className="icon-button"
+                      aria-label="Page précédente"
+                      disabled={pageAt <= 0}
+                      onClick={() => turnTo(pageAt - 1)}
+                    >
+                      <ChevronLeft />
+                    </button>
+                    <span aria-live="polite">
+                      Page {pageAt + 1} sur {pageCount}
+                    </span>
+                    <button
+                      className="icon-button"
+                      aria-label="Page suivante"
+                      disabled={pageAt >= pageCount - 1}
+                      onClick={() => turnTo(pageAt + 1)}
+                    >
+                      <ChevronRight />
+                    </button>
+                  </div>
+                  <div className="pager" role="group" aria-label="Zoom">
+                    <button
+                      className="icon-button"
+                      aria-label="Réduire"
+                      disabled={zoomAt <= 0}
+                      onClick={() => setZoom(zooms[zoomAt - 1])}
+                    >
+                      <Minus />
+                    </button>
+                    <button
+                      className="zoom"
+                      title="Ajuster à la largeur"
+                      aria-label={
+                        "Zoom " +
+                        Math.round(zoom * 100) +
+                        " %, ajuster à la largeur"
+                      }
+                      onClick={() => setZoom(1)}
+                    >
+                      {Math.round(zoom * 100)} %
+                    </button>
+                    <button
+                      className="icon-button"
+                      aria-label="Agrandir"
+                      disabled={zoomAt >= zooms.length - 1}
+                      onClick={() => setZoom(zooms[zoomAt + 1])}
+                    >
+                      <Plus />
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
         {picked ? (
           <div className="selection">
@@ -1140,11 +1170,12 @@ export function Review({
                 Toutes les suggestions ({hints.length})
               </h3>
               <p>
-                Cochées : protégées. Décochez ce qui peut rester lisible, puis
+                Cochées : protégées. Les lieux proposés par le seul modèle sont
+                décochés : ce sont souvent des mots courants. Vérifiez, puis
                 appliquez en une fois.
               </p>
               {sorted.map(([name, values]) => {
-                const on = values.filter((v) => !unticked.includes(v)).length;
+                const on = values.filter((v) => !unticked(v)).length;
                 return (
                   <fieldset key={name}>
                     <legend>
@@ -1167,7 +1198,7 @@ export function Review({
                           <label>
                             <input
                               type="checkbox"
-                              checked={!unticked.includes(v)}
+                              checked={!unticked(v)}
                               onChange={(e) => tick([v], e.target.checked)}
                             />
                             <span className="value">{v}</span>
