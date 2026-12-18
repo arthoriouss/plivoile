@@ -8,7 +8,7 @@ sys.path.insert(0, str(root / "src"))
 
 from plivoile_engine.staging_manifest import verify_manifest
 from plivoile_engine.detection import FrenchRules
-from plivoile_engine.nlp import PresidioFrenchDetector
+from plivoile_engine.business_recognizers import FrenchBusinessRules
 from plivoile_engine.onnx_gliner import OnnxDetector
 
 
@@ -20,7 +20,7 @@ def main():
     rules = FrenchRules().detect(sample)
     if not any(h.kind == "EMAIL" for h in rules):
         raise RuntimeError("Rules smoke failed.")
-    business = PresidioFrenchDetector().business_detector().detect("Matricule RH-42")
+    business = FrenchBusinessRules().detect("Matricule RH-42")
     if not any(h.kind == "EMP" for h in business):
         raise RuntimeError("Business smoke failed.")
     # Resolve the staged relative backbone against the verified model folder.
@@ -30,6 +30,9 @@ def main():
     model = OnnxDetector(model_dir, "model.onnx")
     if not model.detect(sample):
         raise RuntimeError("ONNX smoke returned no candidates.")
+    for name in ("spacy", "presidio_analyzer", "fr_core_news_md", "phonenumbers"):
+        if name in sys.modules:
+            raise RuntimeError("Unexpected NLP package loaded.")
     print("Staged Windows runtime and local model smoke passed.")
 
 

@@ -11,7 +11,7 @@ This roadmap describes priorities, not a delivery schedule or a guarantee of res
 
 ## Starting point
 
-The [Windows 0.3.0 pilot](README.md#what-the-windows-pilot-includes) accepts text, DOCX, XLSX and PDF, including local French OCR on pages without a text layer. The release installer bundles a hybrid engine with Presidio recognizers and GLiNER ONNX FP16. Updates currently download the full package. The optional [MCP connector](docs/mcp-connector.md) shares reviewed project copies with a separate client.
+The [Windows 0.3.0 pilot](README.md#what-the-windows-pilot-includes) accepts text, DOCX, XLSX and PDF, including local French OCR on pages without a text layer. The release installer bundles a hybrid engine with French business rules and GLiNER ONNX FP16, without Presidio or spaCy. Updates currently download the full package. The optional [MCP connector](docs/mcp-connector.md) shares reviewed project copies with a separate client.
 
 Availability in the fictional-data pilot does not establish Office fidelity, reliable OCR masking or suitability for client work. The lab also compares CamemBERT, spaCy and PaddleOCR. Their benchmark results do not describe the installed application.
 

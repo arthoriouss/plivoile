@@ -17,8 +17,8 @@ def build_detector(name, model_directory):
         from .nlp import PresidioFrenchDetector
         return PresidioFrenchDetector()
     if name == "business":
-        from .nlp import PresidioFrenchDetector
-        return PresidioFrenchDetector().business_detector()
+        from .business_recognizers import FrenchBusinessRules
+        return FrenchBusinessRules()
     if name == "gliner":
         from .gliner_detector import GLiNERDetector
         return GLiNERDetector(model_directory)

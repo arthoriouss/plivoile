@@ -38,8 +38,10 @@ def verify_manifest(root: Path):
 
 
 # They export the GLiNER graph at build time; the shipped engine runs it with
-# onnxruntime and tokenizers only (gliner_onnx.py).
-BUILD_ONLY_PACKAGES = ("torch", "gliner", "transformers")
+# onnxruntime and tokenizers only (gliner_onnx.py). Presidio and spaCy are
+# experiment-only: the shipped business rules are plain regexes.
+BUILD_ONLY_PACKAGES = ("torch", "gliner", "transformers", "presidio_analyzer",
+                       "spacy", "fr_core_news_md", "phonenumbers")
 
 
 def check_runtime_packages(site: Path):

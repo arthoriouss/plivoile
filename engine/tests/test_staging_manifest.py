@@ -34,3 +34,14 @@ class RuntimePackageTests(unittest.TestCase):
             (site / "torch").mkdir()
             with self.assertRaisesRegex(RuntimeError, "torch"):
                 check_runtime_packages(site)
+
+    def test_unused_nlp_packages_are_refused(self):
+        from plivoile_engine.staging_manifest import check_runtime_packages
+
+        for name in ("spacy", "presidio_analyzer", "fr_core_news_md", "phonenumbers"):
+            with TemporaryDirectory() as tmp:
+                site = Path(tmp)
+                (site / "onnxruntime").mkdir()
+                (site / name).mkdir()
+                with self.assertRaisesRegex(RuntimeError, name):
+                    check_runtime_packages(site)
