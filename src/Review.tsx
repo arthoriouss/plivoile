@@ -89,6 +89,8 @@ export type Job = {
   analysis: Analysis;
   // Engine candidates offered for confirmation, such as places.
   hints?: string[];
+  // Their kind, as the engine gave it; a hint without one is a place.
+  hinted?: Term[];
   // Values of a kind the settings leave out, offered for confirmation.
   withheld?: Term[];
   // Values the settings leave visible: never suggested.
@@ -97,6 +99,9 @@ export type Job = {
   dropped?: number;
   // For a restitution: original pixels kept with the project's PDF copies.
   originals?: Crop[];
+  // For a restitution: the codes that left in the project's copies; unknown
+  // for a vault file or a project older than this list.
+  sent?: string[];
 };
 type Props = {
   job: Job;
@@ -108,6 +113,7 @@ type Props = {
     event?: Omit<MissionEvent, "at" | "file" | "originals">,
     written?: Blob,
     crops?: Crop[],
+    sent?: string[],
   ) => Promise<{ originalsLost: boolean }>;
   // False when the history only lasts for this session.
   kept: boolean;
@@ -207,7 +213,9 @@ export function Review({
   const sheetRight = useRef<HTMLDivElement>(null);
   const linked = view === "split";
   // A PDF is shown as its pages; its text stays one click away, to select.
-  const preview = back ? undefined : source.office?.preview;
+  // A PDF reply is shown as its pages too, with the original values over
+  // the codes.
+  const preview = source.office?.preview;
   const [layout, setLayout] = useState<"pages" | "text">(
     preview ? "pages" : "text",
   );
@@ -363,9 +371,13 @@ export function Review({
         start: h.start,
         end: h.end,
         kind: h.kind,
-        label: h.entry && (names.get(h.entry.token) ?? kindName(h.entry.kind)),
+        label:
+          h.entry &&
+          (back
+            ? h.entry.value
+            : (names.get(h.entry.token) ?? kindName(h.entry.kind))),
       })),
-    [hits, names],
+    [hits, names, back],
   );
   // Why the last export stopped, next to the button that started it.
   const refused = failure?.for === spans ? failure : undefined;
@@ -384,8 +396,11 @@ export function Review({
   }
   // What a reply leaves out, and the codes the AI had reshaped.
   const absent = useMemo(
-    () => (back && !problem ? missing(spans, entries) : []),
-    [back, problem, spans, entries],
+    () =>
+      back && !problem && job.sent
+        ? missing(spans, entries, new Set(job.sent))
+        : [],
+    [back, problem, spans, entries, job.sent],
   );
   const loose = spans.filter((s) => s.loose).length;
   async function copyBrief() {
@@ -456,30 +471,41 @@ export function Review({
     setPicked("");
     window.getSelection()?.removeAllRanges();
   }
+  // The kind the engine gave a suggestion it alone proposed.
+  const hintKind = (value: string) =>
+    job.hints?.includes(value)
+      ? (job.hinted?.find((t) => t.value === value)?.kind ?? "LOC")
+      : undefined;
   // The kind a suggestion is protected as.
   const kindOf = (value: string) =>
-    job.withheld?.find((w) => w.value === value)?.kind ??
-    (job.hints?.includes(value) ? "LOC" : undefined);
+    job.withheld?.find((w) => w.value === value)?.kind ?? hintKind(value);
   // The suggestions by group, in the order of the list.
   const sorted = useMemo(() => {
     const by = new Map<string, string[]>();
     for (const h of hints) {
       const kind = job.withheld?.find((w) => w.value === h)?.kind;
+      const model = hintKind(h);
       const name = kind
         ? kindName(kind)
-        : job.hints?.includes(h)
-          ? "Proposées par le modèle"
-          : "Noms propres";
+        : model
+          ? kindName(model) + " · analyse approfondie"
+          : "Noms propres repérés par les règles";
       by.set(name, [...(by.get(name) ?? []), h]);
     }
     return [...by];
-  }, [hints, job.withheld, job.hints]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hints, job.withheld, job.hints, job.hinted]);
   /** Settle every suggestion at once: ticked ones protected, the others
    * left visible. */
-  // A place the model alone proposes is mostly a false positive on
-  // accounting documents: left unticked until the user ticks it.
-  const offByDefault = (h: string) =>
-    !job.withheld?.some((w) => w.value === h) && !!job.hints?.includes(h);
+  // A person or company the engine found stays ticked. A place it alone
+  // proposes, or a capitalised word the rules met, is mostly a table heading
+  // or a common word on accounting documents: unticked until the user ticks
+  // it.
+  const offByDefault = (h: string) => {
+    if (job.withheld?.some((w) => w.value === h)) return false;
+    const model = hintKind(h);
+    return model !== "PER" && model !== "ORG";
+  };
   const unticked = (h: string) => flipped.includes(h) !== offByDefault(h);
   const leaving = hints.filter(unticked).length;
   const plural = (n: number, word: string) => word + (n > 1 ? "s" : "");
@@ -712,6 +738,7 @@ export function Review({
           { action, name: job.name, format, values: spans.length },
           blob,
           written?.crops,
+          back ? undefined : spans.map((s) => s.entry.token),
         ));
       } catch {
         noted = false;
@@ -798,9 +825,11 @@ export function Review({
         <strong>{views[0][1]}</strong>
         <span>
           {back
-            ? "Réponse de l’IA"
+            ? paged
+              ? "Pages de la réponse · codes surlignés"
+              : "Réponse de l’IA"
             : paged
-              ? "Pages du PDF · cliquez une valeur surlignée pour la protéger"
+              ? "Pages du PDF · sélectionnez ou cliquez une valeur pour la protéger"
               : "Lecture seule · sélectionnez pour protéger"}
         </span>
       </header>
@@ -813,7 +842,12 @@ export function Review({
           scroller={pagesLeft}
           onScroll={() => pagesScrolled(pagesLeft.current, pagesRight.current)}
           onPage={setPageAt}
-          onPick={(start, end) => setPicked(source.text.slice(start, end))}
+          {...(!back && {
+            onPick: (start: number, end: number) =>
+              setPicked(source.text.slice(start, end)),
+            text: source.text,
+            onSelect: pick,
+          })}
         />
       ) : (
         <div
@@ -846,7 +880,9 @@ export function Review({
         <strong>{views[2][1]}</strong>
         <span>
           {back
-            ? "Valeurs d’origine replacées"
+            ? paged
+              ? "Aperçu sur les pages · valeurs d’origine sur les codes"
+              : "Valeurs d’origine replacées"
             : paged
               ? "Aperçu sur les pages d’origine · la copie porte les codes"
               : "Ce que l’IA recevra"}
@@ -1105,7 +1141,15 @@ export function Review({
                   pseudonymisée d’office dans vos réglages. Protégez cette
                   valeur pour ce document ou laissez-la visible.
                 </p>
-              ) : job.hints?.includes(hints[0]) ? (
+              ) : hintKind(hints[0]) === "PER" ||
+                hintKind(hints[0]) === "ORG" ? (
+                <p>
+                  {kindName(hintKind(hints[0])!)} repérée par l’analyse
+                  approfondie ({count(counts.get(hints[0]) ?? 0, "occurrence")}
+                  ). Certains de ses mots sont aussi des mots courants :
+                  vérifiez avant de protéger.
+                </p>
+              ) : hintKind(hints[0]) ? (
                 <p>
                   Lieu repéré par l’analyse approfondie (
                   {count(counts.get(hints[0]) ?? 0, "occurrence")}). Adresse
@@ -1143,11 +1187,7 @@ export function Review({
                   aria-label={"Protéger « " + hints[0] + " »"}
                   onClick={() =>
                     settle(() =>
-                      protect(
-                        hints[0],
-                        heldKind ??
-                          (job.hints?.includes(hints[0]) ? "LOC" : undefined),
-                      ),
+                      protect(hints[0], heldKind ?? hintKind(hints[0])),
                     )
                   }
                 >
@@ -1170,8 +1210,10 @@ export function Review({
                 Toutes les suggestions ({hints.length})
               </h3>
               <p>
-                Cochées : protégées. Les lieux proposés par le seul modèle sont
-                décochés : ce sont souvent des mots courants. Vérifiez, puis
+                Cochées : protégées. Les personnes et sociétés repérées par
+                l’analyse sont cochées. Les lieux du seul modèle et les noms
+                propres repérés par les règles sont décochés : ce sont souvent
+                des titres de tableau ou des mots courants. Vérifiez, puis
                 appliquez en une fois.
               </p>
               {sorted.map(([name, values]) => {
@@ -1251,8 +1293,8 @@ export function Review({
                   <summary>
                     {absent.length > 1
                       ? absent.length +
-                        " valeurs du projet n’apparaissent pas dans cette réponse"
-                      : "Une valeur du projet n’apparaît pas dans cette réponse"}
+                        " valeurs envoyées à l’IA n’apparaissent pas dans cette réponse"
+                      : "Une valeur envoyée à l’IA n’apparaît pas dans cette réponse"}
                   </summary>
                   <p>
                     Normal si la réponse ne parle pas de tout. Sinon, l’IA a
@@ -1266,8 +1308,13 @@ export function Review({
                     ))}
                   </ul>
                 </details>
+              ) : job.sent ? (
+                <p>Toutes les valeurs envoyées à l’IA sont présentes.</p>
               ) : (
-                <p>Toutes les valeurs du projet sont présentes.</p>
+                <p>
+                  Coffre sans la liste des valeurs envoyées : les valeurs
+                  absentes de la réponse ne peuvent pas être comptées.
+                </p>
               )}
             </div>
           )}

@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { pageOf, rectsOf, type Preview, type Rect } from "./pdfPreview";
+import {
+  pageOf,
+  rectsOf,
+  type Box,
+  type Preview,
+  type Rect,
+} from "./pdfPreview";
 
 export type PageMark = {
   start: number;
@@ -79,6 +85,47 @@ function PageCanvas({
 }
 
 /**
+ * The text of a page, invisible over its runs, so that the reader selects
+ * words where they see them. Each run is squeezed to its width on the page.
+ */
+function TextLayer({
+  boxes,
+  text,
+  high,
+}: {
+  boxes: Box[];
+  text: string;
+  high: number;
+}) {
+  const layer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    layer.current?.querySelectorAll<HTMLElement>("span").forEach((s) => {
+      const want = s.parentElement!.clientWidth * Number(s.dataset.w);
+      const has = s.scrollWidth;
+      s.style.transform = has && want ? "scaleX(" + want / has + ")" : "";
+    });
+  }, [boxes, text, high]);
+  return (
+    <div className="pdf-text" ref={layer} aria-hidden="true">
+      {boxes.map((b, i) => (
+        <span
+          key={i}
+          data-w={b.w}
+          style={{
+            left: b.x * 100 + "%",
+            top: b.y * 100 + "%",
+            height: b.h * 100 + "%",
+            fontSize: (b.h * high) / 1.15,
+          }}
+        >
+          {text.slice(b.start, b.end)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/**
  * The pages of a PDF, drawn as they come into view, with the review marks
  * over them. `cover` shows each protected value hidden under its label, as
  * a preview of the copy.
@@ -92,6 +139,8 @@ export function PdfPages({
   onScroll,
   onPage,
   onPick,
+  text,
+  onSelect,
 }: {
   preview: Preview;
   marks: PageMark[];
@@ -103,6 +152,10 @@ export function PdfPages({
   onPage?: (n: number) => void;
   /** A click on a value left readable. */
   onPick?: (start: number, end: number) => void;
+  /** The document text: laid over the pages, it can be selected. */
+  text?: string;
+  /** The mouse let go over the pages, after a selection perhaps. */
+  onSelect?: () => void;
 }) {
   const [width, setWidth] = useState(0);
   const [near, setNear] = useState<Set<number>>(() => new Set([0]));
@@ -156,6 +209,7 @@ export function PdfPages({
       ref={scroller}
       tabIndex={0}
       onScroll={scrolled}
+      onMouseUp={onSelect}
     >
       {preview.pages.map((p, n) => (
         <div
@@ -172,14 +226,19 @@ export function PdfPages({
             scale={scale}
             near={near.has(n)}
           />
+          {text && near.has(n) && (
+            <TextLayer boxes={p.boxes} text={text} high={p.height * scale} />
+          )}
           {pages[n].map((r, i) => {
             const covered = cover && r.kind === "prot";
             const high = r.h * p.height * scale;
-            // A label fits the value it hides: smaller type rather than
-            // letters cut off by the next word.
+            // A label fits the value it hides: smaller type first, down to
+            // a readable size, then the label widens past it.
             const room = r.w * p.width * scale - 4;
             const fit =
-              covered && r.label ? room / (r.label.length * 0.56) : high;
+              covered && r.label
+                ? Math.max(room / (r.label.length * 0.6), 7)
+                : high;
             const style = {
               left: r.x * 100 + "%",
               top: r.y * 100 + "%",

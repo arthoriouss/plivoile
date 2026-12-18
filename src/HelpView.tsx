@@ -62,9 +62,8 @@ const guides: Guide[] = [
       <>
         <ol>
           <li>
-            Ouvrez <strong>Décoder une réponse d’IA</strong>, choisissez le
-            projet (ou un coffre exporté), puis ajoutez le fichier ou le texte
-            renvoyé par l’IA.
+            Ouvrez <strong>Décoder</strong>, choisissez le projet (ou un coffre
+            exporté), puis ajoutez le fichier ou le texte renvoyé par l’IA.
           </li>
           <li>
             Plivoile remplace chaque code par sa valeur d’origine et affiche un

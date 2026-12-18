@@ -72,7 +72,10 @@ export function Updater({ busy }: { busy: boolean }) {
       {message && <small role="status">{message}</small>}
       {update &&
         (busy ? (
-          <small>Fermez la mission avant installation.</small>
+          <small>
+            Terminez d’abord la révision ou le décodage en cours, ou enregistrez
+            le projet.
+          </small>
         ) : (
           <button disabled={running} onClick={install}>
             Installer et relancer

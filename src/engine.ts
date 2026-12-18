@@ -851,9 +851,17 @@ export function restore(text: string, known: Entry[], required = true) {
 }
 // The values of the mission that a reply does not mention: an AI may have
 // dropped a person or a company.
-export function missing(spans: Span[], known: Entry[]) {
+// Values sent to the AI that its reply leaves out, once each. Only the codes
+// that left in a copy count: a value never sent cannot be missing.
+export function missing(spans: Span[], known: Entry[], sent?: Set<string>) {
   const back = new Set(spans.map((s) => s.entry.value));
-  return known.filter((e) => !back.has(e.value));
+  const seen = new Set<string>();
+  return known.filter((e) => {
+    if (back.has(e.value) || seen.has(e.value)) return false;
+    if (sent && !sent.has(e.token)) return false;
+    seen.add(e.value);
+    return true;
+  });
 }
 const names: Record<string, string> = {
   EMAIL: "E-mail",
@@ -900,7 +908,7 @@ const ordinary = new Set(
     "Le La Les Un Une Des Ce Cet Cette Ces Il Elle Ils Elles Nous Vous Je On " +
     "Au Aux Du De Et Ou Mais Donc Car Pour Par Dans Sur Sous Avec Sans Selon " +
     "Entre Vers Chez Depuis Pendant Après Avant Lors Ainsi Enfin Cependant " +
-    "Monsieur Madame Mademoiselle Maître Mme Mlle Objet Note Exercice Article " +
+    "Monsieur Madame Mademoiselle Messieurs Mesdames Maître Mme Mlle Objet Note Exercice Article " +
     "Annexe Contact Signé Fait Total Bilan Rapport Société Contrat Client " +
     "Direction Conseil France Paris Euro Euros " +
     // Headings of accounts and reports.

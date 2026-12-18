@@ -117,7 +117,7 @@ export function DecodeView({
   return (
     <div className="page decode">
       <header>
-        <h1>Décoder une réponse d’IA</h1>
+        <h1>Décoder</h1>
         <p>
           Plivoile remplace chaque marqueur connu par sa valeur d’origine, puis
           vous montre le rapport avant d’enregistrer la restitution.
@@ -315,7 +315,7 @@ export function DecodeView({
           disabled={pending || !replyReady || !vaultReady}
           onClick={decode}
         >
-          Décoder
+          Lancer le décodage
           <ArrowRight />
         </button>
         <small>
