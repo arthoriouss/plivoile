@@ -10,6 +10,8 @@ export default [
       "test-results/**",
       "src-tauri/**",
       "engine-stage/**",
+      ".claude/**",
+      ".github/modernize/**",
     ],
   },
   js.configs.recommended,
