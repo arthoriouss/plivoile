@@ -1340,6 +1340,7 @@ label.check input {
 }
 .checklist label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-height: 28px;
@@ -1355,13 +1356,17 @@ label.check input {
   overflow-y: auto;
 }
 .checklist .value {
+  flex: 1;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
+/* Under the value, aligned with it: a long note never squeezes the name. */
 .checklist .note {
-  margin-left: auto;
+  flex-basis: 100%;
+  margin: -4px 0 4px 24px;
   color: var(--sub);
   font-size: 0.8rem;
-  text-align: right;
+  line-height: 1.35;
 }
 .checklist .actions {
   display: flex;
