@@ -3,7 +3,14 @@ import { maxText, tooLong, type Entry } from "./engine";
 import { residualCheck, residuals, uncoded } from "./residuals";
 import { readDocx } from "./docx";
 import { readXlsx } from "./xlsx";
-import { fail, maxOfficeFile, type Office, type Written } from "./ooxml";
+import {
+  fail,
+  maxOfficeFile,
+  packageText,
+  type Office,
+  type Written,
+} from "./ooxml";
+import type { CopyText } from "./recheck";
 const ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
 export type Run = {
@@ -130,14 +137,16 @@ export function textCopy(text: string, protect: string[]): Written {
   };
 }
 
-// Inspect the serialized copy before recording the project or opening a save dialog.
+// Inspect the serialized copy before recording the project or opening a save
+// dialog. Returns the text read back, every part of it, for the recheck.
 export async function verifyCopy(
   blob: Blob,
   format: "txt" | Office["format"],
   expected: string,
   active: Entry[],
-) {
+): Promise<CopyText> {
   let actual: string;
+  let hidden: string | undefined;
   try {
     if (format === "txt")
       actual = new TextDecoder("utf-8", {
@@ -149,8 +158,10 @@ export async function verifyCopy(
       if (format === "pdf") {
         const { copyPageTexts } = await import("./pdfRead");
         actual = (await copyPageTexts(bytes)).join("\n\n");
-      } else
+      } else {
         actual = (format === "docx" ? readDocx(bytes) : readXlsx(bytes)).text;
+        hidden = packageText(bytes);
+      }
     }
   } catch {
     return fail("Impossible de relire la copie générée. Export bloqué.");
@@ -161,4 +172,5 @@ export async function verifyCopy(
     fail(
       "Une variante d’une valeur protégée subsiste dans la copie. Vérifiez la casse, les accents et les espaces dans l’original, puis ajoutez la variante à protéger. Export bloqué.",
     );
+  return { text: actual, ...(hidden !== undefined && { hidden }) };
 }

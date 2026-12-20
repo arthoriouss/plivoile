@@ -134,6 +134,14 @@ describe("historique des missions", () => {
     await expect(
       store.save({ ...named, sent: [42] as unknown as string[] }),
     ).rejects.toThrow();
+    // Values a recheck found and the user left visible stay with it.
+    const cleared = { ...named, cleared: ["contact@exemple.invalid"] };
+    await store.save(cleared);
+    expect((await store.list()).missions).toEqual([cleared]);
+    await expect(store.save({ ...named, cleared: [""] })).rejects.toThrow();
+    await expect(
+      store.save({ ...named, cleared: "x" as unknown as string[] }),
+    ).rejects.toThrow();
     await expect(
       store.save({ ...named, events: [{ ...m.events[0], file: "../x" }] }),
     ).rejects.toThrow();
