@@ -340,7 +340,7 @@ describe("contrôle à l’export", () => {
     );
     await expect(
       verifyCopy(written.blob, "docx", copy, all),
-    ).resolves.toBeUndefined();
+    ).resolves.toMatchObject({ text: copy });
     const half = transform(text, locate(text, [gaston]));
     expect(leftovers(half, [gaston])).not.toEqual([]);
   });
