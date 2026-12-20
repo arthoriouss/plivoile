@@ -1527,8 +1527,13 @@ label.check input {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.export-failure li button {
+.export-failure li button,
+.export-failure li .found-actions {
   flex: none;
+}
+.export-failure .found-actions {
+  display: flex;
+  gap: 6px;
 }
 
 /* Dialogs */
@@ -2410,6 +2415,22 @@ label.check input {
 }
 .privacy-check svg {
   color: var(--ok);
+}
+.privacy-check + .privacy-check {
+  margin-top: 4px;
+}
+.privacy-recheck {
+  margin: 4px 0;
+}
+.privacy-recheck summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--risk-ink);
+}
+.privacy-recheck ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
 }
 .privacy-warning {
   margin-top: 10px;

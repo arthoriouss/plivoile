@@ -96,6 +96,8 @@ function App() {
   const [exportOf, setExportOf] = useState<Mission | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [known, setKnown] = useState<Entry[]>([]);
+  // Values a recheck found and a person left visible, kept with the project.
+  const [cleared, setCleared] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
   const [notice, setNotice] = useState("");
   const [password, setPassword] = useState("");
@@ -114,9 +116,9 @@ function App() {
   const picker = useRef<HTMLInputElement>(null);
   // Latest values for the hybrid analysis that resolves after a render.
   const run = useRef(0);
-  const latest = useRef({ job, known });
+  const latest = useRef({ job, known, cleared });
   useEffect(() => {
-    latest.current = { job, known };
+    latest.current = { job, known, cleared };
   });
   // Load the local engine at launch: its model takes about half a minute.
   const warming = useRef<Promise<void> | undefined>(undefined);
@@ -191,6 +193,9 @@ function App() {
       ...base,
       updated: now,
       entries: latest.current.known,
+      ...((base.cleared || latest.current.cleared.length) && {
+        cleared: latest.current.cleared,
+      }),
       ...((base.sent || sent?.length) && {
         sent: [...new Set([...(base.sent ?? []), ...(sent ?? [])])],
       }),
@@ -241,6 +246,7 @@ function App() {
     mission.current = open;
     setMissionId(open.id);
     setKnown(open.entries);
+    setCleared(open.cleared ?? []);
     setJob(null);
     setDraft("");
     setPage(restoring ? "decode" : "home");
@@ -448,6 +454,7 @@ function App() {
     mission.current = null;
     setMissionId(null);
     setKnown([]);
+    setCleared([]);
     setJob(null);
     setDraft("");
     setPage("home");
@@ -473,6 +480,7 @@ function App() {
       mission.current = null;
       setMissionId(null);
       setKnown(next);
+      setCleared([]);
       logActivity({ action: "coffre-ouvert", values: next.length });
       setJob(null);
       setDraft("");
@@ -948,6 +956,12 @@ function App() {
           <Review
             job={job}
             mission={known}
+            cleared={cleared}
+            onClear={(value) =>
+              setCleared((all) =>
+                all.includes(value) ? all : [...all, value].slice(-maxValues),
+              )
+            }
             missionId={missionId}
             record={record}
             kept={store?.persistent !== false}

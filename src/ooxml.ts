@@ -305,6 +305,44 @@ function values(xml: string) {
   return out.join("\u0000");
 }
 
+/**
+ * Every text a written package holds, one value per line, for the recheck
+ * of the copy: text nodes of all XML parts, attribute values that can hold
+ * a word or a number, and external link targets. Namespaces, internal
+ * relationships and content types are structure, not text.
+ */
+export function packageText(data: Uint8Array) {
+  let files: Record<string, Uint8Array>;
+  try {
+    files = unzipSync(data);
+  } catch {
+    return invalid();
+  }
+  const out: string[] = [];
+  for (const [name, bytes] of Object.entries(files)) {
+    if (!isXml(name) || name === "[Content_Types].xml") continue;
+    const xml = utf8(bytes);
+    const rels = name.endsWith(".rels");
+    for (const t of scan(xml)) {
+      if (t.kind === "text") {
+        if (!rels) out.push(decode(xml.slice(t.start, t.end)));
+        continue;
+      }
+      if (t.kind === "close" || !t.attrs) continue;
+      const attrs = attributes(t);
+      const external = attrs.some(
+        (a) => a.name === "TargetMode" && a.value === "External",
+      );
+      for (const a of attrs) {
+        if (a.name === "xmlns" || a.name.startsWith("xmlns:")) continue;
+        if (rels ? external && a.name === "Target" : a.value.length >= 6)
+          out.push(a.value);
+      }
+    }
+  }
+  return [...new Set(out)].join("\n");
+}
+
 // ---------------------------------------------------------------------------
 // Image metadata (camera, author, location) goes; pixels stay.
 export const images = /\.(?:png|jpe?g|gif|bmp|tiff?|emf|wmf|svg|webp)$/i;

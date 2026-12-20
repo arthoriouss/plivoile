@@ -41,6 +41,7 @@ import {
 } from "./engine";
 import { textCopy, verifyCopy, type Source } from "./documents";
 import { leftovers, type Leftover } from "./residuals";
+import { recheck, type Finding } from "./recheck";
 import {
   formEntry,
   nameForms,
@@ -150,6 +151,10 @@ type Props = {
   ) => Promise<{ originalsLost: boolean }>;
   // False when the history only lasts for this session.
   kept: boolean;
+  // Values a recheck of a copy found and the user left visible, in this
+  // project: no longer findings.
+  cleared: string[];
+  onClear: (value: string) => void;
   onExit: () => void;
   onAdd: (...added: Entry[]) => void;
   onMessage: (m: string) => void;
@@ -160,11 +165,40 @@ type View = "original" | "split" | "copy";
 const zooms = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 const count = (n: number, word: string) => n + " " + word + (n > 1 ? "s" : "");
+// Kinds and numbers only: the values are listed below the message.
+const foundNames: Record<string, [string, string]> = {
+  EMAIL: ["adresse e-mail", "adresses e-mail"],
+  TEL: ["numéro de téléphone", "numéros de téléphone"],
+  IBAN: ["IBAN", "IBAN"],
+  NIR: ["numéro de sécurité sociale", "numéros de sécurité sociale"],
+  TVA: ["numéro de TVA", "numéros de TVA"],
+  SIREN: ["SIREN", "SIREN"],
+  SIRET: ["SIRET", "SIRET"],
+};
+function recheckMessage(found: Finding[]) {
+  const kinds = new Map<string, number>();
+  for (const f of found) kinds.set(f.kind, (kinds.get(f.kind) ?? 0) + 1);
+  const parts = [...kinds].map(([kind, n]) => {
+    const [one, many] = foundNames[kind] ?? [kindName(kind), kindName(kind)];
+    return n + " " + (n > 1 ? many : one);
+  });
+  const list =
+    parts.length > 1
+      ? parts.slice(0, -1).join(", ") + " et " + parts.at(-1)
+      : parts[0];
+  return (
+    "Revérification de la copie : les règles retrouvent " +
+    list +
+    " en clair, sans décision de votre part. Protégez chaque valeur, ou laissez-la visible s’il s’agit d’une donnée sans risque. Export bloqué."
+  );
+}
 type Failure = {
   // The protection the export was refused for: a change makes it stale.
   for: Span[];
   message: string;
   left?: ReturnType<typeof leftovers>;
+  // Identifiers the recheck of the written copy found, never decided.
+  found?: Finding[];
 };
 
 function Sheet({
@@ -208,6 +242,8 @@ export function Review({
   missionId,
   record,
   kept,
+  cleared,
+  onClear,
   onExit,
   onAdd,
   onMessage,
@@ -443,6 +479,25 @@ export function Review({
   ].filter(([v]) => !entries.some((e) => e.value === v));
   function protectVariants() {
     onAdd(...variantEntries(refused?.left ?? [], entries));
+  }
+  // What the recheck still holds against the copy: a value left visible
+  // since is settled.
+  const found = (refused?.found ?? []).filter(
+    (f) => !cleared.includes(f.value),
+  );
+  // A value found again is protected like any other, then the export
+  // starts again on the new protection.
+  function protectFound(f: Finding) {
+    again.current = true;
+    resume.current = true;
+    onAdd(makeEntry(f.value, f.kind));
+  }
+  function showFound(value: string) {
+    const at = find(source.text, value)[0];
+    if (at === undefined) return;
+    const end = at + value.length;
+    if (!paged || !revealPage(panes(), preview, at, end))
+      spotlight([sheetLeft.current, sheetRight.current], at, end);
   }
   // What a reply leaves out, and the codes the AI had reshaped.
   const absent = useMemo(
@@ -769,7 +824,24 @@ export function Review({
         written?.blob ?? new Blob([text], { type: "text/plain;charset=utf-8" });
       const format = textOut ? "docx" : (office?.format ?? "txt");
       if (!back) {
-        await verifyCopy(blob, format, text, active);
+        const read = await verifyCopy(blob, format, text, active);
+        // A second reading of the copy as written, by the rules: what no
+        // one detected nor decided. Verified identifiers stop the export.
+        const { blocking, review } = recheck(read, [
+          ...entries.map((e) => e.value),
+          ...dismissed,
+          ...hints,
+          ...(job.visible ?? []),
+          ...(job.withheld?.map((w) => w.value) ?? []),
+          ...exceptions.map((e) => e.value),
+          ...cleared,
+        ]);
+        if (blocking.length)
+          return setFailure({
+            for: spans,
+            message: recheckMessage(blocking),
+            found: blocking,
+          });
         const stats = summarizePrivacy(source.text, spans, [
           ...visible.map((e) => e.value),
           ...dismissed,
@@ -798,6 +870,7 @@ export function Review({
             copy: { pdf, text },
             stats,
             format,
+            review,
             connection:
               connected === null
                 ? "unknown"
@@ -1624,6 +1697,51 @@ export function Review({
                     <li>Et {refused.left.length - 5} autres.</li>
                   )}
                 </ul>
+              )}
+              {!!found.length && (
+                <ul aria-label="Données retrouvées dans la copie">
+                  {found.slice(0, 5).map((f) => (
+                    <li key={f.value}>
+                      <span>
+                        « {f.value} » ({kindName(f.kind)})
+                        {f.count
+                          ? f.count > 1
+                            ? " : " + f.count + " fois dans le texte"
+                            : ""
+                          : " : hors du texte affiché (lien, propriété ou partie annexe)"}
+                      </span>
+                      <span className="found-actions">
+                        {f.count > 0 &&
+                          find(source.text, f.value).length > 0 && (
+                            <button
+                              className="secondary"
+                              onClick={() => showFound(f.value)}
+                            >
+                              Afficher
+                            </button>
+                          )}
+                        <button
+                          className="secondary"
+                          onClick={() => protectFound(f)}
+                        >
+                          Protéger
+                        </button>
+                        <button
+                          className="secondary"
+                          onClick={() => onClear(f.value)}
+                        >
+                          Laisser visible
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                  {found.length > 5 && <li>Et {found.length - 5} autres.</li>}
+                </ul>
+              )}
+              {!!refused.found?.length && !found.length && (
+                <p>
+                  Valeurs laissées visibles pour ce projet. Relancez l’export.
+                </p>
               )}
               {!!variants.length && (
                 <button className="secondary full" onClick={protectVariants}>

@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 import type { Analysis } from "./hybrid";
 import type { summarizePrivacy } from "./privacyStats";
+import { kindName } from "./engine";
+import type { Finding } from "./recheck";
 
 export type Confirmation = {
   stats: ReturnType<typeof summarizePrivacy>;
@@ -17,6 +19,8 @@ export type Confirmation = {
   /** The copy as written: its pages for a PDF, else its text. */
   copy: { pdf?: Preview; text: string };
   connection: "connected" | "unknown" | "local";
+  /** What the rules found again in the copy, not blocking: to review. */
+  review: Finding[];
   decide: (confirmed: boolean) => void;
 };
 
@@ -41,7 +45,7 @@ export function PrivacySummary({
   dropped: number;
   kept: boolean;
 }) {
-  const { stats, format, connection, decide, copy } = summary;
+  const { stats, format, connection, decide, copy, review } = summary;
   const title = useRef<HTMLHeadingElement>(null);
   const pages = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -122,6 +126,34 @@ export function PrivacySummary({
             <Check aria-hidden="true" />
             Copie relue · aucun résidu détecté pour les valeurs protégées
           </div>
+          {review.length ? (
+            <details className="privacy-recheck">
+              <summary>
+                Copie revérifiée · {review.length}{" "}
+                {review.length > 1 ? "éléments" : "élément"} à vérifier
+              </summary>
+              <p className="sub">
+                Les règles repèrent ici des mots qui pourraient désigner une
+                personne, une société ou un lieu. Rien ne bloque l’export :
+                revenez à la révision pour les protéger si besoin.
+              </p>
+              <ul>
+                {review.slice(0, 8).map((f) => (
+                  <li key={f.value}>
+                    « {f.value} »{" "}
+                    {f.kind !== "LIBRE" && "(" + kindName(f.kind) + ")"}
+                  </li>
+                ))}
+                {review.length > 8 && <li>Et {review.length - 8} autres.</li>}
+              </ul>
+            </details>
+          ) : (
+            <div className="privacy-check">
+              <Check aria-hidden="true" />
+              Copie revérifiée · aucune donnée identifiante repérée par les
+              règles
+            </div>
+          )}
           {!kept && (
             <p className="sub">
               Coffre temporaire. Exportez-le séparément avant de fermer la
