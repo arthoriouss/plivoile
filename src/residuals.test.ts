@@ -55,7 +55,7 @@ describe("contrôle de la copie produite", () => {
   it("accepte une copie vérifiée sans modifier les correspondances", async () => {
     await expect(
       verifyCopy(word([[{ text: name.token }]]), "docx", name.token, [name]),
-    ).resolves.toBeUndefined();
+    ).resolves.toMatchObject({ text: name.token });
     expect(name.value).toBe("Éloïse d’Orme");
   });
 });

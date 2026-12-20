@@ -38,6 +38,9 @@ export type Mission = {
   done?: boolean;
   // Codes that left in a copy: a reply is checked against them only.
   sent?: string[];
+  // Values the recheck of a copy found and a person left visible: no
+  // longer findings in this project's copies. Confidential, sealed here.
+  cleared?: string[];
 };
 export type Backend = {
   list(): Promise<[string, Uint8Array][]>;
@@ -83,6 +86,12 @@ function checked(id: string, value: unknown): Mission {
       (!Array.isArray(m.sent) ||
         m.sent.length > maxValues ||
         !m.sent.every((t) => typeof t === "string" && t.length <= 64))) ||
+    (m.cleared !== undefined &&
+      (!Array.isArray(m.cleared) ||
+        m.cleared.length > maxValues ||
+        !m.cleared.every(
+          (v) => typeof v === "string" && v.length > 0 && v.length <= 1000,
+        ))) ||
     !number(m.created) ||
     !number(m.updated) ||
     !Array.isArray(m.events) ||

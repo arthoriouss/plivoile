@@ -2066,3 +2066,78 @@ test("le récapitulatif attend la confirmation et recalcule les choix au clavier
   await file;
   expect(downloads).toBe(1);
 });
+
+// A Word file whose link shows a neutral text and points to an e-mail
+// address that the review never shows: only the recheck of the copy sees it.
+async function linkedWord() {
+  const parts = unzipSync(
+    new Uint8Array(
+      await word([
+        [{ text: "M. Jean Martin, " }, { text: "écrire au cabinet" }],
+      ]).arrayBuffer(),
+    ),
+  );
+  const rel =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  parts["word/document.xml"] = strToU8(
+    strFromU8(parts["word/document.xml"])
+      .replace("<w:document ", `<w:document xmlns:r="${rel}" `)
+      .replace(
+        /(<w:r><w:rPr><\/w:rPr><w:t xml:space="preserve">écrire au cabinet<\/w:t><\/w:r>)/,
+        '<w:hyperlink r:id="rId7">$1</w:hyperlink>',
+      ),
+  );
+  parts["word/_rels/document.xml.rels"] = strToU8(
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId7" Type="${rel}/hyperlink" Target="mailto:contact@cabinet-exemple.invalid" TargetMode="External"/></Relationships>`,
+  );
+  return Buffer.from(zipSync(parts));
+}
+
+test("la revérification bloque un e-mail caché dans un lien, puis le protège", async ({
+  page,
+}) => {
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
+    name: "lien.docx",
+    mimeType: "application/octet-stream",
+    buffer: await linkedWord(),
+  });
+  await button(page, "Exporter la copie").click();
+  const alert = page.locator(".export-failure");
+  await expect(alert).toBeFocused();
+  await expect(alert).toContainText(
+    "Revérification de la copie : les règles retrouvent 1 adresse e-mail en clair",
+  );
+  await expect(alert).toContainText("« contact@cabinet-exemple.invalid »");
+  await expect(alert).toContainText("hors du texte affiché");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // Protected, the export starts again by itself.
+  const saved = page.waitForEvent("download");
+  await alert.getByRole("button", { name: "Protéger", exact: true }).click();
+  await expect(page.locator(".privacy-check").last()).toContainText(
+    "Copie revérifiée",
+  );
+  await button(page, "Enregistrer la copie").click();
+  const docx = await readFile(await (await saved).path());
+  const out = unzipSync(docx);
+  const rels = strFromU8(out["word/_rels/document.xml.rels"]);
+  expect(rels).toMatch(/mailto:\[\[EMAIL_[0-9A-F]{12}\]\]/);
+  expect(strFromU8(out["word/document.xml"])).not.toMatch(/Jean|Martin/);
+});
+
+test("la revérification accepte un faux positif laissé visible", async ({
+  page,
+}) => {
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
+    name: "lien.docx",
+    mimeType: "application/octet-stream",
+    buffer: await linkedWord(),
+  });
+  await button(page, "Exporter la copie").click();
+  const alert = page.locator(".export-failure");
+  await expect(alert).toBeFocused();
+  await alert.getByRole("button", { name: "Laisser visible" }).click();
+  await expect(alert).toContainText("Relancez l’export");
+  const [docx] = await download(page, "Exporter la copie");
+  const rels = strFromU8(unzipSync(docx)["word/_rels/document.xml.rels"]);
+  expect(rels).toContain("mailto:contact@cabinet-exemple.invalid");
+});
