@@ -630,12 +630,26 @@ export function Review({
   const unticked = (h: string) => flipped.includes(h) !== offByDefault(h);
   const leaving = hints.filter(unticked).length;
   const plural = (n: number, word: string) => word + (n > 1 ? "s" : "");
-  // "Autre forme de Personne 1 · aussi un mot courant".
-  const formNote = (form: NameForm) =>
-    (form.persons.length === 1
-      ? "Autre forme de " + label(form.persons[0])
-      : "Autre forme de " + form.persons.map((p) => label(p)).join(" ou de ")) +
-    (form.flag ? " · " + flags[form.flag] : "");
+  // "Autre forme de Personne 1 · aussi un mot courant". A surname many
+  // protected people share names two of them and counts the rest.
+  const formNote = (form: NameForm) => {
+    const people = form.persons.map((p) => label(p));
+    if (people.length > 2)
+      return (
+        "Commun à " +
+        people.length +
+        " personnes protégées : " +
+        people.slice(0, 2).join(", ") +
+        " et " +
+        plural(people.length - 2, people.length - 2 + " autre") +
+        (form.flag && form.flag !== "shared" ? " · " + flags[form.flag] : "")
+      );
+    return (
+      "Autre forme de " +
+      people.join(" ou de ") +
+      (form.flag ? " · " + flags[form.flag] : "")
+    );
+  };
   function applyAll() {
     const keep = hints.filter((h) => !unticked(h));
     const leave = hints.filter(unticked);

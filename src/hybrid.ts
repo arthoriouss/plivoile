@@ -137,12 +137,17 @@ function advisory(text: string, c: Candidate) {
   if (c.kind === "DOB") return !birth.test(text.slice(0, c.start));
   return (c.kind === "PER" || c.kind === "ORG") && !/\p{Lu}/u.test(value);
 }
-// A name made only of generic words is not a value at all, nor a place
-// without any capital ("le", "la direction").
+// An article alone is never a value, whatever proposed it: "Le" at the start
+// of a sentence would otherwise mask every "le" of the document.
+const articles = new Set("le la les l un une des du de d".split(" "));
+// A name or a place made only of generic words is not a value at all, nor a
+// place without any capital ("le", "la direction", "Le", "La Direction").
 const genericName = (text: string, c: Candidate) => {
-  if (!modelOnly(c)) return false;
   const value = text.slice(c.start, c.end);
-  if (c.kind === "LOC") return !/\p{Lu}/u.test(value);
+  if (words(value).every((w) => articles.has(w))) return true;
+  if (!modelOnly(c)) return false;
+  if (c.kind === "LOC")
+    return !/\p{Lu}/u.test(value) || words(value).every((w) => generic.has(w));
   return (
     (c.kind === "PER" || c.kind === "ORG") &&
     words(value).every((w) => generic.has(w))
