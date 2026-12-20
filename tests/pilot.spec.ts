@@ -2114,6 +2114,32 @@ test("les autres formes d’une personne protégée sont proposées, liées et r
   expect(back.toString()).toBe(original);
 });
 
+test("un nom partagé par plusieurs personnes reste lisible dans la liste", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 760, height: 900 });
+  await page
+    .getByLabel("Texte", { exact: true })
+    .fill(
+      "Présents : M. Gaston Pellerin, M. Yannick Kerbrat, Mme Soizic Kerbrat et M. Loïc Kerbrat.\n" +
+        "Le dossier KERBRAT est clos. Visa : Pellerin.",
+    );
+  await button(page, "Analyser").click();
+  const group = page.locator(".checklist").getByRole("group", {
+    name: /Autres formes des personnes protégées/,
+  });
+  const item = group.getByRole("listitem").filter({ hasText: /^KERBRAT/ });
+  await expect(item).toContainText(
+    "Commun à 3 personnes protégées : Personne 2, Personne 3 et 1 autre",
+  );
+  await expect(item).not.toContainText(" ou de ");
+  // The note sits under the value: the name keeps its width.
+  const value = await item.locator(".value").boundingBox();
+  const note = await item.locator(".note").boundingBox();
+  expect(value!.height).toBeLessThan(30);
+  expect(note!.y).toBeGreaterThan(value!.y);
+});
+
 test("une autre forme laissée de côté reste visible si l’utilisateur le choisit", async ({
   page,
 }) => {
