@@ -260,6 +260,35 @@ describe("hybrid candidates", () => {
     ]);
   });
 
+  it("never protects an article, even capitalised at a sentence start", () => {
+    const page =
+      "Le chiffre d'affaires progresse. Le résultat suit. " +
+      "La Direction se réunit à La Rochelle, chez le client. " +
+      "Signé : Yannick Kerbrat.";
+    const span = (value: string, kind: string, sources: string[]) => {
+      const start = page.indexOf(value);
+      return { start, end: start + value.length, kind, sources } as Candidate;
+    };
+    const merged = mergeCandidates(
+      page,
+      [],
+      [
+        span("Le", "LOC", ["gliner-multi-v21"]),
+        // Two detectors agreeing on an article is still not a value.
+        span("La", "ORG", ["gliner-multi-v21", "fr-rules"]),
+        span("La Direction", "LOC", ["gliner-multi-v21"]),
+        span("La Rochelle", "LOC", ["gliner-multi-v21"]),
+        span("Yannick Kerbrat", "PER", ["gliner-multi-v21"]),
+      ],
+    );
+    expect(merged.entries.map((e) => e.value)).toEqual(["Yannick Kerbrat"]);
+    // A real place keeps being offered; generic words are not.
+    expect(merged.hints).toEqual(["La Rochelle"]);
+    const out = transform(page, locate(page, merged.entries));
+    expect(out).toContain("Le chiffre d'affaires");
+    expect(out).toContain("chez le client");
+  });
+
   it("still masks a detector's value that is also a common word", () => {
     const page = "Signé : Martin Blanc. Un mur blanc.";
     const start = page.indexOf("Martin Blanc");
