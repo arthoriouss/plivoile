@@ -1,17 +1,6 @@
 import { identifier, inWord, type Entry } from "./engine";
-
-// For refusal only. Never use these comparisons to choose a replacement.
-function normalize(text: string) {
-  return text
-    .normalize("NFKD")
-    .toLowerCase()
-    .replace(/\p{M}+/gu, "")
-    .replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/gu, "")
-    .replace(/[’ʼ]/gu, "'")
-    .replace(/[‐‑–]/gu, "-")
-    .replace(/\s+/gu, " ")
-    .trim();
-}
+import { letterClass, normalize } from "./folding";
+import { nameForms, type NameForm } from "./nameForms";
 
 // Match regrouped digits in identifiers without joining unrelated words.
 function digits(text: string) {
@@ -107,32 +96,48 @@ export function residuals(text: string, entries: Entry[]) {
 
 /** The residual values of a copy, each with the forms that can be
  * protected in its place (see variantsOf). */
-export function leftovers(text: string, entries: Entry[]) {
+export type Leftover = {
+  entry: Entry;
+  // The forms to protect as values of their own, restored as written.
+  variants: string[];
+  // Set when the variants are other forms of a protected person: "M.
+  // PELLERIN" for "Gaston Pellerin".
+  forms?: NameForm[];
+};
+/**
+ * The protected values still readable in a copy, each with the forms it is
+ * written under, then the people still readable under another form: their
+ * surname alone, an initial, capitals. `allowed`: the values the user left
+ * visible.
+ */
+export function leftovers(
+  text: string,
+  entries: Entry[],
+  allowed: string[] = [],
+): Leftover[] {
   const left = residuals(text, entries);
-  if (!left.length) return [];
-  const plain = masked(text, entries);
-  return left.map((entry) => ({
+  const plain = left.length ? masked(text, entries) : text;
+  const out: Leftover[] = left.map((entry) => ({
     entry,
     variants: variantsOf(plain, entry.value),
   }));
+  const people = new Map<string, Leftover & { forms: NameForm[] }>();
+  for (const form of nameForms(text, entries)) {
+    if (allowed.includes(form.value)) continue;
+    const person = form.persons[0];
+    const item = people.get(person.token) ?? {
+      entry: person,
+      variants: [],
+      forms: [],
+    };
+    item.variants.push(form.value);
+    item.forms.push(form);
+    people.set(person.token, item);
+  }
+  return [...out, ...people.values()];
 }
 
 const invisible = "[\\p{M}\\u00ad\\u200b-\\u200d\\u2060\\ufeff]*";
-let letters: Map<string, string> | undefined;
-// Every Latin character a folded letter stands for: "e" covers "é", "È"…
-function letterClass(base: string) {
-  if (!letters) {
-    const groups = new Map<string, string[]>();
-    for (let c = 0x41; c <= 0x24f; c++) {
-      const ch = String.fromCodePoint(c);
-      const folded = normalize(ch);
-      if (folded.length === 1 && /\p{L}/u.test(ch))
-        groups.set(folded, [...(groups.get(folded) ?? []), ch]);
-    }
-    letters = new Map([...groups].map(([k, v]) => [k, "[" + v.join("") + "]"]));
-  }
-  return letters.get(base);
-}
 
 /**
  * The exact forms of the document that the refusal check reads as `value`
