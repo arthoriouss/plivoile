@@ -260,6 +260,35 @@ describe("hybrid candidates", () => {
     ]);
   });
 
+  it("keeps a labelled registry number under its own kind", () => {
+    const page =
+      "Orme Transports SAS — SIREN 848 316 709 — SIRET 84831670992095. " +
+      "Dossier : REF-2025-114.";
+    const span = (value: string, kind: string) => {
+      const start = page.indexOf(value);
+      return {
+        start,
+        end: start + value.length,
+        kind,
+        sources: ["presidio-business-fr"],
+      } as Candidate;
+    };
+    const merged = mergeCandidates(page, detect(page), [
+      span("SIREN 848 316 709", "REF"),
+      span("REF-2025-114", "REF"),
+    ]);
+    const kinds = Object.fromEntries(
+      merged.entries.map((e) => [e.value, e.kind]),
+    );
+    expect(kinds["848 316 709"]).toBe("SIREN");
+    expect(kinds["REF-2025-114"]).toBe("REF");
+    expect(merged.entries.map((e) => e.value)).not.toContain(
+      "SIREN 848 316 709",
+    );
+    const out = transform(page, locate(page, merged.entries));
+    expect(out).toMatch(/SIREN \[\[SIREN_[0-9A-F]{12}\]\]/);
+  });
+
   it("never protects an article, even capitalised at a sentence start", () => {
     const page =
       "Le chiffre d'affaires progresse. Le résultat suit. " +
