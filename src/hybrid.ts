@@ -171,7 +171,9 @@ const numeric = new Set(["IBAN", "SIRET", "SIREN", "TVA", "TEL", "NIR"]);
 export function trimCandidate(text: string, c: Candidate): Candidate | null {
   let start = c.start;
   const value = () => text.slice(start, c.end);
-  const label = numeric.has(c.kind) ? leadingLabel : null;
+  // Any kind but a person: a reference proposed as "SIREN 848 316 709"
+  // would otherwise swallow the SIREN the rules found, label included.
+  const label = c.kind === "PER" ? null : leadingLabel;
   const prefix =
     (label && label.exec(value())) ??
     (c.kind === "PER" ? civility.exec(value()) : null);
