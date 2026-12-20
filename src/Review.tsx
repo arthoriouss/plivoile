@@ -40,8 +40,22 @@ import {
   type Term,
 } from "./engine";
 import { textCopy, verifyCopy, type Source } from "./documents";
-import { leftovers } from "./residuals";
+import { leftovers, type Leftover } from "./residuals";
 import { recheck, type Finding } from "./recheck";
+import {
+  formEntry,
+  nameForms,
+  personLike,
+  relatedEntry,
+  type NameForm,
+} from "./nameForms";
+
+// Why the other form of a person is left unticked, for the list.
+const flags: Record<NonNullable<NameForm["flag"]>, string> = {
+  common: "aussi un mot ou un prénom courant",
+  shared: "commun à plusieurs personnes protégées",
+  given: "prénom seul",
+};
 import { connector } from "./connector";
 import { PrivacySummary, type Confirmation } from "./PrivacySummary";
 import { summarizePrivacy } from "./privacyStats";
@@ -55,8 +69,27 @@ export const aiBrief =
   "1. Recopie chaque code à l’identique, crochets compris, sans espace ni mise en forme à l’intérieur.\n" +
   "2. Ne traduis pas, n’abrège pas, n’accorde pas et ne fusionne jamais deux codes ; n’en invente aucun.\n" +
   "3. Pour désigner une personne, une société ou un lieu, réutilise son code plutôt qu’un pronom ou une description.\n" +
+  "Des codes dont l’identifiant commence par les mêmes huit caractères, comme [[PER_1A2B3C4D…]] et [[NOM_1A2B3C4D…]], désignent la même personne ou la même donnée écrite autrement (nom seul, initiale, majuscules) : garde chaque code tel quel.\n" +
   "4. Ne cherche pas à deviner la valeur d’origine d’un code.\n" +
   "Les montants ne sont pas masqués : tu peux calculer avec.";
+// The entries protecting the forms a copy left readable, each restored as
+// written: in the family of the value or person it belongs to.
+function variantEntries(left: Leftover[], known: Entry[]) {
+  const out: Entry[] = [];
+  const seen = new Set(known.map((e) => e.value));
+  for (const { entry, variants, forms } of left)
+    for (const value of variants) {
+      if (seen.has(value)) continue;
+      seen.add(value);
+      const form = forms?.find((f) => f.value === value);
+      out.push(
+        form
+          ? formEntry(form, [...known, ...out])
+          : relatedEntry(entry, value, entry.kind, [...known, ...out]),
+      );
+    }
+  return out;
+}
 // Where a reply breaks, as a line and an excerpt the user can search for.
 function located(text: string, e: unknown) {
   const message = e instanceof Error ? e.message : String(e);
@@ -328,6 +361,7 @@ export function Review({
     hits,
     counts,
     left: exceptions,
+    forms,
   } = useMemo(() => {
     const text = source.text;
     const active = entries.filter((e) => !ignored.includes(e.token));
@@ -364,8 +398,23 @@ export function Review({
     } catch (e) {
       problem = located(text, e);
     }
+    // The other forms of the protected people come first: "M. PELLERIN"
+    // for "Gaston Pellerin".
+    const found = back
+      ? []
+      : nameForms(text, active, spans).filter(
+          (f) =>
+            !dismissed.includes(f.value) &&
+            // A category the settings only signal stays theirs to settle.
+            !job.withheld?.some((w) => w.value === f.value) &&
+            !leftFolded.has(fold(f.value)) &&
+            !visible.some((e) => e.value === f.value),
+        );
+    const forms = new Map(found.map((f) => [f.value, f]));
     // A suggestion already hidden wherever it appears has nothing to decide.
-    const offered = hints.filter((h) => outside(text, spans, h));
+    const offered = [...new Set([...forms.keys(), ...hints])].filter((h) =>
+      outside(text, spans, h),
+    );
     const hits: Hit[] = back
       ? spans.map((s) => ({ ...s, kind: "prot" as const }))
       : marks(
@@ -389,6 +438,7 @@ export function Review({
       hits,
       counts,
       left,
+      forms,
     };
   }, [
     source.text,
@@ -428,7 +478,7 @@ export function Review({
     ),
   ].filter(([v]) => !entries.some((e) => e.value === v));
   function protectVariants() {
-    onAdd(...variants.map(([v, kind]) => makeEntry(v, kind)));
+    onAdd(...variantEntries(refused?.left ?? [], entries));
   }
   // What the recheck still holds against the copy: a value left visible
   // since is settled.
@@ -522,7 +572,15 @@ export function Review({
       );
     if (entries.some((e) => e.value === value))
       return onMessage("Cette valeur figure déjà dans la liste.");
-    onAdd(makeEntry(value, kind));
+    const form = forms.get(value);
+    onAdd(
+      form
+        ? formEntry(form, entries)
+        : makeEntry(
+            value,
+            kind ?? (personLike(source.text, value) ? "PER" : undefined),
+          ),
+    );
     setPicked("");
     window.getSelection()?.removeAllRanges();
   }
@@ -533,30 +591,38 @@ export function Review({
       : undefined;
   // The kind a suggestion is protected as.
   const kindOf = (value: string) =>
-    job.withheld?.find((w) => w.value === value)?.kind ?? hintKind(value);
+    forms.get(value)?.kind ??
+    job.withheld?.find((w) => w.value === value)?.kind ??
+    hintKind(value);
   // The suggestions by group, in the order of the list.
   const sorted = useMemo(() => {
     const by = new Map<string, string[]>();
     for (const h of hints) {
       const kind = job.withheld?.find((w) => w.value === h)?.kind;
       const model = hintKind(h);
-      const name = kind
-        ? kindName(kind)
-        : model
-          ? kindName(model) + " · analyse approfondie"
-          : "Noms propres repérés par les règles";
+      const name = forms.has(h)
+        ? "Autres formes des personnes protégées"
+        : kind
+          ? kindName(kind)
+          : model
+            ? kindName(model) + " · analyse approfondie"
+            : "Noms propres repérés par les règles";
       by.set(name, [...(by.get(name) ?? []), h]);
     }
     return [...by];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hints, job.withheld, job.hints, job.hinted]);
+  }, [hints, forms, job.withheld, job.hints, job.hinted]);
   /** Settle every suggestion at once: ticked ones protected, the others
    * left visible. */
   // A person or company the engine found stays ticked. A place it alone
   // proposes, or a capitalised word the rules met, is mostly a table heading
   // or a common word on accounting documents: unticked until the user ticks
   // it.
+  // The other form of a person is ticked when it can only be that person:
+  // not a common word, not a name two people share.
   const offByDefault = (h: string) => {
+    const form = forms.get(h);
+    if (form) return !form.ticked;
     if (job.withheld?.some((w) => w.value === h)) return false;
     const model = hintKind(h);
     return model !== "PER" && model !== "ORG";
@@ -564,10 +630,27 @@ export function Review({
   const unticked = (h: string) => flipped.includes(h) !== offByDefault(h);
   const leaving = hints.filter(unticked).length;
   const plural = (n: number, word: string) => word + (n > 1 ? "s" : "");
+  // "Autre forme de Personne 1 · aussi un mot courant".
+  const formNote = (form: NameForm) =>
+    (form.persons.length === 1
+      ? "Autre forme de " + label(form.persons[0])
+      : "Autre forme de " + form.persons.map((p) => label(p)).join(" ou de ")) +
+    (form.flag ? " · " + flags[form.flag] : "");
   function applyAll() {
     const keep = hints.filter((h) => !unticked(h));
     const leave = hints.filter(unticked);
-    if (keep.length) onAdd(...keep.map((h) => makeEntry(h, kindOf(h))));
+    if (keep.length) {
+      const added: Entry[] = [];
+      for (const h of keep) {
+        const form = forms.get(h);
+        added.push(
+          form
+            ? formEntry(form, [...entries, ...added])
+            : makeEntry(h, kindOf(h)),
+        );
+      }
+      onAdd(...added);
+    }
     if (leave.length) setDismissed([...dismissed, ...leave]);
     setFlipped([]);
     onMessage(
@@ -664,13 +747,19 @@ export function Review({
     try {
       const text = transform(source.text, spans);
       if (!back) {
-        const left = leftovers(text, active);
+        const left = leftovers(text, active, [
+          ...dismissed,
+          ...(job.visible ?? []),
+        ]);
+        // The other forms of a person are never protected behind the
+        // user's back: the user decides, as for a suggestion.
+        const same = left.filter((l) => !l.forms);
         // Whole-word variants are protected as values of their own, once:
         // the export then starts again on the new protection, and stops
         // only on what is left.
         const forms = [
           ...new Map(
-            left.flatMap(({ entry, variants }) =>
+            same.flatMap(({ entry, variants }) =>
               variants.map((v) => [v, entry.kind] as const),
             ),
           ),
@@ -678,7 +767,7 @@ export function Review({
         if (left.length && !retried && forms.length) {
           again.current = true;
           resume.current = true;
-          onAdd(...forms.map(([v, kind]) => makeEntry(v, kind)));
+          onAdd(...variantEntries(same, entries));
           onMessage(
             count(forms.length, "variante") +
               " " +
@@ -699,13 +788,17 @@ export function Review({
           const inside = left.every((l) => !l.variants.length);
           return setFailure({
             for: spans,
-            message:
-              (left.length > 1
-                ? left.length + " valeurs protégées restent lisibles"
-                : "Une valeur protégée reste lisible") +
-              (inside
-                ? " dans un mot ou un nombre voisin de la copie. Laissez-la visible si ce n’est pas une donnée à protéger, ou protégez le passage entier. Export bloqué."
-                : " sous une autre forme dans la copie (casse, accents ou espaces). Protégez ces variantes ou laissez la valeur visible. Export bloqué."),
+            message: !same.length
+              ? (left.length > 1
+                  ? left.length + " personnes protégées restent lisibles"
+                  : "Une personne protégée reste lisible") +
+                " sous une autre forme dans la copie (nom seul, initiale, majuscules). Protégez ces formes ou laissez-les visibles. Export bloqué."
+              : (left.length > 1
+                  ? left.length + " valeurs protégées restent lisibles"
+                  : "Une valeur protégée reste lisible") +
+                (inside
+                  ? " dans un mot ou un nombre voisin de la copie. Laissez-la visible si ce n’est pas une donnée à protéger, ou protégez le passage entier. Export bloqué."
+                  : " sous une autre forme dans la copie (casse, accents ou espaces). Protégez ces variantes ou laissez la valeur visible. Export bloqué."),
             // The values without a variant first: only the user can settle them.
             left: [...left].sort(
               (a, b) => +!!a.variants.length - +!!b.variants.length,
@@ -1207,7 +1300,14 @@ export function Review({
           {!!hints.length && (
             <div className="suggestion">
               <strong>« {hints[0]} » est peut-être sensible</strong>
-              {heldKind ? (
+              {forms.has(hints[0]) ? (
+                <p>
+                  {formNote(forms.get(hints[0])!)} (
+                  {count(counts.get(hints[0]) ?? 0, "occurrence")}). Protégée,
+                  elle reçoit un code de la même famille et revient telle
+                  qu’écrite.
+                </p>
+              ) : heldKind ? (
                 <p>
                   Catégorie « {kindName(heldKind)} » (
                   {count(counts.get(hints[0]) ?? 0, "occurrence")}), non
@@ -1284,7 +1384,9 @@ export function Review({
               </h3>
               <p>
                 Cochées : protégées. Les personnes et sociétés repérées par
-                l’analyse sont cochées. Les lieux du seul modèle et les noms
+                l’analyse sont cochées, comme les autres formes d’une personne
+                protégée sauf si elles sont aussi un mot courant ou communes à
+                plusieurs personnes. Les lieux du seul modèle et les noms
                 propres repérés par les règles sont décochés : ce sont souvent
                 des titres de tableau ou des mots courants. Vérifiez, puis
                 appliquez en une fois.
@@ -1317,6 +1419,11 @@ export function Review({
                               onChange={(e) => tick([v], e.target.checked)}
                             />
                             <span className="value">{v}</span>
+                            {forms.has(v) && (
+                              <span className="note">
+                                {formNote(forms.get(v)!)}
+                              </span>
+                            )}
                           </label>
                         </li>
                       ))}
@@ -1553,23 +1660,39 @@ export function Review({
               <p>{refused.message}</p>
               {!!refused.left?.length && (
                 <ul>
-                  {refused.left.slice(0, 5).map(({ entry, variants }) => (
-                    <li key={entry.token}>
-                      <span>
-                        « {entry.value} » ({label(entry)})
-                        {variants.length
-                          ? " : écrit aussi " +
-                            variants.map((v) => "« " + v + " »").join(", ")
-                          : " : lisible dans un mot ou un passage voisin"}
-                      </span>
-                      <button
-                        className="secondary"
-                        onClick={() => setIgnored([...ignored, entry.token])}
-                      >
-                        Laisser visible
-                      </button>
-                    </li>
-                  ))}
+                  {refused.left
+                    .slice(0, 5)
+                    .map(({ entry, variants, forms: other }) => (
+                      <li key={entry.token + (other ? "-forms" : "")}>
+                        <span>
+                          « {entry.value} » ({label(entry)})
+                          {other
+                            ? " : écrit aussi, sans protection, " +
+                              variants.map((v) => "« " + v + " »").join(", ")
+                            : variants.length
+                              ? " : écrit aussi " +
+                                variants.map((v) => "« " + v + " »").join(", ")
+                              : " : lisible dans un mot ou un passage voisin"}
+                        </span>
+                        <button
+                          className="secondary"
+                          aria-label={
+                            other
+                              ? "Laisser visibles les autres formes de « " +
+                                entry.value +
+                                " »"
+                              : undefined
+                          }
+                          onClick={() =>
+                            other
+                              ? setDismissed([...dismissed, ...variants])
+                              : setIgnored([...ignored, entry.token])
+                          }
+                        >
+                          Laisser visible
+                        </button>
+                      </li>
+                    ))}
                   {refused.left.length > 5 && (
                     <li>Et {refused.left.length - 5} autres.</li>
                   )}

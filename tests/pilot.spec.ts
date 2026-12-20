@@ -2067,6 +2067,76 @@ test("le récapitulatif attend la confirmation et recalcule les choix au clavier
   expect(downloads).toBe(1);
 });
 
+test("les autres formes d’une personne protégée sont proposées, liées et restituées telles quelles", async ({
+  page,
+}) => {
+  const original =
+    "Rapport de mission pour M. Gaston Pellerin et M. Paul Martin.\n" +
+    "Le dossier est suivi par PELLERIN Gaston et visé par G. Pellerin.\n" +
+    "Copie : Pellerin. Martin relira, en martin-pêcheur.";
+  await page.getByLabel("Texte", { exact: true }).fill(original);
+  await button(page, "Analyser").click();
+  const list = page.locator(".checklist");
+  const group = list.getByRole("group", {
+    name: /Autres formes des personnes protégées/,
+  });
+  await expect(group).toBeVisible();
+  const box = (value: string) =>
+    group
+      .getByRole("listitem")
+      .filter({ hasText: value })
+      .getByRole("checkbox");
+  // Unambiguous forms are ticked; a surname that is also a word is not.
+  for (const value of ["PELLERIN Gaston", "Pellerin"])
+    await expect(box(value).first()).toBeChecked();
+  const martin = group.getByRole("listitem").filter({ hasText: /^Martin/ });
+  await expect(martin.getByRole("checkbox")).not.toBeChecked();
+  await expect(martin).toContainText("aussi un mot ou un prénom courant");
+  await expect(group).toContainText("Autre forme de Personne 1");
+  await list.getByRole("button", { name: /^Appliquer/ }).click();
+  await expect(list).toHaveCount(0);
+  const [copyFile] = await download(page, "Exporter la copie");
+  const copy = copyFile.toString();
+  expect(copy).not.toMatch(/pellerin/i);
+  // The forms of one person share the family of its code.
+  const family = (line: string) =>
+    line.match(/\[\[[A-Z]+_([0-9A-F]{8})[0-9A-F]{4}\]\]/)![1];
+  const [first, second, third] = copy.split("\n");
+  expect(family(second)).toBe(family(first));
+  expect(family(third)).toBe(family(first));
+  expect(copy).toContain("Martin relira");
+  await button(page, "Retour").click();
+  await button(page, "Projets").click();
+  await button(page, "Restituer : Texte collé").click();
+  await page.getByLabel("Texte", { exact: true }).fill(copy);
+  await button(page, "Lancer le décodage").click();
+  const [back] = await download(page, "Enregistrer la restitution");
+  expect(back.toString()).toBe(original);
+});
+
+test("une autre forme laissée de côté reste visible si l’utilisateur le choisit", async ({
+  page,
+}) => {
+  await page
+    .getByLabel("Texte", { exact: true })
+    .fill("Note de Gaston Pellerin.\nVisa : PELLERIN Gaston.");
+  await button(page, "Analyser").click();
+  await page.getByLabel("Valeur à protéger").fill("Gaston Pellerin");
+  await button(page, "Ajouter").click();
+  const card = page.locator(".suggestion");
+  await expect(card).toContainText(
+    "« PELLERIN Gaston » est peut-être sensible",
+  );
+  await expect(card).toContainText("Autre forme de Personne 1");
+  await card.getByRole("button", { name: "Laisser visible" }).click();
+  // The first name the rules met is settled the same way.
+  await expect(card).toContainText("« Gaston » est peut-être sensible");
+  await card.getByRole("button", { name: "Laisser visible" }).click();
+  const [copy] = await download(page, "Exporter la copie");
+  expect(copy.toString()).toContain("Visa : PELLERIN Gaston.");
+  expect(copy.toString()).not.toContain("Gaston Pellerin");
+});
+
 // A Word file whose link shows a neutral text and points to an e-mail
 // address that the review never shows: only the recheck of the copy sees it.
 async function linkedWord() {

@@ -83,6 +83,12 @@ const given = (
   .split(" ")
   .flatMap((w) => [w, w.toUpperCase()])
   .join("|");
+let givenNames: Set<string> | undefined;
+/** Whether a word is one of the common given names above, in any case. */
+export function isGivenName(word: string) {
+  givenNames ??= new Set(given.split("|").map((w) => w.toLowerCase()));
+  return givenNames.has(word.toLowerCase());
+}
 const surname = "[A-ZÀ-ÖØ-Þ][\\p{L}'’]+(?:-[A-ZÀ-ÖØ-Þ][\\p{L}'’]+)?";
 // Field labels are case-insensitive in ordinary, title and uppercase forms.
 // Keep the value case-sensitive and stay on one line.
@@ -358,9 +364,10 @@ export const detectedKinds = [
 /** Case, accents' encoding and spacing aside, the same value. */
 export const fold = (s: string) =>
   s.normalize("NFC").toLocaleLowerCase("fr").replace(/\s+/gu, " ").trim();
-/** Whether a kind is left out; a surname alone follows its person. */
+/** Whether a kind is left out; a surname or first name alone follows its
+ * person. */
 export const kindOff = (prefs: Preferences, kind: string) =>
-  prefs.off.includes(kind === "NOM" ? "PER" : kind);
+  prefs.off.includes(kind === "NOM" || kind === "PRENOM" ? "PER" : kind);
 /** Whether the settings say to leave a value visible. */
 export function neverMasked(prefs: Preferences, value: string) {
   if (!prefs.never.length) return false;
@@ -879,16 +886,35 @@ const names: Record<string, string> = {
   NIR: "N° de sécurité sociale",
   REF: "Référence",
   NOM: "Nom de famille",
+  PRENOM: "Prénom",
   LIBRE: "Valeur",
   LIGNE: "Ligne illisible",
 };
 export const kindName = (kind: string) => names[kind] ?? kind;
+/** The family of a code: the first eight digits of its identifier. The
+ * other forms of a person share it ("[[NOM_1A2B3C4D…]]" for
+ * "[[PER_1A2B3C4D…]]"), so that the AI reads one person. */
+export const family = (token: string) => token.slice(-14, -6);
+const formOf: Record<string, string> = {
+  NOM: "nom",
+  PRENOM: "prénom",
+  EMAIL: "e-mail",
+};
 // Readable on-screen names such as "Personne 1". Exports keep the tokens.
 export function labels(entries: Entry[]) {
+  // The first person of each family; its other forms take its name.
+  const people = new Map<string, string>();
+  for (const e of entries)
+    if (e.kind === "PER" && !people.has(family(e.token)))
+      people.set(family(e.token), e.token);
+  const linked = (e: Entry) => {
+    const person = people.get(family(e.token));
+    return !!person && person !== e.token;
+  };
   const seen = new Map<string, number>();
   const names = new Map(
     entries
-      .filter((e) => e.kind !== "NOM")
+      .filter((e) => e.kind !== "NOM" && e.kind !== "PRENOM" && !linked(e))
       .map((e) => {
         const n = (seen.get(e.kind) ?? 0) + 1;
         seen.set(e.kind, n);
@@ -897,9 +923,14 @@ export function labels(entries: Entry[]) {
   );
   // A surname takes the name of its person: "Personne 4 (nom)".
   for (const e of entries)
-    if (e.kind === "NOM") {
-      const person = names.get("[[PER_" + e.token.slice(6));
-      names.set(e.token, person ? person + " (nom)" : kindName(e.kind));
+    if (e.kind === "NOM" || e.kind === "PRENOM" || linked(e)) {
+      const person = names.get(people.get(family(e.token)) ?? "");
+      names.set(
+        e.token,
+        person
+          ? person + " (" + (formOf[e.kind] ?? "autre forme") + ")"
+          : kindName(e.kind),
+      );
     }
   return names;
 }
@@ -921,6 +952,8 @@ const ordinary = new Set(
     "Montant Montants Brut Net Amortissements Dépréciations Chiffre Affaires"
   ).split(" "),
 );
+/** Whether a word is a common word of documents: "Objet", "Total". */
+export const isOrdinary = (word: string) => ordinary.has(word);
 // A capitalised word the document also writes in lower case ("Résultat",
 // "résultat") is a common word, not a name: only offered for confirmation.
 export function commonWords(text: string, value: string) {

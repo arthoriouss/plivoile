@@ -1357,6 +1357,12 @@ label.check input {
 .checklist .value {
   overflow-wrap: anywhere;
 }
+.checklist .note {
+  margin-left: auto;
+  color: var(--sub);
+  font-size: 0.8rem;
+  text-align: right;
+}
 .checklist .actions {
   display: flex;
   flex-wrap: wrap;
