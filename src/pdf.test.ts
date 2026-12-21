@@ -353,3 +353,21 @@ describe("layoutPage", () => {
     ).toThrow(/verticalement/);
   });
 });
+
+it("restores only the known code after reading the generated PDF layer", async () => {
+  const code = entries[0].token;
+  const pdf = writePdf([
+    {
+      width: 595,
+      height: 842,
+      jpeg,
+      pixels: [1, 1],
+      texts: [{ matrix: [12, 0, 0, 12, 50, 800], text: code, width: 0 }],
+    },
+  ]);
+  const [text] = await textOf(pdf);
+  expect(text === code).toBe(true);
+  expect(restore(text, entries)[0].entry.token === entries[0].value).toBe(true);
+  expect(() => restore(text, [entries[1]])).toThrow();
+  expect(() => restore(text.replace("AB]]", "AE]]"), entries)).toThrow();
+});

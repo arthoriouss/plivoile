@@ -1,6 +1,7 @@
 // Fictional Excel workbooks, generated in memory: no file from a real client.
 import { describe, expect, it } from "vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { verifyCopy } from "./documents";
 import { readXlsx } from "./xlsx";
 import { locate, makeEntry, restore, transform } from "./engine";
 
@@ -310,4 +311,13 @@ describe("Excel modifié en place", () => {
   it("refuse un fichier qui n’est pas un classeur", () => {
     expect(() => readXlsx(strToU8("bonjour"))).toThrow(/illisible/);
   });
+});
+
+it("checks serialized shared strings and refuses an unrelated vault", async () => {
+  const { office, out } = protect(rich);
+  const checked = await verifyCopy(out.blob, "xlsx", out.text, all);
+  expect(() => restore(checked.text, [makeEntry("Autre", "PER")])).toThrow();
+  const saved = readXlsx(new Uint8Array(await out.blob.arrayBuffer()));
+  const back = saved.write((text) => restore(text, all, false), []);
+  expect(back.text === office.text).toBe(true);
 });
