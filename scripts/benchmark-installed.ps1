@@ -19,8 +19,12 @@ try {
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $report -PathType Leaf)) {
         throw 'Installed worker benchmark failed.'
     }
-    & .\node_modules\.bin\vitest.cmd run --dir src src/bench/installed.test.ts --silent=false
+    & .\node_modules\.bin\vitest.cmd run src/bench/installed.test.ts --silent=false
     if ($LASTEXITCODE -ne 0) { throw 'Holdout comparison failed.' }
+    if (Test-Path -LiteralPath 'src/bench/holdoutReadback.test.ts') {
+        & .\node_modules\.bin\vitest.cmd run src/bench/holdoutReadback.test.ts --silent=false
+        if ($LASTEXITCODE -ne 0) { throw 'Readback evaluation failed.' }
+    }
 } finally {
     $env:PLIVOILE_TEST_STAGED_ENGINE, $env:PLIVOILE_TEST_STAGED_ANCHOR, $env:PLIVOILE_BENCH_OUTPUT = $previous
     Pop-Location
