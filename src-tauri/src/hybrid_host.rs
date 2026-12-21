@@ -647,3 +647,6 @@ mod tests {
         assert_eq!(worker.analyze("").unwrap()["detections"], json!([]));
     }
 }
+
+#[cfg(all(test, windows))]
+mod benchmark;

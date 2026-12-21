@@ -1,0 +1,44 @@
+# Installed Windows hybrid benchmark
+
+## Scope and reproduction
+
+Use a verified Windows x64 install and the matching checkout. Prepare Node and Cargo dependencies, build the frontend and compile release tests before disconnecting. Obtain the expected engine manifest SHA-256 from the trusted release build. Computing the digest from the installation alone checks consistency without proving origin. Keep the workstation offline for the acceptance run.
+
+From PowerShell in a clean checkout, run `.\scripts\benchmark-installed.ps1 -ManifestSha256 $trustedDigest`. Pass `-Engine` for a non-default installation. Record the OS, hardware, concurrent workload, build, model, number of passes and connectivity controls. Repeat on clean Windows and an 8 GB workstation with Office, mail and accounting software open.
+
+The explicitly ignored Windows test uses the release-mode Rust worker host, manifest verification, restricted environment, packaged interpreter and installed model. It only reads the checked-in fictional corpus. Two identical warm-up requests per process leave 126 requests in the worker budget. The TypeScript comparison applies the desktop rules and candidate merge on the same holdout in both modes. It checks the corpus digest, reply count and candidate boundaries. The script removes its temporary synthetic response metadata after the run. Only aggregates belong in reports.
+
+## Development workstation, December 21, 2026
+
+Windows 10 Home x64, Core i9-11900K, 64 GB nominal RAM, eight engine threads. Installed 0.4.10 with GLiNER ONNX FP16 and French business rules. Graph SHA-256 `090bb416d8f99cf60ec89ea2bfd8905d0471739692e7fec47b086482cee8582b`. The local manifest was checked for consistency. No independent release attestation or network isolation was established. Other development tasks ran concurrently.
+
+All three runs used the same checkout and holdouts. The second added a corpus digest check. The third ran the PowerShell wrapper end to end. All gave identical aggregate detection results. The 248 cases include 217 positives and 31 negatives. Variants remain in the holdout and are not independent documents.
+
+| Metric                          |           Rules | Installed hybrid |
+| ------------------------------- | --------------: | ---------------: |
+| Covered occurrences             | 392/503 (77.9%) |  454/503 (90.3%) |
+| Exact boundaries                |         390/503 |          443/503 |
+| Exact boundaries and category   |         387/503 |          435/503 |
+| Complete positive cases         |         141/217 |          181/217 |
+| Non-overlapping false positives |               8 |                8 |
+| Person coverage                 |          49/115 |           98/115 |
+| Address coverage                |           30/39 |            31/39 |
+| NIR coverage                    |             8/8 |              8/8 |
+| Employee ID coverage            |           22/22 |            22/22 |
+| Reference coverage              |           88/88 |            88/88 |
+
+Reference coverage stayed level while exact boundaries fell from 88 to 86. Inspect those boundaries before changing recognizers. Detection alone still missed at least one annotation in 36 positive cases. Suggestions, human decisions, visual inspection and saved copies are outside this comparison.
+
+| Run | Cold worker ms | Warm request ms | Short mean ms (216) | Long mean ms (32) | Max worker working set MiB |
+| --- | -------------- | --------------- | ------------------: | ----------------: | -------------------------: |
+| 1   | 19679 / 5531   | 102.5 / 101.1   |               137.4 |            3061.9 |                       1181 |
+| 2   | 5617 / 4776    | 187.6 / 116.7   |               138.2 |            2766.5 |                       1181 |
+| 3   | 4477 / 4894    | 101.2 / 97.9    |               126.7 |            2656.6 |                       1181 |
+
+Cold time includes manifest verification, a fresh process, model load and first analysis. The OS file cache was not cleared. Warm time repeats the same request immediately. Long means the long-context suite. Request timings include host IPC and response validation, excluding the TypeScript merge and UI. Windows reports each worker's lifetime peak working set via `K32GetProcessMemoryInfo`. This excludes WebView, other application processes and unrelated software.
+
+## Decision and remaining checks
+
+Retain the hybrid path for fictional-data trials on this workstation. Investigate the 19.7 s first start. Do not waive the 8 GB or clean-machine gate based on this run. Record whether memory pressure, cold startup or cancellation blocks normal work there. Escalate resource work before broader rollout if it does.
+
+Rust tests exercise missing or invalid engine folders and cancellation. Playwright simulates cancellation, partial analysis and an absent engine. Repeat those checks in the installed UI on both target machines, confirming that incomplete results require explicit review and that no stale worker survives cancellation. Keep [#135](https://github.com/arthoriouss/plivoile/issues/135) open for that evidence.
