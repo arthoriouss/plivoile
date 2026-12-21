@@ -1282,9 +1282,9 @@ test("une réponse d’IA aux codes reformulés est restituée avec un rapport",
   await expect(page.locator(".report")).toContainText(
     "1 code replacé par sa valeur d’origine, dont 1 que l’IA avait reformulé",
   );
-  await expect(page.locator(".report summary")).toContainText(
-    "n’apparaissent pas dans cette réponse",
-  );
+  await expect(
+    page.locator(".report summary").filter({ hasText: "valeurs envoyées" }),
+  ).toContainText("n’apparaissent pas dans cette réponse");
   const [restored] = await download(page, "Enregistrer la restitution");
   expect(restored.toString()).toBe(
     "Synthèse pour **Jean Martin** : rendez-vous confirmé.",
@@ -1726,12 +1726,32 @@ test("un projet connecté expose ses seules copies et restitue la réponse de l�
       for (const p of Object.values(all)) p.replies.push(reply);
       localStorage.setItem("connector", JSON.stringify(all));
     },
-    "Bilan signé par " + code + ".",
+    "Bilan signé par " + code + ". Total : 987,65 €.",
   );
   await page.reload();
   await button(page, "Projets").click();
   await button(page, "Restituer la réponse reponse-1.txt : Bilan Orme").click();
-  await expect(page.getByText("Bilan signé par Jean Martin.")).toBeVisible();
+  await expect(
+    page.getByText("Bilan signé par Jean Martin. Total : 987,65 €."),
+  ).toBeVisible();
+  const compare = page.getByText("Comparer les montants et les dates", {
+    exact: true,
+  });
+  await compare.focus();
+  await page.keyboard.press("Enter");
+  await expect(button(page, "Comparer la sélection")).toBeDisabled();
+  const firstCopy = page.getByRole("checkbox", { name: /Copie 1 ·/ });
+  await firstCopy.focus();
+  await page.keyboard.press("Space");
+  await button(page, "Comparer la sélection").click();
+  await expect(page.locator(".reply-comparison [role=status]")).toContainText(
+    "Montant · 987,65 €",
+  );
+  await expect(page.getByRole("region", { name: "Livrable" })).toContainText(
+    "987,65 €",
+  );
+  await firstCopy.uncheck();
+  await expect(page.locator(".reply-comparison [role=status]")).toHaveCount(0);
   // Disconnecting removes everything published for the project.
   await button(page, "Retour").click();
   await button(page, "Projets").click();
