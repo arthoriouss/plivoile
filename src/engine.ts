@@ -290,6 +290,44 @@ const rules: [string, RegExp][] = [
       "gu",
     ),
   ],
+  // A labelled address may have a damaged street type in a scan.
+  // Require a numbered line and a capitalized continuation after a comma.
+  [
+    "ADR",
+    /(?<=\b(?:Adresse|ADRESSE|adresse|Siège|SIÈGE|Domicile|DOMICILE)[^:\n]{0,18}:[ \t]{0,4})\d{1,4} \p{L}{2,12}(?: [\p{L}'’-]+){2,5},\r?\n\p{Lu}[\p{L}'’-]+(?: \p{Lu}[\p{L}'’-]+){0,2}(?=[,.;\n]|$)/gu,
+  ],
+  // Common abbreviations still require a street number and a road name.
+  [
+    "ADR",
+    new RegExp(
+      "\\b\\d{1,4},? (?:" +
+        variants("av|bd|bld|rte|ch|pl|imp|all|r|sq") +
+        ")\\. " +
+        roadName,
+      "gu",
+    ),
+  ],
+  // Keep the entire printed address when the comma and line break
+  // separate a numbered street from its town. Never cross a blank line.
+  [
+    "ADR",
+    new RegExp(
+      "\\b\\d{1,4}(?: ?(?:bis|ter|BIS|TER))?,? (?:" +
+        streets +
+        "|" +
+        streets.toUpperCase() +
+        "|" +
+        variants("av|bd|bld|rte|ch|pl|imp|all|r|sq") +
+        ") " +
+        roadName +
+        "(?: (?:de|du|des|la|le|sur|en|de la|de l['’]))?,[ \\t]{0,4}\\r?\\n[ \\t]{0,4}(?:\\d{5} )?" +
+        city +
+        "(?: " +
+        namePart +
+        "){0,2}(?=[,.;\\n]|$)",
+      "gu",
+    ),
+  ],
   ["ADR", postalAddress],
   [
     "LOC",
