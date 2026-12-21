@@ -812,9 +812,14 @@ function pageJpeg(pdf: Buffer) {
 // The largest mean difference between two page images over blocks of
 // 12 pixels, both drawn at the size of the first: a code drawn over a value
 // stands out, JPEG noise does not.
-async function farthest(page: Page, a: Buffer, b: Buffer) {
+async function farthest(
+  page: Page,
+  a: Buffer,
+  b: Buffer,
+  band?: [number, number],
+) {
   return page.evaluate(
-    async ([a, b]) => {
+    async ([a, b, band]) => {
       const load = async (data: string) => {
         const img = new Image();
         img.src = "data:image/jpeg;base64," + data;
@@ -836,7 +841,11 @@ async function farthest(page: Page, a: Buffer, b: Buffer) {
         y = pixels(second);
       const size = 12;
       let most = 0;
-      for (let top = 0; top + size <= h; top += size)
+      for (
+        let top = band?.[0] ?? 0;
+        top + size <= (band?.[1] ?? h);
+        top += size
+      )
         for (let left = 0; left + size <= w; left += size) {
           let sum = 0;
           for (let j = top; j < top + size; j++)
@@ -851,7 +860,7 @@ async function farthest(page: Page, a: Buffer, b: Buffer) {
         }
       return most;
     },
-    [a.toString("base64"), b.toString("base64")] as const,
+    [a.toString("base64"), b.toString("base64"), band] as const,
   );
 }
 const scanned = [
@@ -897,7 +906,16 @@ test("PDF numérisé : la restitution de la copie replace les pixels d’origine
   expect(layer(restored)).not.toMatch(/\[\[EMAIL_/);
   // The copy shows a code where the scan shows the address; the
   // restitution shows the scan again.
-  expect(await farthest(page, scan, pageJpeg(copy))).toBeGreaterThan(40);
+  // The synthetic scan has three text baselines at y=220, 280 and 340.
+  // A change elsewhere must not pass as protection of the middle line.
+  const rendered = pageJpeg(copy);
+  expect(await farthest(page, scan, rendered, [244, 292])).toBeGreaterThan(40);
+  for (const band of [
+    [184, 232],
+    [304, 352],
+  ] as [number, number][]) {
+    expect(await farthest(page, scan, rendered, band)).toBeLessThan(20);
+  }
   expect(await farthest(page, scan, pageJpeg(restored))).toBeLessThan(20);
 });
 test("PDF numérisé : sans pixels d’origine, la restitution le dit et redessine la valeur", async ({

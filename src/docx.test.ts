@@ -1,6 +1,7 @@
 // Fictional Word packages, generated in memory: no file from a real client.
 import { describe, expect, it } from "vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { verifyCopy } from "./documents";
 import { readDocx } from "./docx";
 import { decode, stripImage } from "./ooxml";
 import { locate, makeEntry, restore, transform } from "./engine";
@@ -164,6 +165,30 @@ describe("Word modifié en place", () => {
     expect(text(files, "word/document.xml")).toContain(
       '<w:t xml:space="preserve">Camille Bérard</w:t>',
     );
+  });
+
+  it("checks a split header after editing and refuses a foreign vault or a residual", async () => {
+    const data = pack({
+      "word/document.xml": doc(p(r("Sans identité"))),
+      "word/header1.xml": `<w:hdr ${W}>${p(r("Camille "), r("Bérard"))}</w:hdr>`,
+    });
+    const office = readDocx(data);
+    const stale = office.write(() => [], []);
+    await expect(
+      verifyCopy(stale.blob, "docx", stale.text, [person]),
+    ).rejects.toThrow(/subsiste/);
+    const out = office.write((t) => locate(t, [person]), [person.value]);
+    const files = await open(out.blob);
+    expect(text(files, "word/header1.xml").includes(person.token)).toBe(true);
+    files["word/document.xml"] = strToU8(doc(p(r("Révision terminée"))));
+    const edited = readDocx(zipSync(files));
+    expect(() => edited.write((t) => restore(t, [firm], false), [])).toThrow();
+    const restored = edited.write((t) => restore(t, [person], false), []);
+    const check = readDocx(new Uint8Array(await restored.blob.arrayBuffer()));
+    expect(
+      check.text.includes(person.value) &&
+        check.text.includes("Révision terminée"),
+    ).toBe(true);
   });
 
   it("refuse un marqueur abîmé lors de la restitution", () => {
