@@ -6,7 +6,7 @@ Prepare a pseudonymized working copy, review what remains visible and restore kn
 
 **Windows 0.4.10 pilot · fictional data only.** Detection can miss names, identifiers and indirect clues. A reviewed copy can still identify someone. Never use real client files.
 
-[Download 0.3.0](https://github.com/arthoriouss/plivoile/releases/tag/v0.3.0) · [Security](SECURITY.md) · [Updates](docs/releases.md) · [Contributing](AGENTS.md) · [Roadmap](ROADMAP.md)
+[Download latest Windows pilot](https://github.com/arthoriouss/plivoile/releases/latest) · [Security](SECURITY.md) · [Updates](docs/releases.md) · [Contributing](AGENTS.md) · [Roadmap](ROADMAP.md)
 
 ![Review of a fictional example](docs/revision.png)
 
