@@ -42,3 +42,20 @@ Cold time includes manifest verification, a fresh process, model load and first 
 Retain the hybrid path for fictional-data trials on this workstation. Investigate the 19.7 s first start. Do not waive the 8 GB or clean-machine gate based on this run. Record whether memory pressure, cold startup or cancellation blocks normal work there. Escalate resource work before broader rollout if it does.
 
 Rust tests exercise missing or invalid engine folders and cancellation. Playwright simulates cancellation, partial analysis and an absent engine. Repeat those checks in the installed UI on both target machines, confirming that incomplete results require explicit review and that no stale worker survives cancellation. Keep [#135](https://github.com/arthoriouss/plivoile/issues/135) open for that evidence.
+
+## Lot 6 follow-up, December 21, 2026
+
+The previous command combined Vitest's `--dir src` with a project include rooted at `src`. That combination found no tests. The wrapper now runs the target from the project root and includes the optional readback suite when available. Run with the same verified release digest as above.
+
+One completed pass on the same 64 GB development workstation used installed 0.4.10 with the manifest digest checked against the installed executable. This local consistency check is not independent release attestation. The desktop rules and merge logic were from commit `1b34a65`. Other development checks ran concurrently. Cargo operated offline, without measured OS-level network isolation.
+
+| Requests     | Count | Mean ms | Median ms | p95 ms |
+| ------------ | ----: | ------: | --------: | -----: |
+| Short        |   216 |   130.1 |     119.5 |  185.3 |
+| Long context |    32 |  2759.4 |    2742.0 | 3155.8 |
+
+The median averages the two central observations for even counts. The p95 uses nearest rank. Cold starts took 5329 and 4839 ms, warm requests took 160.0 and 99.6 ms. Peak worker working set was 1,238,401,024 bytes (about 1181 MiB). These figures exclude the UI and document rendering. Long-context cases are synthetic text requests, not a timing guarantee for long Office documents or scans.
+
+Coverage remained 392/503 for rules and 454/503 for live hybrid. Exact boundaries were 390 and 443, correct boundaries and categories 387 and 435, complete positive cases 141/217 and 181/217. Both had eight non-overlapping false positives. Person coverage rose from 49/115 to 98/115 and address coverage from 30/39 to 31/39. Both covered all eight NIRs, 22 employee IDs and 88 references. Two hybrid reference boundaries remained inexact.
+
+Do not infer readiness on a clean or memory-constrained workstation. Repeat the same measurement on target hardware under normal office load and verify cancellation and recovery before deciding whether startup or memory blocks rollout.
