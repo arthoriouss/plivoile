@@ -24,6 +24,7 @@ import {
   type Reply,
 } from "./connector";
 import { logActivity } from "./journal";
+import { Toast } from "./Toast";
 
 type Props = {
   store: History | null;
@@ -215,7 +216,9 @@ export function HistoryView({
           Nouveau projet
         </button>
       </form>
-      {error && <div role="alert">{error}</div>}
+      {error && (
+        <Toast message={error} tone="error" onClose={() => setError("")} />
+      )}
       {!!unreadable && (
         <p className="info" role="status">
           {unreadable > 1

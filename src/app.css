@@ -556,16 +556,54 @@ main {
   min-height: 0;
   overflow: auto;
 }
-.notice {
+/* Notifications: above the page and its header, below dialogs. */
+.toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 25;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 12px 16px 0;
-  padding: 8px 8px 8px 12px;
+  flex-direction: column;
+  gap: 8px;
+  width: min(420px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 6px 10px 14px;
   border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
   border-radius: 8px;
   background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  line-height: 1.45;
+  pointer-events: auto;
+  animation: toast-in 160ms ease-out;
+}
+.toast[role="alert"],
+.toast.error {
+  padding: 10px 6px 10px 14px;
+  border-left-color: var(--danger);
+  background: var(--card);
+  color: var(--ink);
+}
+.toast p {
+  flex: 1;
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.toast .icon-button {
+  flex: none;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 /* Home and other pages */

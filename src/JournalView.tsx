@@ -4,6 +4,7 @@ import type { History, Mission } from "./history";
 import { projectTitle } from "./HistoryView";
 import { buildJournal, journalCsv, readActivities } from "./journal";
 import { save } from "./storage";
+import { Toast } from "./Toast";
 
 const when = new Intl.DateTimeFormat("fr-FR", {
   dateStyle: "medium",
@@ -79,8 +80,10 @@ export function JournalView({ store, version }: Props) {
           Exporter en CSV
         </button>
       </header>
-      {error && <div role="alert">{error}</div>}
-      {notice && <p role="status">{notice}</p>}
+      {error && (
+        <Toast message={error} tone="error" onClose={() => setError("")} />
+      )}
+      {notice && <Toast message={notice} onClose={() => setNotice("")} />}
       {!!unreadable && (
         <p className="info" role="status">
           {unreadable > 1
