@@ -1265,7 +1265,7 @@ const ordinary = new Set(
     "Financier Financiers Exceptionnel Exceptionnels Impôts Impôt Président " +
     "Présidente Commissaire Comptes Assemblée Associé Associée Personnel " +
     "Agence Opinion Fondement Justification Vérifications Responsabilités " +
-    "Montant Montants Brut Net Amortissements Dépréciations Chiffre Affaires"
+    "Date Dates Montant Montants Brut Net Amortissements Dépréciations Chiffre Affaires"
   ).split(" "),
 );
 const common = (word: string) =>

@@ -97,7 +97,7 @@ describe("column titles", () => {
     expect(found.filter((e) => /^(?:LOC|ADR).*Rozenn/.test(e))).toEqual([]);
   });
   it("does not suggest column titles, only names", () => {
-    expect(suggest("Suivi du Prénom et du Fournisseur", [])).toEqual([]);
+    expect(suggest("Suivi du Prénom Date et du Fournisseur", [])).toEqual([]);
     expect(suggest("Suivi du dossier Kerbrat", [])).toEqual(["Kerbrat"]);
   });
   it("leaves tables without a known title to the other rules", () => {
