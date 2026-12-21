@@ -170,12 +170,25 @@ const phoneCue =
 // A line after a name that holds a function, not the rest of the name.
 const role =
   /^(?:Directeur|Directrice|Gérant|Gérante|Président|Présidente|Avocat|Avocate|Associé|Associée|Expert|Experte|Comptable|Responsable|Secrétaire|Trésorier|Trésorière|Commissaire|Notaire|Huissier|Assistant|Assistante|Chargé|Chargée|Juriste|Fondateur|Fondatrice|Administrateur|Administratrice|Mandataire|Liquidateur|Salarié|Salariée|Cadre|Chef|Conseiller|Conseillère)$/u;
+const labelledPhone =
+  /(?<=\b(?:mobile|portable|contact|fax|t[ée]l(?:[ée]phone)?|joindre|appel)[^\d\r\n]{0,18})0[1-9](?:[ .-]?[\dOIl]{2}){4}(?![\p{L}\d])/giu;
 const rules: [string, RegExp][] = [
-  ["EMAIL", /[\w.%+-]+@[\w.-]+\.[a-z]{2,}/giu],
+  // Match the original Unicode spelling, including combining marks. A suffix
+  // match would otherwise leave part of the local name visible in the copy.
+  [
+    "EMAIL",
+    /(?<![\p{L}\p{M}\d_.%+-])[\p{L}\p{M}\d_.%+-]+(?:['’][\p{L}\p{M}\d_.%+-]+)*@[\p{L}\p{M}\d_.-]+\.\p{L}[\p{L}\p{M}]+/gu,
+  ],
+  // A line break immediately after @ is unambiguous. Keep it in the
+  // protected value so that exact restoration preserves the original.
+  [
+    "EMAIL",
+    /(?<![\p{L}\p{M}\d_.%+-])[\p{L}\p{M}\d_.%+-]+(?:['’][\p{L}\p{M}\d_.%+-]+)*@[ \t]{0,4}\r?\n[ \t]{0,4}[\p{L}\p{M}\d_.-]+\.\p{L}[\p{L}\p{M}]+/gu,
+  ],
   // OCR spreads an address out: "lea @ example . invalid".
   [
     "EMAIL",
-    /[\w%+-]+(?:\.[\w%+-]+)* ?@ ?[\w-]+(?: ?\. ?[\w-]+)*? ?\. ?[a-z]{2,}\b/giu,
+    /(?<![\p{L}\p{M}\d_%+-])[\p{L}\p{M}\d_%+-]+(?:[.'’][\p{L}\p{M}\d_%+-]+)* ?@ ?[\p{L}\p{M}\d_-]+(?: ?\. ?[\p{L}\p{M}\d_-]+)*? ?\. ?\p{L}[\p{L}\p{M}]+(?![\p{L}\p{M}\d_-]|\.[\p{L}\d])/gu,
   ],
   ["IBAN", /\bFR\d{2}(?:[ \u00a0]?[A-Z0-9]){23}\b/gi],
   // An explicitly labelled French IBAN may use its printed six groups of four and a final group of three.
@@ -240,6 +253,12 @@ const rules: [string, RegExp][] = [
     "SIREN",
     /(?<=\bSI ?REN\s*:?\s*)(?=(?:[ ]?[\dOIl]){9}(?![\dOIl]))(?=(?:\D*\d){6})[\dOIl]{3} ?[\dOIl]{3} ?[\dOIl]{3}/gu,
   ],
+  // Only accept one uncertain glyph near a field label. Preserve it verbatim.
+  [
+    "SIRET",
+    /(?<=\bSI[ \t]?RET[^\d\r\n]{0,22})(?:[\dOIlSBZ]{3}[ .-]?){3}[A-Z\d]{5}(?![\p{L}\d])/giu,
+  ],
+  ["TEL", labelledPhone],
   // A name before its legal form, small words included: "Brasserie des
   // Tilleuls SAS". `detect` trims a leading common word.
   [
@@ -590,6 +609,9 @@ function rulesOnly(text: string, known: Entry[]): Entry[] {
           source !== composed &&
           /\p{M}/u.test(source[m.index! + m[0].length] ?? "")
         )
+          continue;
+        if (kind === "SIRET" && m[0].replace(/\D/g, "").length < 13) continue;
+        if (re === labelledPhone && m[0].replace(/\D/g, "").length < 9)
           continue;
         let value = original(m);
         // Apply both boundaries to the original, including non-breaking spaces.
