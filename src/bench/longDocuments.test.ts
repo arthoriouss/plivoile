@@ -66,7 +66,11 @@ describe("long fictional documents", () => {
   });
 
   it("measures the rules", () => {
-    expect(report("LONG RULES", rules).total.gold).toBe(3119);
+    const { total } = report("LONG RULES", rules);
+    expect(total.gold).toBe(3119);
+    // Regression floors measured on the first run, not targets.
+    expect(total.covered).toBeGreaterThanOrEqual(1391);
+    expect(total.falsePositives).toBeLessThanOrEqual(1);
   }, 60_000);
 
   // Local only: responses of the installed engine, one per piece.
