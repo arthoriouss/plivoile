@@ -1678,6 +1678,11 @@ test("un projet connecté expose ses seules copies et restitue la réponse de l�
   await button(page, "Retour").click();
   await button(page, "Projets").click();
   await button(page, "Connecter à une IA : Bilan Orme").click();
+  await expect(button(page, "Partager la sélection")).toBeDisabled();
+  await page.getByText("Vérifier le texte de la copie 1").click();
+  await expect(page.locator(".connector pre")).toContainText("[[");
+  await page.getByLabel("Partager la copie 1").check();
+  await button(page, "Partager la sélection").click();
   await expect(page.locator(".connector")).toContainText("Connecté");
   await expect(page.locator(".connector pre")).toContainText("--mcp");
   const published = await page.evaluate(
@@ -1700,14 +1705,15 @@ test("un projet connecté expose ses seules copies et restitue la réponse de l�
   );
   await button(page, "Exporter la copie").click();
   await expect(page.getByRole("dialog")).toContainText("Projet connecté.");
-  await button(page, "Revenir à la révision").click();
+  await button(page, "Enregistrer la copie").click();
+  await expect(page.getByText("Copie IA enregistrée")).toBeVisible();
   expect(
     await page.evaluate(() => JSON.parse(localStorage.getItem("connector")!)),
   ).toEqual(published);
   await button(page, "Retour").click();
   await button(page, "Projets").click();
   await expect(page.locator(".missions")).toContainText(
-    "1 copie · 0 restitution",
+    "2 copies · 0 restitution",
   );
   // The AI deposits a reply that keeps the codes; the app restores it.
   const code = copies[0].match(/\[\[PER_[0-9A-F]{12}\]\]/)![0];

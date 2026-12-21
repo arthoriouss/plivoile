@@ -128,8 +128,8 @@ const guides: Guide[] = [
         <p>
           Dans l’application Windows, <strong>Connecter une IA</strong> sur un
           projet permet à une IA de cet ordinateur, comme Claude Desktop, de
-          lire le texte de ses copies pseudonymisées et d’y déposer des
-          réponses.
+          lire pendant 30 minutes le texte des copies sélectionnées et d’y
+          déposer des réponses.
         </p>
         <ul>
           <li>

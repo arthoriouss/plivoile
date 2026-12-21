@@ -52,17 +52,25 @@ export async function checkedCopies(
   return texts;
 }
 
-/** Checks then publishes the project's copies; replaces earlier ones. */
+/** Grant access to the exact previewed subset only. */
 export async function connect(
   mission: Mission,
   store: History,
   backend: ConnectorBackend,
+  approved: Map<number, string>,
 ) {
+  if (!approved.size) throw Error("Sélectionnez au moins une copie.");
   const copies = await checkedCopies(mission, (file) =>
     store.file(mission.id, file),
   );
-  await backend.publish(mission.id, copies);
-  return copies.length;
+  const selected: string[] = [];
+  for (const [index, preview] of approved) {
+    if (copies[index] !== preview || !preview)
+      throw Error("La sélection a changé. Vérifiez à nouveau les copies.");
+    selected.push(preview);
+  }
+  await backend.publish(mission.id, selected);
+  return selected.length;
 }
 
 const tauriConnector: ConnectorBackend = {

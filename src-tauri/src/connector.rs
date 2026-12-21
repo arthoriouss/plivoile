@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use tauri::Manager;
 
 pub const FOLDER: &str = "connector";
-const CONSENT: &str = "consent";
+const CONSENT: &str = "grant-v2";
+const TTL: u64 = 30 * 60;
 const COPIES: &str = "copies";
 const REPLIES: &str = "replies";
 /// The text of one copy or reply.
@@ -64,14 +65,63 @@ fn is_dir(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_dir())
 }
 
+fn now() -> Option<u64> {
+    Some(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_secs(),
+    )
+}
+
+fn grant(dir: &Path) -> Option<Vec<String>> {
+    let (issued, digests): (u64, Vec<String>) =
+        serde_json::from_str(&read_text(&dir.join(CONSENT)).ok()?).ok()?;
+    if now()?.checked_sub(issued)? >= TTL
+        || digests.is_empty()
+        || digests.len() > MAX_COPIES
+        || !digests.iter().all(|d| crate::engine_manifest::is_digest(d))
+    {
+        return None;
+    }
+    Some(digests)
+}
+
+fn digest(id: &str, text: &str) -> String {
+    crate::engine_manifest::sha256_hex(format!("{id}:{text}").as_bytes())
+}
+
+fn withdraw(dir: &Path) -> Result<(), ()> {
+    for name in ["consent", CONSENT] {
+        match fs::remove_file(dir.join(name)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(()),
+        }
+    }
+    Ok(())
+}
+
+// Invalidate persistent legacy grants and prior sessions. Keep deposited replies.
+pub fn end_session(app: &tauri::AppHandle) {
+    if let Ok(entries) = base(app).and_then(|b| fs::read_dir(b).map_err(|_| UNAVAILABLE.to_owned()))
+    {
+        for entry in entries.flatten() {
+            if valid_id(&entry.file_name().to_string_lossy()) && is_dir(&entry.path()) {
+                let _ = withdraw(&entry.path());
+                let _ = fs::remove_dir_all(entry.path().join(COPIES));
+            }
+        }
+    }
+}
+
 /// The folder of a connected project, or nothing.
 fn project(base: &Path, id: &str) -> Option<PathBuf> {
     if !valid_id(id) {
         return None;
     }
     let dir = base.join(id);
-    let consent = fs::symlink_metadata(dir.join(CONSENT)).ok()?;
-    (is_dir(&dir) && consent.file_type().is_file()).then_some(dir)
+    (is_dir(&dir) && grant(&dir).is_some()).then_some(dir)
 }
 
 fn names(dir: &Path, valid: fn(&str) -> bool, max: usize) -> Vec<String> {
@@ -111,7 +161,8 @@ pub fn connected_in(base: &Path) -> Vec<String> {
 
 pub fn copies_in(base: &Path, id: &str) -> Result<Vec<String>, ()> {
     let dir = project(base, id).ok_or(())?;
-    Ok(names(&dir.join(COPIES), valid_copy, MAX_COPIES))
+    let count = grant(&dir).ok_or(())?.len();
+    Ok((1..=count).map(|i| format!("copie-{i}.txt")).collect())
 }
 
 pub fn read_copy_in(base: &Path, id: &str, name: &str) -> Result<String, ()> {
@@ -119,7 +170,17 @@ pub fn read_copy_in(base: &Path, id: &str, name: &str) -> Result<String, ()> {
         return Err(());
     }
     let dir = project(base, id).ok_or(())?;
-    read_text(&dir.join(COPIES).join(name))
+    let folder = dir.join(COPIES);
+    if !is_dir(&folder) {
+        return Err(());
+    }
+    let text = read_text(&folder.join(name))?;
+    let index = number(name, "copie-").ok_or(())? - 1;
+    let allowed = grant(&dir).ok_or(())?;
+    if allowed.get(index) != Some(&digest(id, &text)) {
+        return Err(());
+    }
+    Ok(text)
 }
 
 pub fn replies_in(base: &Path, id: &str) -> Result<Vec<(String, String)>, ()> {
@@ -182,7 +243,11 @@ pub fn deposit_in(base: &Path, id: &str, text: &str) -> Result<String, &'static 
 
 /// Replaces the published copies of a project and marks it connected.
 pub fn publish_in(base: &Path, id: &str, copies: &[String]) -> Result<(), ()> {
-    if !valid_id(id) || copies.len() > MAX_COPIES || !copies.iter().all(|c| valid_text(c)) {
+    if !valid_id(id)
+        || copies.is_empty()
+        || copies.len() > MAX_COPIES
+        || !copies.iter().all(|c| valid_text(c))
+    {
         return Err(());
     }
     let dir = base.join(id);
@@ -190,6 +255,7 @@ pub fn publish_in(base: &Path, id: &str, copies: &[String]) -> Result<(), ()> {
     if !is_dir(&dir) {
         return Err(());
     }
+    withdraw(&dir)?;
     let partial = dir.join("copies.partial");
     let _ = fs::remove_dir_all(&partial);
     fs::create_dir(&partial).map_err(|_| ())?;
@@ -215,7 +281,11 @@ pub fn publish_in(base: &Path, id: &str, copies: &[String]) -> Result<(), ()> {
         let _ = fs::remove_dir_all(&partial);
     })?;
     // Written last: a project is never served half published.
-    fs::write(dir.join(CONSENT), b"").map_err(|_| ())
+    let hashes: Vec<_> = copies.iter().map(|text| digest(id, text)).collect();
+    let data = serde_json::to_vec(&(now().ok_or(())?, hashes)).map_err(|_| ())?;
+    fs::File::create_new(dir.join(CONSENT))
+        .and_then(|mut file| file.write_all(&data))
+        .map_err(|_| ())
 }
 
 /// Removes everything published or deposited for a project.
@@ -225,11 +295,7 @@ pub fn revoke_in(base: &Path, id: &str) -> Result<(), ()> {
     }
     let dir = base.join(id);
     // The marker goes first: a failure halfway leaves the project unserved.
-    match fs::remove_file(dir.join(CONSENT)) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(_) => return Err(()),
-    }
+    withdraw(&dir)?;
     match fs::remove_dir_all(&dir) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -323,6 +389,33 @@ pub mod tests {
         assert!(connected_in(&dir).is_empty());
         assert!(copies_in(&dir, A).is_err());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stale_expired_and_unselected_copies_are_refused() {
+        let base = folder("expiry");
+        let dir = base.join(A);
+        publish_in(&base, A, &["synthetic".into()]).unwrap();
+        let marker = dir.join(CONSENT);
+        let folder = dir.join(COPIES);
+        fs::write(folder.join("copie-2.txt"), "extra").unwrap();
+        assert_eq!(copies_in(&base, A).unwrap().len(), 1);
+        assert!(read_copy_in(&base, A, "copie-2.txt").is_err());
+        assert!(read_copy_in(&base, B, "copie-1.txt").is_err());
+        fs::write(folder.join("copie-1.txt"), "changed").unwrap();
+        assert!(read_copy_in(&base, A, "copie-1.txt").is_err());
+        let hashes = grant(&dir).unwrap();
+        fs::write(
+            &marker,
+            serde_json::to_vec(&(now().unwrap() - TTL, hashes)).unwrap(),
+        )
+        .unwrap();
+        assert!(connected_in(&base).is_empty());
+        assert!(deposit_in(&base, A, "test").is_err());
+        fs::remove_file(marker).unwrap();
+        fs::write(dir.join("consent"), b"").unwrap();
+        assert!(copies_in(&base, A).is_err());
+        let _ = fs::remove_dir_all(base);
     }
 
     #[test]

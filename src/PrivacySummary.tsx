@@ -69,8 +69,8 @@ export function PrivacySummary({
           {connection !== "local" && (
             <p className="privacy-warning">
               {connection === "connected"
-                ? "Projet connecté. Le texte de la copie conservée pourra être lu par le client IA après enregistrement."
-                : "Connexion au client IA non vérifiée. Si le projet est connecté, le client pourra lire le texte de la copie conservée."}
+                ? "Projet connecté. Cette nouvelle copie reste privée tant que vous ne la sélectionnez pas."
+                : "Connexion au client IA non vérifiée. Aucun partage automatique de cette copie."}
             </p>
           )}
           <div className="privacy-protected">

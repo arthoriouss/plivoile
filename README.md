@@ -35,7 +35,7 @@ Office and PDF support is still under evaluation. Successful export does not est
 
 ### Optional AI access
 
-Plivoile does not call an AI provider directly. The [local MCP connector](docs/mcp-connector.md) makes the text of **all retained, checked copies in a connected project** available to a local MCP client. New exports can refresh that selection. The client may send text to a remote service. Review its settings and disconnect the project when finished. Disconnecting cannot recall text already read.
+Plivoile does not call an AI provider directly. The [local MCP connector](docs/mcp-connector.md) makes the text of **explicitly selected, checked copies for 30 minutes** available to a local MCP client. New exports require fresh consent. The client may send text to a remote service. Review its settings and disconnect the project when finished. Disconnecting cannot recall text already read.
 
 ## Keyboard shortcuts
 
@@ -43,7 +43,7 @@ Use `J` and `K` to navigate review values, `Space` to toggle protection, `P` to 
 
 ## On main since 0.3.0
 
-- The confidentiality summary counts distinct protected values and actual replacements. Visible choices include dictionary exceptions and dismissed suggestions still present in the copy. Date and euro amount counts use limited patterns, can overlap with visible choices and do not establish confidentiality. Confirming a connected project can make the retained copy available to its AI client.
+- The confidentiality summary counts distinct protected values and actual replacements. Visible choices include dictionary exceptions and dismissed suggestions still present in the copy. Date and euro amount counts use limited patterns, can overlap with visible choices and do not establish confidentiality. Exporting does not publish the copy to a connected client.
 - Before saving a working copy, Plivoile checks the preview and reopens the generated TXT, DOCX, XLSX or PDF. The check looks for selected values, including changes in case, accents, spacing and some regrouped numbers. If blocked, locate the indicated label, protect the other spelling in the original and retry. Office XML checks also cover attributes. PDF readback checks the text layer only. Inspect images and contextual clues manually. This check cannot find every unknown identity and never changes how codes are restored.
 - Open **Rechercher** with `Ctrl+K` to navigate or find projects and files by name. **Documents** lists copies and restorations across projects. Check the type before sharing a file. Restorations can contain the original values.
 - **Journal** shows local activity. Deleting a project removes its history-derived rows. The CSV includes project titles and must be treated as confidential. **Guides et aide** works offline.

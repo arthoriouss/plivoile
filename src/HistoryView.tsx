@@ -18,6 +18,7 @@ import {
 import type { History, Mission, MissionEvent } from "./history";
 import { save } from "./storage";
 import {
+  checkedCopies,
   claudeConfig,
   connect,
   type ConnectorBackend,
@@ -77,6 +78,16 @@ export function HistoryView({
   const [rename, setRename] = useState("");
   // Connected projects and the replies an AI deposited in each.
   const [linked, setLinked] = useState<Map<string, Reply[]>>(new Map());
+  const [selection, setSelection] = useState<{
+    id: string;
+    copies: string[];
+    approved: Map<number, string>;
+  }>();
+  useEffect(() => {
+    if (!linked.size) return;
+    const timer = window.setInterval(() => setRefresh((n) => n + 1), 30000);
+    return () => window.clearInterval(timer);
+  }, [linked]);
   const [config, setConfig] = useState("");
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
@@ -162,14 +173,16 @@ export function HistoryView({
         setRefresh((n) => n + 1);
       });
     }
-    if (
-      !confirm(
-        "Connecter ce projet à une IA de cet ordinateur (Claude Desktop) ? Elle pourra lire le texte de ses copies IA pseudonymisées et y déposer des réponses. Le coffre, les documents d’origine et les restitutions ne lui sont jamais accessibles.",
-      )
-    )
-      return;
     void act(async () => {
-      await connect(m, store, connector);
+      const copies = await checkedCopies(m, (file) => store.file(m.id, file));
+      setSelection({ id: m.id, copies, approved: new Map() });
+    });
+  }
+  function publish(m: Mission) {
+    if (!selection || selection.id !== m.id || !store || !connector) return;
+    void act(async () => {
+      await connect(m, store, connector, selection.approved);
+      setSelection(undefined);
       logActivity({ action: "ia-connectee", project: m.id });
       setRefresh((n) => n + 1);
     });
@@ -380,15 +393,63 @@ export function HistoryView({
                     </button>
                   </div>
                 </header>
+                {selection?.id === m.id && !replies && (
+                  <section className="connector" aria-label="Copies à partager">
+                    <h3>Choisir les copies à partager</h3>
+                    <p>
+                      Accès pendant 30 minutes. Le client IA peut transmettre le
+                      texte à un service distant. La déconnexion ne peut pas
+                      rappeler un texte déjà lu.
+                    </p>
+                    {selection.copies.map((text, i) => (
+                      <div key={i}>
+                        <label>
+                          <input
+                            type="checkbox"
+                            disabled={busy}
+                            checked={selection.approved.has(i)}
+                            onChange={(e) => {
+                              const approved = new Map(selection.approved);
+                              if (e.target.checked) approved.set(i, text);
+                              else approved.delete(i);
+                              setSelection({ ...selection, approved });
+                            }}
+                          />
+                          Partager la copie {i + 1}
+                        </label>
+                        <details>
+                          <summary>
+                            Vérifier le texte de la copie {i + 1}
+                          </summary>
+                          <pre tabIndex={0}>{text}</pre>
+                        </details>
+                      </div>
+                    ))}
+                    <button
+                      className="secondary"
+                      disabled={busy}
+                      onClick={() => setSelection(undefined)}
+                    >
+                      Annuler le partage
+                    </button>
+                    <button
+                      className="primary"
+                      disabled={busy || !selection.approved.size}
+                      onClick={() => publish(m)}
+                    >
+                      Partager la sélection
+                    </button>
+                  </section>
+                )}
                 {replies && (
                   <section
                     className="connector"
                     aria-label={"Connecteur IA : " + title}
                   >
                     <p className="sub">
-                      Connecté : une IA de cet ordinateur lit les copies
-                      pseudonymisées de ce projet, identifiant{" "}
-                      <code>{m.id}</code>.
+                      Connecté : une IA de cet ordinateur peut lire la sélection
+                      pendant 30 minutes. Les nouveaux exports restent privés.
+                      Projet, identifiant <code>{m.id}</code>.
                     </p>
                     {config && (
                       <details>

@@ -2035,6 +2035,9 @@ label.check input {
   overflow-wrap: anywhere;
 }
 .missions .connector pre {
+  max-height: 18rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   overflow-x: auto;
   margin: 6px 0 0;
   padding: 8px;
