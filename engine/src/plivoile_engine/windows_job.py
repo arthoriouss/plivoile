@@ -51,7 +51,10 @@ def contain_worker():
     if not job:
         raise RuntimeError("Worker containment failed.")
     limits = Extended()
-    limits.BasicLimitInformation.LimitFlags = 0x2000  # KILL_ON_JOB_CLOSE
+    # KILL_ON_JOB_CLOSE | ACTIVE_PROCESS | JOB_MEMORY. Bound the entire tree.
+    limits.BasicLimitInformation.LimitFlags = 0x2000 | 0x8 | 0x200
+    limits.BasicLimitInformation.ActiveProcessLimit = 2
+    limits.JobMemoryLimit = 3 * 1024**3
     if (not kernel.SetInformationJobObject(job, 9, c.byref(limits), c.sizeof(limits))
             or not kernel.AssignProcessToJobObject(job, kernel.GetCurrentProcess())):
         kernel.CloseHandle(job)
