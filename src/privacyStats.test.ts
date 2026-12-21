@@ -1,6 +1,6 @@
 import { it, expect } from "vitest";
 import { makeEntry, locate } from "./engine";
-import { summarizePrivacy } from "./privacyStats";
+import { cuePositions, summarizePrivacy } from "./privacyStats";
 
 it("compte les valeurs effectivement remplacées sans doubler une sélection imbriquée", () => {
   const text =
@@ -11,6 +11,11 @@ it("compte les valeurs effectivement remplacées sans doubler une sélection imb
   ]);
   const result = summarizePrivacy(text, spans, ["atelier", "15 mai", "15 mai"]);
   expect(result).toEqual({
+    cues: {
+      visible: ["15 mai"],
+      amounts: ["12 300,40 €", "20 EUR"],
+      dates: ["15 mai 2026"],
+    },
     distinct: 1,
     occurrences: 2,
     categories: [{ label: "Société", count: 1 }],
@@ -31,4 +36,14 @@ it("ignore les dates et montants masqués et ne reconstitue pas de date autour d
     amounts: 0,
     dates: 1,
   });
+});
+
+it("cycles exact repeated cues without jumping into a code or another amount", () => {
+  const text = "120 EUR 20 EUR 20 EUR [[PER_0123456789AB]]";
+  expect(
+    cuePositions(text, ["20 EUR", "20 EUR", "PER", "absent"]).map(
+      (p) => p.start,
+    ),
+  ).toEqual([8, 15]);
+  expect(cuePositions(text, [])).toEqual([]);
 });

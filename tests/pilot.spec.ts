@@ -2073,6 +2073,16 @@ test("le récapitulatif attend la confirmation et recalcule les choix au clavier
   await expect(modal.getByRole("heading", { level: 2 })).toBeFocused();
   await expect(modal.getByText("Analyse par règles seules")).toBeVisible();
   await expect(modal.locator("dd")).toHaveText(["1", "1", "1"]);
+  const jump = modal.getByRole("button", {
+    name: "Valeurs en clair · Voir dans la copie",
+  });
+  await jump.focus();
+  await page.keyboard.press("Enter");
+  await expect(modal.locator("mark")).toHaveText("Horizon");
+  const back = modal.getByRole("button", { name: "Retour au récapitulatif" });
+  await expect(back).toBeFocused();
+  await back.click();
+  await expect(jump).toBeFocused();
   // The summary names no value; the copy beside it shows what leaves.
   await expect(modal.locator(".export-side")).not.toContainText("Horizon");
   await expect(modal.locator(".export-preview")).toContainText(
@@ -2095,6 +2105,10 @@ test("le récapitulatif attend la confirmation et recalcule les choix au clavier
   expect(downloads).toBe(0);
   await start.click();
   await expect(modal.getByRole("heading", { level: 2 })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Montants · Voir dans la copie")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Dates · Voir dans la copie")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(button(page, "Revenir à la révision")).toBeFocused();
   await page.keyboard.press("Tab");

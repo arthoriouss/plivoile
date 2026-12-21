@@ -2771,3 +2771,21 @@ label.check input {
     animation-duration: 2.4s;
   }
 }
+.export-preview > header {
+  flex-wrap: wrap;
+}
+.export-preview > header > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 6px;
+}
+.privacy-visible button {
+  margin: 4px 4px 4px 0;
+}
+.export-preview mark {
+  color: #24211a;
+  background: #ffe487;
+  outline: 2px solid currentColor;
+}
