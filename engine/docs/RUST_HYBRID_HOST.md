@@ -102,3 +102,13 @@ weights.
 Authenticode signing of the test installer, a clean-machine install,
 dependency licenses, strict duplicate JSON keys and OS-level network
 isolation.
+
+## Windows worker limits and remaining trust boundary
+
+The release host checks the installed manifest before starting the isolated interpreter. During startup the trusted Python loader needs the interpreter, packaged libraries, source tree, model graph and tokenizer assets. The entry point rejects audited Python socket and process-launch operations before model loading. Once initialized it rejects audited file opens, directory enumeration and common filesystem mutations before the first request. Existing pipe handles carry the bounded protocol. Failures must return the generic error and retire the worker.
+
+The job limits the process tree to two active processes and 3 GiB of committed memory. The 120-second request timeout, 128-request recycling, cancellation and kill-on-close protections still apply. The memory cap is a provisional safety ceiling, not a measured low-memory guarantee.
+
+Python audit events cover cooperative Python code. Native extensions, unaudited operations, inherited handles and the trusted startup loader remain outside this control. The job does not enforce network or file isolation. Keep deployment limited to fictional data until a separate OS-enforced boundary has been verified, including on an 8 GB workstation.
+
+Run the engine unit suite with PYTHONPATH set to src. The guard test runs in a disposable process and exercises a normal detector, refused file and directory operations, socket creation and child launch. A local Windows smoke run with the packaged 0.4.10 interpreter and graph completed two synthetic requests against the modified entry point. This does not replace testing a newly staged installer.

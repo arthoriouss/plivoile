@@ -46,5 +46,11 @@ def main():
     parser.add_argument("--model-directory", type=Path, required=True)
     parser.add_argument("--graph-sha256", required=True)
     args = parser.parse_args()
-    return run(sys.stdin.buffer, sys.stdout.buffer,
-               lambda: build_hybrid(args.model_directory, args.graph_sha256))
+    def restricted_detector():
+        from .worker_guard import install, restrict_files, restrict_network
+        install(restrict_network)
+        detector = build_hybrid(args.model_directory, args.graph_sha256)
+        install(restrict_files)
+        return detector
+
+    return run(sys.stdin.buffer, sys.stdout.buffer, restricted_detector)
