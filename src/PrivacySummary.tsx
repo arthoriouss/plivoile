@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef } from "react";
-import { PdfPages } from "./PdfPages";
+import { useLayoutEffect, useRef, useState } from "react";
+import { goToPage, PdfPages } from "./PdfPages";
 import type { Preview } from "./pdfPreview";
 import {
   ArrowLeft,
@@ -9,7 +9,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import type { Analysis } from "./hybrid";
-import type { summarizePrivacy } from "./privacyStats";
+import { cuePositions, type summarizePrivacy } from "./privacyStats";
 import { kindName } from "./engine";
 import type { Finding } from "./recheck";
 
@@ -48,6 +48,47 @@ export function PrivacySummary({
   const { stats, format, connection, decide, copy, review } = summary;
   const title = useRef<HTMLHeadingElement>(null);
   const pages = useRef<HTMLDivElement>(null);
+  const [spot, setSpot] = useState<{
+    start: number;
+    end: number;
+    page: number;
+    index: number;
+    count: number;
+  }>();
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const mark = useRef<HTMLElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const targets = useRef<ReturnType<typeof cuePositions>>([]);
+  function jump(values: string[], button: HTMLButtonElement) {
+    if (trigger.current !== button || !spot)
+      targets.current = cuePositions(copy.text, values);
+    const positions = targets.current;
+    const index =
+      spot && positions.length && trigger.current === button
+        ? (spot.index + 1) % positions.length
+        : 0;
+    trigger.current = button;
+    const pos = positions[index];
+    const page =
+      pos &&
+      copy.pdf &&
+      copy.text.split("\n\n").length === copy.pdf.pages.length
+        ? copy.text.slice(0, pos.start).split("\n\n").length - 1
+        : -1;
+    setSpot({
+      index,
+      count: positions.length,
+      page,
+      start: pos?.start ?? -1,
+      end: pos?.end ?? -1,
+    });
+  }
+  useLayoutEffect(() => {
+    if (!spot) return;
+    back.current?.focus({ preventScroll: true });
+    if (spot.page >= 0) goToPage([pages.current], spot.page);
+    else mark.current?.scrollIntoView({ block: "center" });
+  }, [spot]);
   useLayoutEffect(() => {
     title.current?.focus();
   }, []);
@@ -116,6 +157,25 @@ export function PrivacySummary({
                 <dd>{stats.dates}</dd>
               </div>
             </dl>
+            {(
+              [
+                ["Valeurs en clair", stats.cues.visible],
+                ["Montants", stats.cues.amounts],
+                ["Dates", stats.cues.dates],
+              ] as const
+            ).map(
+              ([label, values]) =>
+                values.length > 0 && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    key={label}
+                    onClick={(e) => jump(values, e.currentTarget)}
+                  >
+                    {label} · Voir dans la copie
+                  </button>
+                ),
+            )}
             <p>
               Ces repères sont indicatifs. Des détails peuvent identifier une
               personne par recoupement.
@@ -138,13 +198,17 @@ export function PrivacySummary({
                 revenez à la révision pour les protéger si besoin.
               </p>
               <ul>
-                {review.slice(0, 8).map((f) => (
+                {review.map((f) => (
                   <li key={f.value}>
-                    « {f.value} »{" "}
+                    <button
+                      className="secondary"
+                      onClick={(e) => jump([f.value], e.currentTarget)}
+                    >
+                      Voir « {f.value} »
+                    </button>{" "}
                     {f.kind !== "LIBRE" && "(" + kindName(f.kind) + ")"}
                   </li>
                 ))}
-                {review.length > 8 && <li>Et {review.length - 8} autres.</li>}
               </ul>
             </details>
           ) : (
@@ -185,6 +249,37 @@ export function PrivacySummary({
                 " · fichier relu après écriture"
               : "Texte de la copie"}
           </span>
+          {spot && (
+            <div>
+              <span role="status">
+                {!spot.count || (copy.pdf && spot.page < 0)
+                  ? "Emplacement introuvable. Vérifiez le fichier manuellement."
+                  : (spot.page >= 0 ? "Page " + (spot.page + 1) + " · " : "") +
+                    "Occurrence " +
+                    (spot.index + 1) +
+                    " sur " +
+                    spot.count}
+              </span>
+              {spot.count > 1 && (
+                <button
+                  className="secondary"
+                  onClick={() => trigger.current?.click()}
+                >
+                  Occurrence suivante
+                </button>
+              )}
+              <button
+                className="secondary"
+                ref={back}
+                onClick={() => {
+                  setSpot(undefined);
+                  trigger.current?.focus();
+                }}
+              >
+                Retour au récapitulatif
+              </button>
+            </div>
+          )}
         </header>
         {copy.pdf ? (
           <PdfPages
@@ -196,7 +291,19 @@ export function PrivacySummary({
           />
         ) : (
           <div className="sheet" tabIndex={0}>
-            <div>{copy.text}</div>
+            <div>
+              {spot && spot.start >= 0 ? (
+                <>
+                  {copy.text.slice(0, spot.start)}
+                  <mark ref={mark}>
+                    {copy.text.slice(spot.start, spot.end)}
+                  </mark>
+                  {copy.text.slice(spot.end)}
+                </>
+              ) : (
+                copy.text
+              )}
+            </div>
           </div>
         )}
       </section>

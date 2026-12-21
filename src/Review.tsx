@@ -881,7 +881,7 @@ export function Review({
         // The confirmation applies to the very bytes checked above.
         const confirmed = await new Promise<boolean>((decide) => {
           setSummary({
-            copy: { pdf, text },
+            copy: { pdf, text: read.text },
             stats,
             format,
             review,
