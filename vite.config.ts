@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
+import type { Plugin } from "vite";
+import { defineConfig } from "vitest/config";
 
 // Text recognition runs in the app, from these files only: never from a CDN.
 // Tesseract finds its worker, core and language data by name, so they are
@@ -37,6 +38,9 @@ function ocrAssets(): Plugin {
 
 export default defineConfig({
   plugins: [react(), ocrAssets()],
+  test: {
+    include: ["src/**/*.test.{ts,tsx}"],
+  },
   server: { strictPort: true },
   // pdf.js is imported only when a PDF arrives: prebundle it so the dev
   // server does not reload the page on first use. Same for Tesseract.
