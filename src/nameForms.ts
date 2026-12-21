@@ -295,7 +295,10 @@ function fits(found: string, t: Template) {
 
 const flat = (words: string[]) =>
   normalize(words.join("")).replace(/[^\p{L}]/gu, "");
-const emails = /[\w.%+-]+@[\w.-]+\.[a-z]{2,}/giu;
+// Read whole Unicode addresses so the suggested form never starts halfway
+// through an accented name or an apostrophe-delimited local part.
+const emails =
+  /(?<![\p{L}\p{M}\d_.%+-])[\p{L}\p{M}\d_.%+-]+(?:['’][\p{L}\p{M}\d_.%+-]+)*@[\p{L}\p{M}\d_.-]+\.\p{L}[\p{L}\p{M}]+/gu;
 // An address whose local part is made of the person's names:
 // "gaston.pellerin", "g.pellerin", "pellerin-gaston", "gpellerin".
 function emailOf(local: string, p: Person) {
