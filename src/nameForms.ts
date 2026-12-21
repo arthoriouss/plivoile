@@ -32,7 +32,7 @@ const titles =
 const particle =
   /^(?:de|du|des|le|la|les|van|von|der|den|di|da|del|della|dos|ben|ibn|el)$/iu;
 const elided = /^[dD]['’ʼ]\p{L}/u;
-const initial = /^\p{Lu}\.(?:-?\p{Lu}\.)?$/u;
+const initial = /^\p{Lu}\.(?:-?\p{Lu}\.){0,2}$/u;
 const nameWord = /^\p{L}[\p{L}\p{M}'’ʼ-]*$/u;
 // A company, not a person: "Orme SAS", "Cabinet Vauclair".
 const company =
@@ -198,11 +198,20 @@ function wordPattern(word: string) {
 // "Jean-Baptiste".
 function initialPattern(word: string) {
   if (initial.test(word)) return wordPattern(word);
-  const heads = word.split(/[-‐‑–]/u).map((p) => p[0]);
+  const heads = word
+    .split(/[-‐‑–]/u)
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((p) => p[0]);
   const one = (c: string) => (letterClass(normalize(c)) ?? c) + "\\.";
-  return heads.length > 1
-    ? "(?:" + one(heads[0]) + "-?" + one(heads[1]) + "|" + one(heads[0]) + ")"
-    : one(heads[0]);
+  // Prefer the complete sequence, then keep shorter abbreviations for review.
+  const variants = heads.map((_, i) =>
+    heads
+      .slice(0, i + 1)
+      .map(one)
+      .join("-?"),
+  );
+  return "(?:" + variants.reverse().join("|") + ")";
 }
 const space = "[^\\S\\n]+";
 const title =
@@ -281,7 +290,7 @@ function fits(found: string, t: Template) {
     return fits(found.slice(m[0].length), { ...t, words: t.words.slice(1) });
   }
   if (t.words[0] === null) {
-    const m = /^\p{Lu}\.(?:-?\p{Lu}\.)?/u.exec(found);
+    const m = /^\p{Lu}\.(?:-?\p{Lu}\.){0,2}/u.exec(found);
     if (!m) return false;
     found = found.slice(m[0].length);
   }
