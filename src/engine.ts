@@ -143,6 +143,33 @@ const postalAddress = new RegExp(
   "gu",
 );
 const city = "(?:(?:Le|La|Les|LE|LA|LES) )?" + namePart + nameEnding;
+const phone =
+  /(?<!\d ?)(?:\+33[ .-]?(?:\(0\)[ .-]?)?|0)[1-9](?:[ .-]?\d{2}){4}(?!\d)/g;
+const titledPerson = new RegExp(
+  "(?<=(?<!\\p{L})(?:(?:" +
+    personField +
+    ")[ \\t]{0,4}[:=][ \\t]{0,4}|(?:" +
+    titled +
+    ") ))" +
+    fullName,
+  "gu",
+);
+// A page may wrap these values over two lines: "06 94 12\n05 33",
+// "Maître Alba\nFictive", "8 rue\nNeuve". See `rulesOnly`.
+const wrapping: [string, RegExp][] = [
+  ["TEL", phone],
+  ["ADR", postalAddress],
+  ["PER", titledPerson],
+];
+// Words that end a line before what completes it: "17000 La\nRochelle".
+const dangling =
+  /(?:^|[ ,'’-])(?:La|Le|Les|LA|LE|LES|Saint|Sainte|SAINT|SAINTE)$/u;
+// A number wrapped over two lines is a phone number only near its label.
+const phoneCue =
+  /(?<!\p{L})(?:t[ée]l|téléphone|phone|portable|mobile|fax|contact|joindre|appel)/iu;
+// A line after a name that holds a function, not the rest of the name.
+const role =
+  /^(?:Directeur|Directrice|Gérant|Gérante|Président|Présidente|Avocat|Avocate|Associé|Associée|Expert|Experte|Comptable|Responsable|Secrétaire|Trésorier|Trésorière|Commissaire|Notaire|Huissier|Assistant|Assistante|Chargé|Chargée|Juriste|Fondateur|Fondatrice|Administrateur|Administratrice|Mandataire|Liquidateur|Salarié|Salariée|Cadre|Chef|Conseiller|Conseillère)$/u;
 const rules: [string, RegExp][] = [
   ["EMAIL", /[\w.%+-]+@[\w.-]+\.[a-z]{2,}/giu],
   // OCR spreads an address out: "lea @ example . invalid".
@@ -189,10 +216,7 @@ const rules: [string, RegExp][] = [
   ["SIREN", /(?<=\bSIREN[ \t]{0,4}:?[ \t]{0,4})\d{3}[ .-]\d{3}[ .-]\d{3}\b/gi],
   ["SIRET", /\b\d{3} ?\d{3} ?\d{3} ?\d{5}\b/g],
   ["SIREN", /\b\d{3} ?\d{3} ?\d{3}\b/g],
-  [
-    "TEL",
-    /(?<!\d ?)(?:\+33[ .-]?(?:\(0\)[ .-]?)?|0)[1-9](?:[ .-]?\d{2}){4}(?!\d)/g,
-  ],
+  ["TEL", phone],
   // After a label, OCR may read a digit as O, I or l: "06.00.00.00.0O".
   [
     "TEL",
@@ -211,18 +235,7 @@ const rules: [string, RegExp][] = [
       "gu",
     ),
   ],
-  [
-    "PER",
-    new RegExp(
-      "(?<=(?<!\\p{L})(?:(?:" +
-        personField +
-        ")[ \\t]{0,4}[:=][ \\t]{0,4}|(?:" +
-        titled +
-        ") ))" +
-        fullName,
-      "gu",
-    ),
-  ],
+  ["PER", titledPerson],
   // Other contact fields take initials only, to avoid ordinary headings.
   [
     "PER",
@@ -268,6 +281,16 @@ const rules: [string, RegExp][] = [
     "LOC",
     new RegExp(
       `(?<![\\d.,])\\b\\d{5} (?!EUR\\b|Euros?\\b)${cap}(?: ${cap})?`,
+      "gu",
+    ),
+  ],
+  // A postal code in brackets after a town: "L'agence de Vannes (56000)".
+  // The town is named after a place word, so an amount in brackets after a
+  // heading, "Résultat (12000)", stays visible.
+  [
+    "LOC",
+    new RegExp(
+      `(?<=(?:(?<!\\p{L})(?:à|À|de|d['’]|sur|en|lès)[ \\n])${cap}(?:[ -]${cap}){0,3}\\s?\\()(?:0[1-9]|[1-8]\\d|9[0-8])\\d{3}(?=\\))`,
       "gu",
     ),
   ],
@@ -459,7 +482,7 @@ export function detectWith(
       withheld.push(alias);
   const entries = separate(
     text,
-    kept.filter((e) => text.includes(e.value)),
+    kept.filter((e) => present(text, e.value)),
     [...known, ...dictionary],
   );
   const held = new Set(entries.map((e) => e.value));
@@ -468,7 +491,7 @@ export function detectWith(
     withheld: withheld
       .filter(
         (e) =>
-          text.includes(e.value) &&
+          present(text, e.value) &&
           !held.has(e.value) &&
           !covered(text, e.value, entries),
       )
@@ -481,6 +504,7 @@ function rulesOnly(text: string, known: Entry[]): Entry[] {
   if (text.includes("[[") || text.includes("]]"))
     throw Error("Le texte contient déjà des marqueurs. Utilisez Restituer.");
   const found = new Map(known.map((e) => [e.value, e]));
+  const wrapped = new Set<string>();
   // Accents may be decomposed ("e" then U+0301), as in some PDFs: the rules
   // also read the composed text, and keep the form the document holds.
   const composed = text.normalize("NFC");
@@ -528,13 +552,72 @@ function rulesOnly(text: string, known: Entry[]): Entry[] {
             "Plus de 20 000 valeurs distinctes. Découpez le document.",
           );
       }
+    // A value wrapped over two lines: the same rules read single line
+    // breaks as spaces, at the same offsets. A match the first pass found
+    // on one line stays as it is, unless it ends on "La" the next line
+    // completes. The value keeps one space; `locate` finds it over the break.
+    const lines = plain.replace(/(?<=[^\n])\n(?=[^\n])/g, " ");
+    for (const [kind, re] of wrapping) {
+      const single = [...plain.matchAll(re)].map(
+        (m) => [m.index!, m.index! + m[0].length] as const,
+      );
+      const again = new RegExp(re.source, re.flags.replace("g", "") + "y");
+      for (const m of lines.matchAll(re)) {
+        const start = m.index!;
+        let end = start + m[0].length;
+        let raw = source.slice(start, end);
+        const breaks = raw.split("\n").length - 1;
+        if (!breaks) continue;
+        // One line break at most: the match is read again up to the next.
+        if (breaks > 1) {
+          again.lastIndex = start;
+          const cut = start + raw.indexOf("\n", raw.indexOf("\n") + 1);
+          const shorter = again.exec(lines.slice(0, cut));
+          if (!shorter) continue;
+          end = start + shorter[0].length;
+          raw = source.slice(start, end);
+          if (!raw.includes("\n")) continue;
+        }
+        if (
+          kind === "TEL" &&
+          !phoneCue.test(plain.slice(Math.max(0, start - 80), start))
+        )
+          continue;
+        const shorter = ([a, b]: readonly [number, number]) =>
+          a === start &&
+          b < end &&
+          plain[b] === "\n" &&
+          dangling.test(plain.slice(a, b));
+        if (single.some(([a, b]) => a < end && start < b && !shorter([a, b])))
+          continue;
+        if (kind === "PER") {
+          const after = raw.slice(raw.lastIndexOf("\n") + 1);
+          if (
+            after.split(/[\s'’-]+/).some((w) => role.test(w) || ordinary.has(w))
+          )
+            continue;
+        }
+        const value = held(raw.replace(/[^\S\n]*\n[^\S\n]*/g, " "));
+        if (!value || found.has(value)) continue;
+        found.set(value, makeEntry(value, kind));
+        wrapped.add(value);
+      }
+    }
     for (const m of plain.matchAll(addressee)) {
       const value = held(original(m));
       if (!value || [...found.keys()].some((v) => v.includes(value))) continue;
       found.set(value, found.get(value) ?? makeEntry(value, "PER"));
     }
   }
-  return [...found.values()].filter((e) => text.includes(e.value));
+  return [...found.values()].filter(
+    (e) => text.includes(e.value) || wrapped.has(e.value),
+  );
+}
+/** Whether the text holds the value, maybe wrapped over a line break. */
+function present(text: string, value: string) {
+  if (text.includes(value)) return true;
+  if (!value.includes(" ")) return false;
+  return new RegExp(value.split(" ").map(escaped).join("\\s+"), "u").test(text);
 }
 // An organisation followed by "et" and a full person name must not
 // absorb the person into its marker. Leave trade names like "et Fils".

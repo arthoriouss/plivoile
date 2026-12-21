@@ -13,6 +13,7 @@ import {
   transform,
 } from "./engine";
 import { needsPassphrase, seal, sealHere, unlock } from "./vault";
+import { residuals } from "./residuals";
 describe("Pseudonymisation locale", () => {
   it.each([
     ["jean@example.org", "EMAIL"],
@@ -390,6 +391,73 @@ describe("Lignes illisibles d’une page reconnue", () => {
     const across = makeEntry("TOES\nFait", "LIBRE");
     expect(() => locate(text, maskLines([line], [across], []))).toThrow(
       /chevauchent/,
+    );
+  });
+});
+
+describe("Valeurs coupées par un retour à la ligne", () => {
+  const values = (text: string) =>
+    detect(text).map((e) => e.kind + ":" + e.value);
+  const roundTrip = (text: string) => {
+    const entries = detect(text);
+    const copy = transform(text, locate(text, entries));
+    expect(residuals(copy, entries)).toEqual([]);
+    return { entries, copy, back: transform(copy, restore(copy, entries)) };
+  };
+  it("masks a phone number, a titled name and an address over two lines", () => {
+    const text =
+      "Contact : lea@exemple.invalid, 06 94 12\n05 33.\n" +
+      "Représentée par Maître Alba\nPellerin-Morin, avocate.\n" +
+      "Siège : 14 boulevard\nNeuve, 29200 Brest.";
+    expect(values(text)).toEqual(
+      expect.arrayContaining([
+        "TEL:06 94 12 05 33",
+        "PER:Alba Pellerin-Morin",
+        "ADR:14 boulevard Neuve, 29200 Brest",
+      ]),
+    );
+    const { copy, back } = roundTrip(text);
+    expect(copy).not.toMatch(/94 12|05 33|Pellerin|boulevard|Neuve/);
+    // The integrity of the rest: only the values change, line breaks kept
+    // outside them; a restored value is written on one line.
+    expect(copy.split("\n")).toHaveLength(3);
+    expect(back).toBe(
+      text.replace(/12\n05|Alba\nPel|boulevard\nNeuve/g, (m) =>
+        m.replace("\n", " "),
+      ),
+    );
+  });
+  it("completes a town cut after its article", () => {
+    const text = "Brume SAS 8 rue des Ajoncs, 17000 La\nRochelle\nFR76";
+    expect(values(text)).toContain("ADR:8 rue des Ajoncs, 17000 La Rochelle");
+    const { copy } = roundTrip(text);
+    expect(copy).not.toMatch(/Rochelle/);
+    // One line break at most: the next line stays visible.
+    expect(copy).toMatch(/\nFR76$/);
+  });
+  it("leaves a function, a table number and a complete line alone", () => {
+    expect(
+      values(
+        "Madame Alba Kerbrat\nPrésidente\nMonsieur Paul\nDirecteur financier",
+      ),
+    ).toEqual(["PER:Alba Kerbrat"]);
+    expect(values("Tableau\n01 02 03\n04 05")).toEqual([]);
+    expect(values("Siège : 3 rue Neuve, 29200 Brest\nTéléphone fixe")).toEqual([
+      "ADR:3 rue Neuve, 29200 Brest",
+      "LOC:29200 Brest",
+    ]);
+  });
+  it("masks a postal code in brackets after a town", () => {
+    const text =
+      "L'agence de Vannes (56000), puis celle de La Roche-sur-Yon\n(85000).";
+    expect(values(text)).toEqual(["LOC:56000", "LOC:85000"]);
+    const { copy, back } = roundTrip(text);
+    expect(copy).not.toMatch(/56000|85000/);
+    expect(back).toBe(text);
+  });
+  it("leaves an amount in brackets after a heading visible", () => {
+    expect(values("Résultat (12000)\nTotal (35000)\nde Paris (99000)")).toEqual(
+      [],
     );
   });
 });
