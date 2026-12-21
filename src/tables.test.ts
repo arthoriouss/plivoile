@@ -1,6 +1,13 @@
 // Fictional tables, built in memory.
 import { describe, expect, it } from "vitest";
-import { detect, locate, noPreferences, restore, transform } from "./engine";
+import {
+  detect,
+  locate,
+  noPreferences,
+  restore,
+  suggest,
+  transform,
+} from "./engine";
 import { mergeCandidates } from "./hybrid";
 import type { Candidate } from "./nlpReview";
 import { asExcel, asPdf, asText, asWord } from "./bench/tableFormats";
@@ -76,6 +83,22 @@ describe("column titles", () => {
     const text = "Nom\tDate de naissance\tBrut\nKerbrat\t32215\t41250";
     const grid = { ...tabGrid(text), aligned: true };
     expect(kindsOf({ text, grid })).toEqual(["PER:Kerbrat", "DOB:32215"]);
+  });
+  it("never takes the next PDF cell for the end of a town", async () => {
+    const read = await asPdf([
+      [
+        ["Adresse", "Contact"],
+        ["5 quai Kléber, 56100 Lorient", "Rozenn Kerbrat"],
+      ],
+    ]);
+    const found = kindsOf(read);
+    expect(found).toContain("PER:Rozenn Kerbrat");
+    expect(found).toContain("LOC:56100 Lorient");
+    expect(found.filter((e) => /^(?:LOC|ADR).*Rozenn/.test(e))).toEqual([]);
+  });
+  it("does not suggest column titles, only names", () => {
+    expect(suggest("Suivi du Prénom Date et du Fournisseur", [])).toEqual([]);
+    expect(suggest("Suivi du dossier Kerbrat", [])).toEqual(["Kerbrat"]);
   });
   it("leaves tables without a known title to the other rules", () => {
     const text = "Compte\tLibellé\n606300\tPetit équipement";
