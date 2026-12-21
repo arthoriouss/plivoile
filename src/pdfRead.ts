@@ -9,6 +9,7 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { tooLong } from "./engine";
 import { fail, maxText, type Office } from "./ooxml";
 import { residualCheck, uncoded } from "./residuals";
+import { pageRows, type Grid } from "./tables";
 import {
   layoutPage,
   remap,
@@ -215,6 +216,13 @@ export async function readPdf(
     if (p.item !== undefined) offsets[p.item] = offset;
     offset += p.text.length;
   }
+  const grid: Grid = {
+    rows: pages.flatMap((p) => [
+      ...pageRows(p.items, (i) => offsets[p.first + i]),
+      [],
+    ]),
+    aligned: false,
+  };
   const preview: Preview = {
     pages: pages.map((p) => {
       const viewport = p.page.getViewport({ scale: 1 });
@@ -240,6 +248,7 @@ export async function readPdf(
   return {
     format: "pdf",
     text,
+    grid,
     preview,
     images,
     scanned: read.length > 0,

@@ -1,3 +1,11 @@
+import {
+  columnKind,
+  cutter,
+  fields,
+  plausible,
+  tabGrid,
+  type Grid,
+} from "./tables";
 export type Entry = { value: string; token: string; kind: string };
 // Bounds that stop a document rather than freeze the computer: far above an
 // annual report (about 3,400 characters a page), far below what a crafted
@@ -561,8 +569,9 @@ export function detect(
   text: string,
   known: Entry[] = [],
   prefs: Preferences = noPreferences,
+  grid: Grid = tabGrid(text),
 ): Entry[] {
-  return detectWith(text, known, prefs).entries;
+  return detectWith(text, known, prefs, grid).entries;
 }
 
 // Contextual cues for the accounting and audit presets. A role or a
@@ -622,13 +631,14 @@ export function detectWith(
   text: string,
   known: Entry[] = [],
   prefs: Preferences = noPreferences,
+  grid: Grid = tabGrid(text),
 ): Detection {
   const terms = dictionaryHits(text, prefs.always);
   const termValues = new Set(terms.map((t) => t.value));
   const dictionary = terms.map(
     (t) => known.find((e) => e.value === t.value) ?? makeEntry(t.value, t.kind),
   );
-  const ruled = rulesOnly(text, [...known, ...dictionary]);
+  const ruled = rulesOnly(text, [...known, ...dictionary], grid);
   const kept: Entry[] = [];
   const withheld = businessReview(text, prefs);
   for (const e of ruled)
@@ -665,7 +675,7 @@ export function detectWith(
   };
 }
 // The rules alone: every kind, the mission's values first.
-function rulesOnly(text: string, known: Entry[]): Entry[] {
+function rulesOnly(text: string, known: Entry[], grid: Grid): Entry[] {
   if (text.includes("[[") || text.includes("]]"))
     throw Error("Le texte contient déjà des marqueurs. Utilisez Restituer.");
   const found = new Map(known.map((e) => [e.value, e]));
@@ -776,6 +786,32 @@ function rulesOnly(text: string, known: Entry[]): Entry[] {
       if (!value || [...found.keys()].some((v) => v.includes(value))) continue;
       found.set(value, found.get(value) ?? makeEntry(value, "PER"));
     }
+  }
+  // A name or an address never runs from one cell into the next.
+  if (grid.rows.some((row) => row.length)) {
+    const cut = cutter(text, grid);
+    const find = finder(text);
+    for (const e of [...found.values()]) {
+      if (known.includes(e) || !/^(?:PER|ORG|ADR|LOC)$/.test(e.kind)) continue;
+      if (!/\s/.test(e.value) || wrapped.has(e.value)) continue;
+      const spans = find(e.value).map((s) => cut(s.start, s.end));
+      if (!spans.length || spans.some((parts) => parts.length < 2)) continue;
+      found.delete(e.value);
+      for (const [start, end] of spans[0]) {
+        const value = text.slice(start, end);
+        if (!found.has(value) && plausible(e.kind, value) && !heading(value))
+          found.set(value, makeEntry(value, e.kind));
+      }
+    }
+  }
+  // Cells under a title such as "Nom" or "Né(e) le".
+  for (const { start, end, kind } of fields(text, grid)) {
+    const value = text.slice(start, end).replace(civility, "");
+    if (!kind || !value || found.has(value)) continue;
+    if (kind !== "DOB" && heading(value)) continue;
+    found.set(value, makeEntry(value, kind));
+    if (found.size > maxValues)
+      throw Error("Plus de 20 000 valeurs distinctes. Découpez le document.");
   }
   return [...found.values()].filter(
     (e) => text.includes(e.value) || wrapped.has(e.value),
@@ -1228,6 +1264,12 @@ const ordinary = new Set(
     "Montant Montants Brut Net Amortissements Dépréciations Chiffre Affaires"
   ).split(" "),
 );
+const common = (word: string) =>
+  ordinary.has(word) || ordinary.has(word[0] + word.slice(1).toLowerCase());
+// A cell of common words only, or itself a column title.
+const heading = (value: string) =>
+  columnKind(value) !== undefined ||
+  value.split(/[\s'’-]+/).every((w) => !/^\p{Lu}/u.test(w) || common(w));
 /** Whether a word is a common word of documents: "Objet", "Total". */
 export const isOrdinary = (word: string) => ordinary.has(word);
 // A capitalised word the document also writes in lower case ("Résultat",

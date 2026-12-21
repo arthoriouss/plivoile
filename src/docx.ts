@@ -1,5 +1,6 @@
 // Word documents are pseudonymized in place (see ooxml.ts).
 import {
+  attr,
   decode,
   fail,
   invalid,
@@ -20,6 +21,7 @@ import {
   type Spans,
   type Tag,
 } from "./ooxml";
+import type { Cell, Grid } from "./tables";
 import { tooLong } from "./engine";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -65,7 +67,9 @@ const revisions = new Set([
 const revisionMessage =
   "Le document contient des modifications suivies : acceptez-les ou refusez-les dans Word, puis importez-le à nouveau.";
 
-type Paragraph = { segments: Segment[]; hidden: boolean };
+// Where a paragraph stands in a table; a nested table counts on its own.
+type Place = { table: number; row: number; column: number; span: number };
+type Paragraph = { segments: Segment[]; hidden: boolean; place?: Place };
 
 // Read a part with paragraphs: visible text, field codes and hidden copies.
 function body(xml: string) {
@@ -79,6 +83,8 @@ function body(xml: string) {
   const open: Paragraph[] = [];
   const elements: string[] = [];
   let fallback = 0;
+  let tables = 0;
+  const inside: Place[] = [];
   let text: Tag | null = null;
   let field: Tag | null = null;
   for (const t of scan(xml)) {
@@ -104,11 +110,15 @@ function body(xml: string) {
     if (t.kind === "close") {
       if (elements.pop() !== t.name) invalid();
       if (is(t.name, "p")) open.pop();
+      else if (is(t.name, "tbl")) inside.pop();
       else if (is(t.name, "t")) text = null;
       else if (is(t.name, "instrText")) field = null;
       else if (mc !== undefined && t.name === mc + ":Fallback") fallback--;
       continue;
     }
+    const place = inside.at(-1);
+    if (place && is(t.name, "gridSpan"))
+      place.span = Math.max(1, Number(attr(t, qualified(w, "val"))) || 1);
     if (t.kind === "empty") {
       const parent = elements.at(-1) ?? "";
       const sign = is(t.name, "tab")
@@ -127,10 +137,20 @@ function body(xml: string) {
     }
     elements.push(t.name);
     if (is(t.name, "p")) {
-      const p = { segments: [], hidden: fallback > 0 };
+      const p: Paragraph = {
+        segments: [],
+        hidden: fallback > 0,
+        ...(place && place.column >= 0 && { place: { ...place } }),
+      };
       paragraphs.push(p);
       open.push(p);
-    } else if (is(t.name, "t")) text = t;
+    } else if (is(t.name, "tbl"))
+      inside.push({ table: tables++, row: -1, column: -1, span: 0 });
+    else if (place && is(t.name, "tr"))
+      Object.assign(place, { row: place.row + 1, column: 0, span: 0 });
+    else if (place && is(t.name, "tc"))
+      Object.assign(place, { column: place.column + place.span, span: 1 });
+    else if (is(t.name, "t")) text = t;
     else if (is(t.name, "instrText")) field = t;
     else if (mc !== undefined && t.name === mc + ":Fallback") fallback++;
   }
@@ -159,11 +179,28 @@ export function readDocx(data: Uint8Array): OfficeNow {
   function model(spans: Spans) {
     const edits = new Map<string, Edit[]>();
     const shown: string[] = [];
+    const rows: Cell[][] = [];
+    let at = 0;
     for (const [name, b] of read) {
       const list: Edit[] = [];
+      let last = "";
       for (const p of b.paragraphs) {
         const text = rewrite(p.segments, spans(joined(p.segments)), list);
-        if (!p.hidden) shown.push(text);
+        if (p.hidden) continue;
+        shown.push(text);
+        if (p.place) {
+          const { table, row, column, span } = p.place;
+          if (!last.startsWith(table + ":")) rows.push([]);
+          if (last !== table + ":" + row) rows.push([]);
+          last = table + ":" + row;
+          rows.at(-1)!.push({
+            start: at,
+            end: at + text.length,
+            left: column,
+            right: column + span,
+          });
+        }
+        at += text.length + 1;
       }
       const xml = pkg.parts.get(name)!;
       for (const f of b.fields) {
@@ -172,14 +209,16 @@ export function readDocx(data: Uint8Array): OfficeNow {
       }
       edits.set(name, list);
     }
-    return { edits, text: shown.join("\n") };
+    const grid: Grid = { rows, aligned: true };
+    return { edits, text: shown.join("\n"), grid };
   }
-  const text = model(() => []).text;
+  const { text, grid } = model(() => []);
   if (!text.trim()) fail("Ce document Word ne contient aucun texte.");
   if (text.length > maxText) fail("Document de " + tooLong);
   return {
     format: "docx",
     text,
+    grid,
     images: pkg.images,
     notes: [],
     write(spans, protect) {

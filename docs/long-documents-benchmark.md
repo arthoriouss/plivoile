@@ -41,6 +41,40 @@ Of the 509 occurrences the hybrid leaves at least partly visible, 456 sit in tab
 
 Treat table structure once rather than adding value patterns: never let a candidate cross a cell, and read the column header as the label of its cells. Measure this on new documents, then rerun this set only as a check.
 
+## After reading tables
+
+Values no longer cross cells, and a column title labels its cells (`src/tables.ts`). The titles and shape checks are general; none was added for a value of this set. The same recorded engine responses were used before and after.
+
+| Document        | Hybrid covered before |       After | False positives before | After |
+| --------------- | --------------------: | ----------: | ---------------------: | ----: |
+| annual-accounts |               382/385 |     382/385 |                      2 |     2 |
+| auditor-report  |           1,014/1,173 | 1,165/1,173 |                     14 |     5 |
+| share-transfer  |               732/877 |     871/877 |                    183 |   124 |
+| ledgers         |               482/684 |     483/684 |                    532 |   217 |
+| Total           |           2,610/3,119 | 2,901/3,119 |                    731 |   348 |
+
+Coverage reaches 93.0%, and rules alone 2,439/3,119. No document is complete. The ledgers barely move: their names sit inside free entry labels, under no telling title.
+
+### New documents
+
+`src/bench/tableDocuments.ts` was committed before the implementation, with other names, titles and empty cells. It holds 50 annotations, written as real Word and Excel packages, a PDF page and pasted text, then read back.
+
+| Format      | Hybrid covered before | After | False positives before | After |
+| ----------- | --------------------: | ----: | ---------------------: | ----: |
+| Pasted text |                    30 |    49 |                      6 |     2 |
+| Word        |                    20 |    49 |                      5 |     1 |
+| Excel       |                    30 |    49 |                      6 |     6 |
+| PDF         |                    31 |    49 |                      7 |     6 |
+
+The one miss is a company name in a heading. Four Excel and PDF false positives come from two tables that touch without a blank row or a title: the first one's titles still apply. After the first measurement, two defects this set exposed were corrected with general rules: a data row taken for a title row, and rules crossing PDF cells. It is therefore a check, no longer an unseen sample.
+
+### Known limits of table reading
+
+- Titles must be known, on one row, and above their cells. Side titles and titles over two lines are not read.
+- PDF columns are inferred from gaps. A cell under two titles gets no label.
+- Pasted text that lost its empty cells is not realigned.
+- Excel stores a date as a number. A birth date is then shown, coded and restored as that number, without its date format.
+
 ## Limits
 
 - The author of the documents knew the detector. They are not blind samples.

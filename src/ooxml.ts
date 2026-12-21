@@ -1,6 +1,7 @@
 // Shared machinery for Office packages (Word, Excel) pseudonymized in place:
 // every part is kept byte for byte, except the text that changes, the
 // metadata that names people, and the parts that cannot be checked.
+import type { Grid } from "./tables";
 import type { Preview } from "./pdfPreview";
 import { strToU8, unzipSync, zipSync, type Zippable } from "fflate";
 import { maxText, transform, type Span } from "./engine";
@@ -27,6 +28,8 @@ export type Office = {
   text: string;
   images: number;
   notes: string[];
+  /** Its tables, when the file holds or shows any. */
+  grid?: Grid;
   /** A PDF with pages read by text recognition. */
   scanned?: boolean;
   /** Lines read too poorly to tell what they hold: masked whole by default. */
