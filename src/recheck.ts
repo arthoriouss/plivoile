@@ -74,7 +74,7 @@ function nirValid(value: string) {
   return 97 - mod97(m[1] + department + m[3]) === Number(m[4]);
 }
 function vatValid(value: string) {
-  const m = /^FR(\d{2})(\d{9})$/i.exec(value.replace(/[\s\u00a0]/g, ""));
+  const m = /^FR(\d{2})(\d{9})$/i.exec(value.replace(/[\s.-]/g, ""));
   return !!m && Number(m[1]) === (12 + 3 * mod97(m[2])) % 97;
 }
 
