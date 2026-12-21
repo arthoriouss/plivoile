@@ -37,6 +37,25 @@ const addressee = new RegExp(
 );
 const months =
   "janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre";
+// Words that open a line of accounts or a paragraph, never a surname or a
+// town: "A. Charges Externes" is a numbered heading, "Total Actif" a row.
+const headings = (
+  "Achat Acompte Actif Affaire Amortissement Annexe Article Assurance " +
+  "Autre Banque Bénéfice Bilan Brut Budget Caisse Capital Capitaux Charge " +
+  "Chiffre Client Compte Comptabilité Contrat Cotisation Créance Date " +
+  "Dépréciation Dette Disponibilité Dotation Échéance Emprunt Engagement " +
+  "Excédent Exercice Exploitation Externe Facture Financement Fiscalité " +
+  "Fonctionnement Fournisseur Frais Gestion Honoraire Immobilisation Impôt " +
+  "Investissement Loyer Madame Maître Marge Mme Monsieur Montant Net Note " +
+  "Objet Page Passif Perte Personnel Prestation Prime Produit Provision " +
+  "Rapport Rémunération Report Réserve Résultat Salaire Service Situation " +
+  "Société Solde Sous-Total Stock Structure Subvention Taxe Total " +
+  "Trésorerie Valeur Variation Vente"
+)
+  .split(" ")
+  .flatMap((w) => [w, w.toUpperCase()])
+  .join("|");
+const notHeading = `(?!(?:${headings})[sSxX]?(?![\\p{L}'’-]))`;
 // A private code shaped like "FAC-X-018" or "PAIE-X-011": capitals, then
 // hyphenated parts, with at least one digit. Never a plain word.
 const code =
@@ -142,6 +161,13 @@ const postalAddress = new RegExp(
     "){0,2})?",
   "gu",
 );
+// "av." and "bd" name a street by themselves. "R." is also an initial,
+// "ch." charges and "pl." a plan: these need "des", "du"… or a field label.
+const clearStreet = variants("av|bd|bld|rte");
+const vagueStreet = variants("ch|pl|imp|all|r|sq");
+const streetCue =
+  "(?<=(?<!\\p{L})(?:[Aa]dresse|ADRESSE|[Ss]iège|SIÈGE|[Dd]omicile|DOMICILE|[Dd]omiciliée?|[Dd]emeurant|[Hh]abite)(?!\\p{L})[^\\n\\d]{0,30})";
+const streetLink = "(?:(?:de|du|des|aux|DE|DU|DES|AUX) |[dl]['’])";
 const city = "(?:(?:Le|La|Les|LE|LA|LES) )?" + namePart + nameEnding;
 const phone =
   /(?<!\d ?)(?:(?:\+|00[ .-]?)33[ .-]?(?:\(0\)[ .-]?)?|0)[1-9](?:[ .-]?\d{2}){4}(?!\d)/g;
@@ -294,21 +320,26 @@ const rules: [string, RegExp][] = [
   // Require a numbered line and a capitalized continuation after a comma.
   [
     "ADR",
-    /(?<=\b(?:Adresse|ADRESSE|adresse|Siège|SIÈGE|Domicile|DOMICILE)[^:\n]{0,18}:[ \t]{0,4})\d{1,4} \p{L}{2,12}(?: [\p{L}'’-]+){2,5},\r?\n\p{Lu}[\p{L}'’-]+(?: \p{Lu}[\p{L}'’-]+){0,2}(?=[,.;\n]|$)/gu,
-  ],
-  // Common abbreviations still require a street number and a road name.
-  [
-    "ADR",
     new RegExp(
-      "\\b\\d{1,4},? (?:" +
-        variants("av|bd|bld|rte|ch|pl|imp|all|r|sq") +
-        ")\\. " +
-        roadName,
+      "(?<=\\b(?:Adresse|ADRESSE|adresse|Siège|SIÈGE|Domicile|DOMICILE)[^:\\n]{0,18}:[ \\t]{0,4})\\d{1,4} \\p{L}{2,12}(?: [\\p{L}'’-]+){2,5},\\r?\\n" +
+        notHeading +
+        "\\p{Lu}[\\p{L}'’-]+(?: " +
+        notHeading +
+        "\\p{Lu}[\\p{L}'’-]+){0,2}(?=[,.;\\n]|$)",
       "gu",
     ),
   ],
+  // Common abbreviations still require a street number and a road name.
+  ...[
+    `\\b\\d{1,4},? (?:(?:${clearStreet})\\. |(?:${vagueStreet})\\. (?=${streetLink}))`,
+    `${streetCue}\\d{1,4},? (?:${vagueStreet})\\. `,
+  ].map((start): [string, RegExp] => [
+    "ADR",
+    new RegExp(start + `(?!${roadLink}(?!${notHeading}))` + roadName, "gu"),
+  ]),
   // Keep the entire printed address when the comma and line break
-  // separate a numbered street from its town. Never cross a blank line.
+  // separate a numbered street from its town. Never cross a blank line, nor
+  // take the heading or the row of accounts that follows the street.
   [
     "ADR",
     new RegExp(
@@ -316,13 +347,19 @@ const rules: [string, RegExp][] = [
         streets +
         "|" +
         streets.toUpperCase() +
-        "|" +
-        variants("av|bd|bld|rte|ch|pl|imp|all|r|sq") +
-        ") " +
+        "|(?:" +
+        clearStreet +
+        ")\\.?|(?:" +
+        vagueStreet +
+        ")\\.?(?= " +
+        streetLink +
+        ")) " +
         roadName +
         "(?: (?:de|du|des|la|le|sur|en|de la|de l['’]))?,[ \\t]{0,4}\\r?\\n[ \\t]{0,4}(?:\\d{5} )?" +
+        notHeading +
         city +
         "(?: " +
+        notHeading +
         namePart +
         "){0,2}(?=[,.;\\n]|$)",
       "gu",
