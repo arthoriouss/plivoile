@@ -48,13 +48,12 @@ fn linked(metadata: &fs::Metadata) -> bool {
     false
 }
 
-fn file_digest(path: &Path) -> Result<(u64, String), ()> {
+fn file_digest(path: &Path, buffer: &mut [u8]) -> Result<(u64, String), ()> {
     let mut file = fs::File::open(path).map_err(|_| ())?;
     let mut hasher = Sha256::new();
-    let mut buffer = vec![0_u8; 1 << 20];
     let mut length = 0_u64;
     loop {
-        let read = file.read(&mut buffer).map_err(|_| ())?;
+        let read = file.read(buffer).map_err(|_| ())?;
         if read == 0 {
             break;
         }
@@ -121,6 +120,8 @@ pub fn verify(root: &Path, anchor: Option<&str>) -> Result<String, ()> {
     if found.len() != files.len() {
         return Err(());
     }
+    // Files are checked sequentially. Hash only the bytes read this time.
+    let mut buffer = vec![0_u8; 1 << 20];
     for (name, file) in &found {
         let expected = files.get(name).ok_or(())?;
         let record = expected.as_object().ok_or(())?;
@@ -132,7 +133,7 @@ pub fn verify(root: &Path, anchor: Option<&str>) -> Result<String, ()> {
         if fs::metadata(file).map_err(|_| ())?.len() != length {
             return Err(());
         }
-        if file_digest(file)? != (length, digest.to_string()) {
+        if file_digest(file, &mut buffer)? != (length, digest.to_string()) {
             return Err(());
         }
     }
@@ -174,7 +175,7 @@ mod tests {
         let files: serde_json::Map<String, Value> = found
             .iter()
             .map(|(name, path)| {
-                let (bytes, sha256) = file_digest(path).unwrap();
+                let (bytes, sha256) = file_digest(path, &mut [0; 4096]).unwrap();
                 (name.clone(), json!({"bytes": bytes, "sha256": sha256}))
             })
             .collect();
@@ -183,6 +184,21 @@ mod tests {
             serde_json::to_vec(&json!({"version": 1, "files": files})).unwrap(),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn reuses_buffer_across_short_empty_and_multi_chunk_inputs() {
+        let folder = staged("chunks");
+        let input = folder.0.join(GRAPH);
+        let mut buffer = [0xff; 17];
+        for size in [35, 3, 0, 17, 18] {
+            let bytes = vec![0x51; size];
+            fs::write(&input, &bytes).unwrap();
+            assert_eq!(
+                file_digest(&input, &mut buffer).unwrap(),
+                (size as u64, sha256_hex(&bytes))
+            );
+        }
     }
 
     #[test]
