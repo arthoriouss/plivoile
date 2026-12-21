@@ -27,3 +27,21 @@ it("avoids a bare initial, currency or separate heading", () => {
     ).toBe(false);
   }
 });
+it("keeps account headings visible after a role", () => {
+  for (const text of [
+    "Comptable : A. Charges Externes",
+    "Expert : B. Bilan Consolidé",
+    "Directeur : C. CHIFFRE D'AFFAIRES",
+    "Responsable : D. Provisions",
+  ])
+    expect(detect(text).filter((e) => e.kind === "PER")).toEqual([]);
+  // A surname that only starts like a heading stays protected.
+  for (const value of ["A. Kerbrat-Pellerin", "B. Chargeval", "C. Bilan-Alba"])
+    expect(detect("Comptable : " + value).map((e) => e.value)).toContain(value);
+  // Nor may a hyphen at the end of a line pull in the row below.
+  expect(
+    detect("Mme Alba Kerbrat-\nTotal Actif").some((e) =>
+      e.value.includes("Total"),
+    ),
+  ).toBe(false);
+});

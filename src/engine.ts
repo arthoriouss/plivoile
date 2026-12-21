@@ -37,6 +37,25 @@ const addressee = new RegExp(
 );
 const months =
   "janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre";
+// Words that open a line of accounts or a paragraph, never a surname or a
+// town: "A. Charges Externes" is a numbered heading, "Total Actif" a row.
+const headings = (
+  "Achat Acompte Actif Affaire Amortissement Annexe Article Assurance " +
+  "Autre Banque Bénéfice Bilan Brut Budget Caisse Capital Capitaux Charge " +
+  "Chiffre Client Compte Comptabilité Contrat Cotisation Créance Date " +
+  "Dépréciation Dette Disponibilité Dotation Échéance Emprunt Engagement " +
+  "Excédent Exercice Exploitation Externe Facture Financement Fiscalité " +
+  "Fonctionnement Fournisseur Frais Gestion Honoraire Immobilisation Impôt " +
+  "Investissement Loyer Madame Maître Marge Mme Monsieur Montant Net Note " +
+  "Objet Page Passif Perte Personnel Prestation Prime Produit Provision " +
+  "Rapport Rémunération Report Réserve Résultat Salaire Service Situation " +
+  "Société Solde Sous-Total Stock Structure Subvention Taxe Total " +
+  "Trésorerie Valeur Variation Vente"
+)
+  .split(" ")
+  .flatMap((w) => [w, w.toUpperCase()])
+  .join("|");
+const notHeading = `(?!(?:${headings})[sSxX]?(?![\\p{L}'’-]))`;
 // A private code shaped like "FAC-X-018" or "PAIE-X-011": capitals, then
 // hyphenated parts, with at least one digit. Never a plain word.
 const code =
@@ -92,7 +111,9 @@ export function isGivenName(word: string) {
 // A surname may continue through lower-case particles or across a
 // single line break immediately after its hyphen.
 const surnameSuffix =
-  "(?:[-‐‑](?:de|du|des|le|la|les|aux|en|sur|sous|et|DE|DU|DES|LE|LA|LES|AUX|EN|SUR|SOUS|ET))?[-‐‑](?:\\r?\\n)?[A-ZÀ-ÖØ-Þ][\\p{L}'’]+";
+  "(?:[-‐‑](?:de|du|des|le|la|les|aux|en|sur|sous|et|DE|DU|DES|LE|LA|LES|AUX|EN|SUR|SOUS|ET))?[-‐‑](?:\\r?\\n" +
+  notHeading +
+  ")?[A-ZÀ-ÖØ-Þ][\\p{L}'’]+";
 const surname = "[A-ZÀ-ÖØ-Þ][\\p{L}'’]+(?:" + surnameSuffix + "){0,3}";
 // Field labels are case-insensitive in ordinary, title and uppercase forms.
 // Keep the value case-sensitive and stay on one line.
@@ -265,6 +286,7 @@ const rules: [string, RegExp][] = [
         ")[ \\t]{0,4}:[ \\t]{0,4})(?!M\\.)" +
         upper +
         "\\. " +
+        notHeading +
         surname +
         nameEnding,
       "gu",
