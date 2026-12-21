@@ -144,7 +144,7 @@ const postalAddress = new RegExp(
 );
 const city = "(?:(?:Le|La|Les|LE|LA|LES) )?" + namePart + nameEnding;
 const phone =
-  /(?<!\d ?)(?:\+33[ .-]?(?:\(0\)[ .-]?)?|0)[1-9](?:[ .-]?\d{2}){4}(?!\d)/g;
+  /(?<!\d ?)(?:(?:\+|00[ .-]?)33[ .-]?(?:\(0\)[ .-]?)?|0)[1-9](?:[ .-]?\d{2}){4}(?!\d)/g;
 const titledPerson = new RegExp(
   "(?<=(?<!\\p{L})(?:(?:" +
     personField +
@@ -190,6 +190,8 @@ const rules: [string, RegExp][] = [
     "IBAN",
     /\b(?!FR)[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g,
   ],
+  // A compact 0033 number has thirteen digits and also fits the broad NIR rule.
+  ["TEL", phone],
   // Social security number, before SIRET which shares its digit count.
   [
     "NIR",
@@ -216,7 +218,6 @@ const rules: [string, RegExp][] = [
   ["SIREN", /(?<=\bSIREN[ \t]{0,4}:?[ \t]{0,4})\d{3}[ .-]\d{3}[ .-]\d{3}\b/gi],
   ["SIRET", /\b\d{3} ?\d{3} ?\d{3} ?\d{5}\b/g],
   ["SIREN", /\b\d{3} ?\d{3} ?\d{3}\b/g],
-  ["TEL", phone],
   // After a label, OCR may read a digit as O, I or l: "06.00.00.00.0O".
   [
     "TEL",
