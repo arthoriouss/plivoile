@@ -66,6 +66,7 @@ import { NlpReviewPilot } from "./NlpReviewPilot";
 import { PdfReviewPilot } from "./PdfReviewPilot";
 import { JournalView } from "./JournalView";
 import { HelpView } from "./HelpView";
+import { Toast, type Tone } from "./Toast";
 import { logActivity, noteVersion } from "./journal";
 import pkg from "../package.json";
 import { CommandPalette, type Command } from "./CommandPalette";
@@ -99,7 +100,13 @@ function App() {
   // Values a recheck found and a person left visible, kept with the project.
   const [cleared, setCleared] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNoticeText] = useState("");
+  const [noticeTone, setNoticeTone] = useState<Tone>("info");
+  // An error stays on screen until closed; see Toast.
+  const setNotice = (text: string, tone: Tone = "info") => {
+    setNoticeText(text);
+    setNoticeTone(tone);
+  };
   const [password, setPassword] = useState("");
   const [vault, setVault] = useState(false);
   const [workspace, setWorkspace] = useState(false);
@@ -229,6 +236,7 @@ function App() {
       setNotice(
         "Copie non transmise à l’IA connectée : " +
           (err instanceof Error ? err.message : String(err)),
+        "error",
       );
     }
   }
@@ -378,14 +386,17 @@ function App() {
     try {
       await action();
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : String(error));
+      setNotice(
+        error instanceof Error ? error.message : String(error),
+        "error",
+      );
     } finally {
       setPending(false);
     }
   }
   function read(files: FileList) {
     if (files.length !== 1)
-      return setNotice("Sélectionnez un seul fichier à la fois.");
+      return setNotice("Sélectionnez un seul fichier à la fois.", "error");
     const selected = files[0];
     void attempt(async () => {
       const source = await readSource(selected, setNotice);
@@ -888,16 +899,12 @@ function App() {
       </header>
       <main>
         {!vault && notice && (
-          <div className="notice" role="status">
-            {notice}
-            <button
-              className="icon-button"
-              onClick={() => setNotice("")}
-              aria-label="Fermer"
-            >
-              <X />
-            </button>
-          </div>
+          <Toast
+            message={notice}
+            tone={noticeTone}
+            role="status"
+            onClose={() => setNotice("")}
+          />
         )}
         {page === "history" ? (
           <HistoryView
@@ -973,7 +980,7 @@ function App() {
             onCancel={cancelDeep}
             onAdd={(...added) => {
               if (known.length + added.length > maxValues)
-                return setNotice("Limite de la mission atteinte.");
+                return setNotice("Limite de la mission atteinte.", "error");
               setKnown([...known, ...added]);
               setJob({ ...job, entries: [...job.entries, ...added] });
               setNotice("");

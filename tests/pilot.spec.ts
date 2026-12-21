@@ -592,6 +592,44 @@ test("PDF protégé ou numérisé : refus explicite", async ({ page }) => {
     timeout: 30000,
   });
 });
+test("les messages s’affichent en notification : une erreur reste, une information part", async ({
+  page,
+  context,
+}) => {
+  await page.clock.install();
+  await page.reload();
+  // Two files dropped at once.
+  const files = await page.evaluateHandle(() => {
+    const dt = new DataTransfer();
+    for (const name of ["a.txt", "b.txt"])
+      dt.items.add(new File([name], name, { type: "text/plain" }));
+    return dt;
+  });
+  await page
+    .getByText("Déposez un fichier")
+    .dispatchEvent("drop", { dataTransfer: files });
+  const toast = page.locator(".toasts .toast");
+  await expect(toast).toHaveText("Sélectionnez un seul fichier à la fois.");
+  await expect(toast).toHaveClass(/error/);
+  await page.clock.runFor(20_000);
+  await expect(toast).toBeVisible();
+  await toast.getByRole("button", { name: "Fermer" }).click();
+  await expect(toast).toHaveCount(0);
+
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await button(page, "Essayer un exemple").click();
+  await button(page, "Analyser").click();
+  await button(page, "Laisser visible").click();
+  await button(page, "Copier la consigne pour l’IA").click();
+  await expect(toast).toContainText("Consigne copiée");
+  // Pointing at it keeps it; leaving it lets it go.
+  await toast.hover();
+  await page.clock.runFor(10_000);
+  await expect(toast).toBeVisible();
+  await page.mouse.move(0, 0);
+  await page.clock.runFor(10_000);
+  await expect(toast).toHaveCount(0);
+});
 // A scan: one JPEG per page, no text layer. The page is drawn in the
 // browser from fictional lines, at 150 dpi.
 // A scanned page: an image of `lines`, scribbled over when `noise`, printed

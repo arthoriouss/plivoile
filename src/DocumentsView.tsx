@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Download, FileDown, FileUp } from "lucide-react";
 import type { History, Mission, MissionEvent } from "./history";
 import { projectTitle } from "./HistoryView";
 import { save } from "./storage";
+import { Toast } from "./Toast";
 
 export type DocumentRow = {
   mission: Mission;
@@ -106,7 +107,9 @@ export function DocumentsView({ store, missions }: Props) {
           sur cet ordinateur.
         </p>
       </header>
-      {error && <div role="alert">{error}</div>}
+      {error && (
+        <Toast message={error} tone="error" onClose={() => setError("")} />
+      )}
       {missions === null ? (
         <p className="info">Lecture des documents…</p>
       ) : rows.length === 0 ? (
