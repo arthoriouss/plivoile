@@ -89,7 +89,11 @@ export function isGivenName(word: string) {
   givenNames ??= new Set(given.split("|").map((w) => w.toLowerCase()));
   return givenNames.has(word.toLowerCase());
 }
-const surname = "[A-ZÀ-ÖØ-Þ][\\p{L}'’]+(?:-[A-ZÀ-ÖØ-Þ][\\p{L}'’]+)?";
+// A surname may continue through lower-case particles or across a
+// single line break immediately after its hyphen.
+const surnameSuffix =
+  "(?:[-‐‑](?:de|du|des|le|la|les|aux|en|sur|sous|et|DE|DU|DES|LE|LA|LES|AUX|EN|SUR|SOUS|ET))?[-‐‑](?:\\r?\\n)?[A-ZÀ-ÖØ-Þ][\\p{L}'’]+";
+const surname = "[A-ZÀ-ÖØ-Þ][\\p{L}'’]+(?:" + surnameSuffix + "){0,3}";
 // Field labels are case-insensitive in ordinary, title and uppercase forms.
 // Keep the value case-sensitive and stay on one line.
 const variants = (list: string) => either(list) + "|" + list.toUpperCase();
@@ -113,7 +117,7 @@ const fullName =
   "\\.|" +
   namePart +
   ") (?:de [lL]a |DE LA |de |du |des |DE |DU |DES )?" +
-  namePart +
+  surname +
   nameEnding;
 // A payroll identifier can start with digits. Keep a plain year or an
 // unlabelled sequence out of this rule.
@@ -256,12 +260,12 @@ const rules: [string, RegExp][] = [
     new RegExp(
       "(?<=(?<!\\p{L})(?:" +
         variants(
-          "responsable|contact|interlocuteur|interlocutrice|auteur|auteure|visa|rédacteur|rédactrice|destinataire|référent|gestionnaire",
+          "responsable|contact|interlocuteur|interlocutrice|auteur|auteure|visa|rédacteur|rédactrice|destinataire|référent|référente|gestionnaire|conseiller|conseillère|expert|experte|comptable|vérificateur|vérificatrice|validateur|validatrice|superviseur|superviseuse|auditeur|auditrice|directeur|directrice|président|présidente|responsable de dossier|chargé de dossier|chargée de dossier",
         ) +
         ")[ \\t]{0,4}:[ \\t]{0,4})(?!M\\.)" +
         upper +
         "\\. " +
-        namePart +
+        surname +
         nameEnding,
       "gu",
     ),
