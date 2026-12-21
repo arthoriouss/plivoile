@@ -41,7 +41,7 @@ export type Report = {
 export const cases = corpus as Case[];
 
 // Python counts code points, JavaScript UTF-16 units.
-function units(text: string) {
+export function units(text: string) {
   const map = [0];
   let at = 0;
   for (const ch of text) map.push((at += ch.length));
@@ -58,7 +58,11 @@ const empty = (): Tally => ({
   suggested: 0,
   falsePositives: 0,
 });
-const covers = (spans: [number, number][], start: number, end: number) => {
+export const covers = (
+  spans: [number, number][],
+  start: number,
+  end: number,
+) => {
   let cursor = start;
   for (const [a, b] of [...spans].sort((x, y) => x[0] - y[0])) {
     if (b <= cursor) continue;
