@@ -167,6 +167,13 @@ const postalAddress = new RegExp(
     "){0,2})?",
   "gu",
 );
+// "av." and "bd" name a street by themselves. "R." is also an initial,
+// "ch." charges and "pl." a plan: these need "des", "du"… or a field label.
+const clearStreet = variants("av|bd|bld|rte");
+const vagueStreet = variants("ch|pl|imp|all|r|sq");
+const streetCue =
+  "(?<=(?<!\\p{L})(?:[Aa]dresse|ADRESSE|[Ss]iège|SIÈGE|[Dd]omicile|DOMICILE|[Dd]omiciliée?|[Dd]emeurant|[Hh]abite)(?!\\p{L})[^\\n\\d]{0,30})";
+const streetLink = "(?:(?:de|du|des|aux|DE|DU|DES|AUX) |[dl]['’])";
 const city = "(?:(?:Le|La|Les|LE|LA|LES) )?" + namePart + nameEnding;
 const phone =
   /(?<!\d ?)(?:(?:\+|00[ .-]?)33[ .-]?(?:\(0\)[ .-]?)?|0)[1-9](?:[ .-]?\d{2}){4}(?!\d)/g;
@@ -332,6 +339,55 @@ const rules: [string, RegExp][] = [
     "ORG",
     new RegExp(
       `(?<![\\p{L}])(?:(?:Les|LES) )?(?:${heads})(?: (?:${link} ?|${link.toUpperCase()} ?)*${cap}){1,3}`,
+      "gu",
+    ),
+  ],
+  // A labelled address may have a damaged street type in a scan.
+  // Require a numbered line and a capitalized continuation after a comma.
+  [
+    "ADR",
+    new RegExp(
+      "(?<=\\b(?:Adresse|ADRESSE|adresse|Siège|SIÈGE|Domicile|DOMICILE)[^:\\n]{0,18}:[ \\t]{0,4})\\d{1,4} \\p{L}{2,12}(?: [\\p{L}'’-]+){2,5},\\r?\\n" +
+        notHeading +
+        "\\p{Lu}[\\p{L}'’-]+(?: " +
+        notHeading +
+        "\\p{Lu}[\\p{L}'’-]+){0,2}(?=[,.;\\n]|$)",
+      "gu",
+    ),
+  ],
+  // Common abbreviations still require a street number and a road name.
+  ...[
+    `\\b\\d{1,4},? (?:(?:${clearStreet})\\. |(?:${vagueStreet})\\. (?=${streetLink}))`,
+    `${streetCue}\\d{1,4},? (?:${vagueStreet})\\. `,
+  ].map((start): [string, RegExp] => [
+    "ADR",
+    new RegExp(start + `(?!${roadLink}(?!${notHeading}))` + roadName, "gu"),
+  ]),
+  // Keep the entire printed address when the comma and line break
+  // separate a numbered street from its town. Never cross a blank line, nor
+  // take the heading or the row of accounts that follows the street.
+  [
+    "ADR",
+    new RegExp(
+      "\\b\\d{1,4}(?: ?(?:bis|ter|BIS|TER))?,? (?:" +
+        streets +
+        "|" +
+        streets.toUpperCase() +
+        "|(?:" +
+        clearStreet +
+        ")\\.?|(?:" +
+        vagueStreet +
+        ")\\.?(?= " +
+        streetLink +
+        ")) " +
+        roadName +
+        "(?: (?:de|du|des|la|le|sur|en|de la|de l['’]))?,[ \\t]{0,4}\\r?\\n[ \\t]{0,4}(?:\\d{5} )?" +
+        notHeading +
+        city +
+        "(?: " +
+        notHeading +
+        namePart +
+        "){0,2}(?=[,.;\\n]|$)",
       "gu",
     ),
   ],
