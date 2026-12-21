@@ -218,10 +218,17 @@ const rules: [string, RegExp][] = [
   ["TVA", /\bFR[ \u00a0]?[0-9A-Z]{2}(?:[ \u00a0]?\d){9}\b/gi],
   // Punctuation in grouped company identifiers needs an explicit label.
   [
-    "SIRET",
-    /(?<=\bSIRET[ \t]{0,4}:?[ \t]{0,4})\d{3}[ .-]\d{3}[ .-]\d{3}[ .-]\d{5}\b/gi,
+    "TVA",
+    /(?<=\bTVA(?:[ \t]+intracommunautaire)?[ \t]{0,4}:?[ \t]{0,4})FR[ .-]?[0-9A-Z]{2}(?:[ .-]\d{3}){3}\b/gi,
   ],
-  ["SIREN", /(?<=\bSIREN[ \t]{0,4}:?[ \t]{0,4})\d{3}[ .-]\d{3}[ .-]\d{3}\b/gi],
+  [
+    "SIRET",
+    /(?<=\bSIRET[ \t]{0,4}(?:n[°º][ \t]{0,4})?:?[ \t]{0,4})\d{3}[ .-]\d{3}[ .-]\d{3}[ .-]\d{5}\b/gi,
+  ],
+  [
+    "SIREN",
+    /(?<=\bSIREN[ \t]{0,4}(?:n[°º][ \t]{0,4})?:?[ \t]{0,4})\d{3}[ .-]\d{3}[ .-]\d{3}\b/gi,
+  ],
   ["SIRET", /\b\d{3} ?\d{3} ?\d{3} ?\d{5}\b/g],
   ["SIREN", /\b\d{3} ?\d{3} ?\d{3}\b/g],
   // After a label, OCR may read a digit as O, I or l: "06.00.00.00.0O".
