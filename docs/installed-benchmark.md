@@ -59,3 +59,23 @@ The median averages the two central observations for even counts. The p95 uses n
 Coverage remained 392/503 for rules and 454/503 for live hybrid. Exact boundaries were 390 and 443, correct boundaries and categories 387 and 435, complete positive cases 141/217 and 181/217. Both had eight non-overlapping false positives. Person coverage rose from 49/115 to 98/115 and address coverage from 30/39 to 31/39. Both covered all eight NIRs, 22 employee IDs and 88 references. Two hybrid reference boundaries remained inexact.
 
 Do not infer readiness on a clean or memory-constrained workstation. Repeat the same measurement on target hardware under normal office load and verify cancellation and recovery before deciding whether startup or memory blocks rollout.
+
+## Reusing the verification buffer
+
+On the same Windows machine (64 GB RAM), the release-mode staged engine test
+ran three times per revision, baseline first. It used the local 0.4.10
+installation with its manifest digest checked against the installed executable.
+Each run checks the inventory, then measures a first analysis including worker
+startup and its own verification, then a second request. Do not add the first
+two columns. Times are milliseconds.
+
+| Revision      | Inventory verification | First analysis   | Second analysis |
+| ------------- | ---------------------- | ---------------- | --------------- |
+| Baseline      | 1121, 1252, 1306       | 4710, 4825, 4680 | 93, 97, 97      |
+| Shared buffer | 933, 778, 733          | 4501, 4211, 4137 | 84, 107, 83     |
+
+Median inventory time fell from 1252 to 778 ms and median first analysis
+from 4710 to 4211 ms. The latter still exceeds three seconds. Filesystem
+caching and run order were uncontrolled. These small samples cannot establish
+a general speedup or validate the 8 GB target. The change retains all checks
+and reuses a single 1 MiB allocation within each verification.
