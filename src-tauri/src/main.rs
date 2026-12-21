@@ -65,8 +65,12 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .build(tauri::generate_context!())
         .expect("Impossible de démarrer Plivoile")
-        .run(|_, event| {
+        .run(|app, event| {
+            if let tauri::RunEvent::Ready = event {
+                connector::end_session(app);
+            }
             if let tauri::RunEvent::Exit = event {
+                connector::end_session(app);
                 hybrid_host::shutdown();
             }
         });

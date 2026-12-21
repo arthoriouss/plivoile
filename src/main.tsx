@@ -56,7 +56,7 @@ import {
 } from "./history";
 import { HistoryView, projectTitle } from "./HistoryView";
 import { packCrops, unpackCrops, type Crop } from "./pdfPixels";
-import { connect, connector, type Reply } from "./connector";
+import { connector, type Reply } from "./connector";
 import { Review, type Job } from "./Review";
 import { DecodeView, type DecodeVault } from "./DecodeView";
 import { SettingsView, type VaultDefault } from "./SettingsView";
@@ -222,23 +222,7 @@ function App() {
     mission.current = next;
     setMissionId(next.id);
     setSaves((n) => n + 1);
-    if (event?.action === "copie") void republish(next, store);
     return { originalsLost: !!crops?.length && !originals };
-  }
-  // A new copy in a connected project reaches the AI after the same checks.
-  async function republish(m: Mission, store: History) {
-    const link = connector();
-    const linked = await link?.projects().catch((): string[] => []);
-    if (!link || !linked?.includes(m.id)) return;
-    try {
-      await connect(m, store, link);
-    } catch (err) {
-      setNotice(
-        "Copie non transmise à l’IA connectée : " +
-          (err instanceof Error ? err.message : String(err)),
-        "error",
-      );
-    }
   }
   // Restitution, or new documents that share the project's vault.
   function openMission(m: Mission, restoring = true) {
@@ -453,7 +437,7 @@ function App() {
   const vaultReady = file
     ? fileNeedsPhrase === false || password.length >= 12
     : !withPhrase || password.length >= 12;
-  function reset() {
+  async function reset() {
     if (
       !confirm(
         unsaved
@@ -462,6 +446,27 @@ function App() {
       )
     )
       return;
+    const link = connector();
+    const id = mission.current?.id;
+    if (link && id) {
+      try {
+        if ((await link.projects()).includes(id)) {
+          if (
+            !confirm(
+              "La fermeture déconnectera l’IA et supprimera les réponses non restituées. Continuer ?",
+            )
+          )
+            return;
+          await link.revoke(id);
+        }
+      } catch {
+        setNotice(
+          "Impossible de déconnecter l’IA. Projet conservé ouvert.",
+          "error",
+        );
+        return;
+      }
+    }
     mission.current = null;
     setMissionId(null);
     setKnown([]);

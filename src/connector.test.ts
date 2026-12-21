@@ -80,7 +80,9 @@ describe("connecteur MCP local", () => {
     const { store, mission, pseudo, entries } = await project(docx);
     expect(entries.length).toBeGreaterThan(1);
     const backend = fakeBackend();
-    expect(await connect(mission, store, backend)).toBe(1);
+    expect(await connect(mission, store, backend, new Map([[0, pseudo]]))).toBe(
+      1,
+    );
     const [copy] = backend.published.get(mission.id)!;
     expect(copy).toBe(pseudo);
     expect(copy).toMatch(/\[\[[A-Z]+_[0-9A-F]{12}\]\]/);
@@ -91,12 +93,28 @@ describe("connecteur MCP local", () => {
   it("refuse tout le projet si une copie garde une valeur réelle", async () => {
     const { store, mission } = await project(() => docx(source));
     const backend = fakeBackend();
-    await expect(connect(mission, store, backend)).rejects.toThrow(
-      "contient encore une valeur du coffre",
-    );
+    await expect(
+      connect(mission, store, backend, new Map([[0, "changed"]])),
+    ).rejects.toThrow("contient encore une valeur du coffre");
     expect(backend.published.size).toBe(0);
   });
 
+  it("refuse une sélection vide ou périmée et ne publie pas les ajouts", async () => {
+    const { store, mission, pseudo } = await project(docx);
+    const backend = fakeBackend();
+    await expect(connect(mission, store, backend, new Map())).rejects.toThrow();
+    await expect(
+      connect(mission, store, backend, new Map([[0, "changed"]])),
+    ).rejects.toThrow();
+    expect(backend.published.size).toBe(0);
+    const file = await store.keep(
+      mission.id,
+      new Uint8Array(await docx("Autre texte").arrayBuffer()),
+    );
+    mission.events.push({ ...mission.events[1], file });
+    await connect(mission, store, backend, new Map([[0, pseudo]]));
+    expect(backend.published.get(mission.id)).toEqual([pseudo]);
+  });
   it("refuse une copie illisible ou un projet sans copie", async () => {
     const { mission } = await project(docx);
     await expect(
