@@ -449,6 +449,50 @@ export function detect(
 ): Entry[] {
   return detectWith(text, known, prefs).entries;
 }
+
+// Contextual cues for the accounting and audit presets. A role or a
+// shareholding is evidence for review only, never automatic protection.
+function businessReview(text: string, prefs: Preferences) {
+  const terms: Entry[] = [];
+  const seen = new Set<string>();
+  if (
+    !prefs.off.includes("REF") ||
+    !prefs.off.every((k) => k === "LOC" || k === "REF")
+  )
+    return terms;
+  const cues: [string, RegExp][] = [
+    [
+      "PER",
+      new RegExp(
+        `(?:[Ss]ignataire|[Mm]andataire|[Dd]irigeante?) +(${cap} ${cap})(?=[,.;:\\n]|$)`,
+        "gu",
+      ),
+    ],
+    [
+      "ORG",
+      new RegExp(
+        `(?:[Ss]ociété +|[Dd]irigeante? de +|[Dd]étient +[0-9]{1,3} *% +de +)(${cap} ${cap})(?= détient |[,.;:\\n]|$)`,
+        "gu",
+      ),
+    ],
+  ];
+  for (const [kind, re] of cues)
+    for (const match of text.matchAll(re)) {
+      const value = match[1];
+      if (
+        seen.has(value) ||
+        neverMasked(prefs, value) ||
+        /^(Non (Désigné|Renseigné)|À Confirmer)$/u.test(value)
+      )
+        continue;
+      if (terms.length >= maxValues)
+        throw Error("Trop de valeurs à vérifier. Découpez le document.");
+      seen.add(value);
+      terms.push(makeEntry(value, kind));
+    }
+  return terms;
+}
+
 /**
  * Rules, then the settings. The mission's values stay masked whatever the
  * settings; the dictionary wins over the rules and over the left-out kinds.
@@ -465,7 +509,7 @@ export function detectWith(
   );
   const ruled = rulesOnly(text, [...known, ...dictionary]);
   const kept: Entry[] = [];
-  const withheld: Entry[] = [];
+  const withheld = businessReview(text, prefs);
   for (const e of ruled)
     if (known.includes(e) || termValues.has(e.value)) kept.push(e);
     else if (neverMasked(prefs, e.value)) continue;
