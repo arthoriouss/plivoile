@@ -598,10 +598,10 @@ test("les messages s’affichent en notification : une erreur reste, une informa
 }) => {
   await page.clock.install();
   await page.reload();
-  // Two files dropped at once.
+  // Too many files dropped at once.
   const files = await page.evaluateHandle(() => {
     const dt = new DataTransfer();
-    for (const name of ["a.txt", "b.txt"])
+    for (const name of Array.from({ length: 21 }, (_, i) => i + ".txt"))
       dt.items.add(new File([name], name, { type: "text/plain" }));
     return dt;
   });
@@ -609,7 +609,7 @@ test("les messages s’affichent en notification : une erreur reste, une informa
     .getByText("Déposez un fichier")
     .dispatchEvent("drop", { dataTransfer: files });
   const toast = page.locator(".toasts .toast");
-  await expect(toast).toHaveText("Sélectionnez un seul fichier à la fois.");
+  await expect(toast).toHaveText("Sélectionnez 20 fichiers au maximum.");
   await expect(toast).toHaveClass(/error/);
   await page.clock.runFor(20_000);
   await expect(toast).toBeVisible();
@@ -2294,4 +2294,124 @@ test("la revérification accepte un faux positif laissé visible", async ({
   const [docx] = await download(page, "Exporter la copie");
   const rels = strFromU8(unzipSync(docx)["word/_rels/document.xml.rels"]);
   expect(rels).toContain("mailto:contact@cabinet-exemple.invalid");
+});
+
+const batchInput = (page: Page) =>
+  page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]');
+const sample = (i: number) => ({
+  name: i + ".txt",
+  mimeType: "text/plain",
+  buffer: Buffer.from("Contact : test@example.org"),
+});
+test("file de documents : révision individuelle, erreur et reprise au clavier", async ({
+  page,
+}) => {
+  const doc = await word([
+    [{ text: "Contact : test@example.org" }],
+  ]).arrayBuffer();
+  await batchInput(page).setInputFiles([
+    sample(1),
+    { ...sample(2), name: "2.docx" },
+    {
+      name: "3.docx",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from(doc),
+    },
+  ]);
+  await button(page, "Vérifier le document 1").press("Enter");
+  const [first] = await download(page, "Exporter la copie");
+  expect(first.toString()).not.toContain("test@example.org");
+  await button(page, "Retour à la file").click();
+  await button(page, "Vérifier le document 2").click();
+  await expect(page.getByText("Échec de lecture")).toBeVisible();
+  await button(page, "Ignorer ce document").click();
+  await button(page, "Vérifier le document 3").click();
+  const [last] = await download(page, "Exporter la copie");
+  const xml = strFromU8(unzipSync(last)["word/document.xml"]);
+  expect(xml).toContain(first.toString().split(" : ")[1].trim());
+  await button(page, "Retour à la file").click();
+  await expect(page.getByText("3 sur 3 traités · 2 enregistrés")).toBeVisible();
+  await button(page, "Terminer").press("Enter");
+  await expect(batchInput(page)).toHaveCount(1);
+});
+test("file de documents : abandonner la révision avant de changer de projet", async ({
+  page,
+}) => {
+  await batchInput(page).setInputFiles([sample(1), sample(2)]);
+  await button(page, "Vérifier le document 1").click();
+  await expect(button(page, "Coffre 1")).toBeDisabled();
+  page.once("dialog", (d) => d.accept());
+  await button(page, "Projets").click();
+  await expect(button(page, "Coffre 0")).toBeVisible();
+  await expect(page.locator(".import-queue")).toHaveCount(0);
+  await page.getByLabel("Nom du nouveau projet").fill("Projet suivant");
+  await button(page, "Nouveau projet").click();
+  await expect(button(page, "Coffre 0")).toBeVisible();
+});
+
+test("file de documents : vérifier les homonymes dans chaque document", async ({
+  page,
+}) => {
+  await button(page, "Réglages").click();
+  await page
+    .getByRole("group", { name: "Thème" })
+    .getByRole("button", { name: "Sombre" })
+    .click();
+  await button(page, "Accueil").click();
+  await batchInput(page).setInputFiles(
+    ["Nord", "Sud"].map((site, i) => ({
+      ...sample(i),
+      buffer: Buffer.from("M. Jean Martin — site " + site),
+    })),
+  );
+  for (const i of [1, 2]) {
+    await button(page, "Vérifier le document " + i).click();
+    await expect(button(page, "Exporter la copie")).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    const check = page.getByLabel(
+      "J’ai vérifié les identités et les homonymes de ce document.",
+    );
+    await expect(check).not.toBeChecked();
+    if (i === 1) {
+      await button(page, "Laisser visible").click();
+      await check.check();
+      await expect(button(page, "Exporter la copie")).toHaveAttribute(
+        "aria-disabled",
+        "false",
+      );
+      await download(page, "Exporter la copie");
+      await button(page, "Retour à la file").click();
+    } else {
+      page.once("dialog", (d) => d.accept());
+      await button(page, "Ignorer ce document").click();
+      await expect(page.getByText("Ignoré", { exact: true })).toBeVisible();
+    }
+  }
+});
+test("file de documents : une lecture annulée ne rouvre pas de révision", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      await new Promise<void>((resolve) =>
+        window.addEventListener("continue-read", () => resolve(), {
+          once: true,
+        }),
+      );
+      const result = await read.call(this);
+      document.body.dataset.finished = "yes";
+      return result;
+    };
+  });
+  await batchInput(page).setInputFiles([sample(1), sample(2)]);
+  await button(page, "Vérifier le document 1").click();
+  await expect(page.getByText("Lecture en cours…")).toBeVisible();
+  await button(page, "Annuler la file").click();
+  await page.evaluate(() => window.dispatchEvent(new Event("continue-read")));
+  await expect(page.locator("body")).toHaveAttribute("data-finished", "yes");
+  await expect(button(page, "Essayer un exemple")).toBeVisible();
+  await expect(button(page, "Coffre 0")).toBeVisible();
 });

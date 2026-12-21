@@ -43,6 +43,7 @@ import {
   type Engine,
   mergeCandidates,
 } from "./hybrid";
+import { advance, beginBatch, ImportQueue, type Batch } from "./ImportQueue";
 import { plain, readSource, type Source } from "./documents";
 import { deviceKey, needsPassphrase, seal, sealHere, unlock } from "./vault";
 import { save } from "./storage";
@@ -144,8 +145,77 @@ function App() {
     void history().then(setStore);
     noteVersion(pkg.version);
   }, []);
-  function go(next: Page) {
+  const [batch, setBatch] = useState<Batch>();
+  const reading = useRef(0);
+  const writing = useRef(false);
+  function stopBatch() {
+    if (!batch) return;
+    reading.current++;
+    if (job) {
+      cancelDeep();
+      setKnown(mission.current?.entries ?? []);
+      setCleared(mission.current?.cleared ?? []);
+    }
+    setBatch(undefined);
+    setNotice("");
+  }
+  function leaveBatch() {
+    if (!batch) return true;
+    if (writing.current) return false;
     if (
+      batch.index < batch.files.length &&
+      !confirm(
+        "Quitter cette file ? Les fichiers restants ne seront pas traités. Les copies enregistrées seront conservées.",
+      )
+    )
+      return false;
+    stopBatch();
+    return true;
+  }
+  function finishItem() {
+    if (batch) {
+      if (
+        !batch.saved &&
+        !confirm("Ignorer ce document sans enregistrer sa copie ?")
+      )
+        return;
+      cancelDeep();
+      setKnown(mission.current?.entries ?? []);
+      setCleared(mission.current?.cleared ?? []);
+      setBatch(advance(batch));
+    }
+    setJob(null);
+    setNotice("");
+  }
+  function reviewItem() {
+    if (!batch || batch.project !== mission.current?.id || pending) return;
+    const file = batch.files[batch.index];
+    const ticket = ++reading.current;
+    void attempt(async () => {
+      try {
+        const source = await readSource(file, (message) => {
+          if (ticket === reading.current) setNotice(message);
+        });
+        if (
+          ticket !== reading.current ||
+          batch.project !== mission.current?.id
+        ) {
+          source.office?.preview?.close?.();
+          return;
+        }
+        setNotice("");
+        start(source, file.name, mission.current.entries, { restoring: false });
+      } catch (error) {
+        if (ticket !== reading.current) return;
+        setBatch({ ...batch, failed: true });
+        throw error;
+      }
+    });
+  }
+  function go(next: Page) {
+    if (!leaveBatch()) return false;
+    if (
+      !batch &&
       job &&
       !confirm(
         "Quitter la révision en cours ? Les correspondances restent en mémoire.",
@@ -174,6 +244,7 @@ function App() {
     written?: Blob,
     crops?: Crop[],
     sent?: string[],
+    approved?: Entry[],
   ): Promise<{ originalsLost: boolean }> {
     const store = await history();
     const now = Date.now();
@@ -196,10 +267,14 @@ function App() {
     const packed = event && crops?.length ? packCrops(crops) : undefined;
     if (packed && packed.length <= MAX_KEPT)
       originals = await store.keep(base.id, packed).catch(() => undefined);
+    const allowed =
+      approved && new Set([...base.entries, ...approved].map((e) => e.token));
     const next: Mission = {
       ...base,
       updated: now,
-      entries: latest.current.known,
+      entries: allowed
+        ? latest.current.known.filter((e) => allowed.has(e.token))
+        : latest.current.known,
       ...((base.cleared || latest.current.cleared.length) && {
         cleared: latest.current.cleared,
       }),
@@ -227,12 +302,14 @@ function App() {
   // Restitution, or new documents that share the project's vault.
   function openMission(m: Mission, restoring = true) {
     if (
+      !batch &&
       (job || (unsaved && mission.current?.id !== m.id)) &&
       !confirm(
         "Ouvrir ce projet ? La révision en cours et les correspondances non enregistrées seront fermées.",
       )
     )
       return false;
+    if (!leaveBatch()) return false;
     // The open project may hold mappings newer than the list.
     const open = mission.current?.id === m.id ? mission.current : m;
     mission.current = open;
@@ -379,8 +456,39 @@ function App() {
     }
   }
   function read(files: FileList) {
-    if (files.length !== 1)
-      return setNotice("Sélectionnez un seul fichier à la fois.", "error");
+    if (pending || batch || !files.length) return;
+    if (files.length > 1) {
+      try {
+        const id = mission.current?.id ?? newMissionId();
+        const next = beginBatch(files, id);
+        if (
+          unsaved &&
+          !confirm(
+            "Seules les correspondances déjà enregistrées seront reprises. Abandonner les modifications en mémoire ?",
+          )
+        )
+          return;
+        if (!mission.current) {
+          const now = Date.now();
+          mission.current = {
+            id,
+            created: now,
+            updated: now,
+            entries: [],
+            events: [],
+          };
+          setMissionId(id);
+        }
+        setKnown(mission.current.entries);
+        setCleared(mission.current.cleared ?? []);
+        setBatch(next);
+        setDraft("");
+        setNotice("");
+      } catch (error) {
+        setNotice((error as Error).message, "error");
+      }
+      return;
+    }
     const selected = files[0];
     void attempt(async () => {
       const source = await readSource(selected, setNotice);
@@ -438,6 +546,7 @@ function App() {
     ? fileNeedsPhrase === false || password.length >= 12
     : !withPhrase || password.length >= 12;
   async function reset() {
+    if (writing.current) return;
     if (
       !confirm(
         unsaved
@@ -467,6 +576,7 @@ function App() {
         return;
       }
     }
+    stopBatch();
     mission.current = null;
     setMissionId(null);
     setKnown([]);
@@ -641,7 +751,14 @@ function App() {
   // Only work that would be lost blocks an update: a saved project reopens
   // after the restart.
   const busy =
-    !!job || unsaved || !!draft || vault || workspace || nlpPilot || pending;
+    !!batch ||
+    !!job ||
+    unsaved ||
+    !!draft ||
+    vault ||
+    workspace ||
+    nlpPilot ||
+    pending;
   const link = (
     target: Page,
     label: string,
@@ -833,6 +950,7 @@ function App() {
         <div className="right">
           <button
             ref={vaultButton}
+            disabled={!!batch}
             className="secondary"
             onClick={() => {
               setVault(true);
@@ -977,10 +1095,20 @@ function App() {
             missionId={missionId}
             record={record}
             kept={store?.persistent !== false}
-            onExit={() => {
-              setJob(null);
-              setNotice("");
-            }}
+            onExit={finishItem}
+            batch={
+              batch
+                ? {
+                    index: batch.index,
+                    total: batch.files.length,
+                    saved: batch.saved,
+                    onBusy: (value: boolean) => {
+                      writing.current = value;
+                    },
+                    onSaved: () => setBatch({ ...batch, saved: true }),
+                  }
+                : undefined
+            }
             onMessage={setNotice}
             onCancel={cancelDeep}
             onAdd={(...added) => {
@@ -1004,6 +1132,22 @@ function App() {
             onNotice={setNotice}
             onDecode={decode}
           />
+        ) : batch ? (
+          <div className="page home">
+            <h1>Import dans le projet actif</h1>
+            {mission.current?.name && (
+              <p>
+                Projet : <strong>{mission.current.name}</strong>
+              </p>
+            )}
+            <ImportQueue
+              batch={batch}
+              pending={pending}
+              onRead={reviewItem}
+              onSkip={() => setBatch(advance(batch))}
+              onCancel={stopBatch}
+            />
+          </div>
         ) : (
           <div className="page home">
             <header>
@@ -1051,7 +1195,9 @@ function App() {
                   <FileUp />
                 </span>
                 <strong>Déposez un fichier</strong>
-                <span>ou parcourez cet ordinateur</span>
+                <span>
+                  ou sélectionnez jusqu’à 20 documents (100 Mo au total)
+                </span>
                 <small>
                   {
                     "PDF · Word (.docx) · Excel (.xlsx) · 20\u00a0Mo · Texte UTF-8\u00a0(.txt) · 5\u00a0Mo"
@@ -1060,6 +1206,7 @@ function App() {
               </button>
               <input
                 ref={picker}
+                multiple
                 type="file"
                 aria-label="Document"
                 hidden

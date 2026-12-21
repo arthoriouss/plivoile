@@ -148,6 +148,7 @@ type Props = {
     written?: Blob,
     crops?: Crop[],
     sent?: string[],
+    approved?: Entry[],
   ) => Promise<{ originalsLost: boolean }>;
   // False when the history only lasts for this session.
   kept: boolean;
@@ -155,6 +156,13 @@ type Props = {
   // project: no longer findings.
   cleared: string[];
   onClear: (value: string) => void;
+  batch?: {
+    index: number;
+    total: number;
+    saved: boolean;
+    onSaved: () => void;
+    onBusy: (busy: boolean) => void;
+  };
   onExit: () => void;
   onAdd: (...added: Entry[]) => void;
   onMessage: (m: string) => void;
@@ -245,6 +253,7 @@ export function Review({
   cleared,
   onClear,
   onExit,
+  batch,
   onAdd,
   onMessage,
   onCancel,
@@ -698,7 +707,13 @@ export function Review({
     setPicked(text && text.length <= 200 && !text.includes("\n") ? text : "");
   }
 
+  const [identitiesChecked, setIdentitiesChecked] = useState(false);
+  const checkIdentities =
+    batch && active.some((e) => ["PER", "NOM", "ORG"].includes(e.kind));
   const reasons = [
+    checkIdentities &&
+      !identitiesChecked &&
+      "Vérifiez les identités. En cas d’homonymie, ignorez ce document et ouvrez un projet distinct.",
     analysis === "pending" &&
       "Analyse approfondie en cours : patientez avant d’exporter.",
     partial &&
@@ -756,6 +771,7 @@ export function Review({
     again.current = false;
     if (blocked) return showBlocker();
     setFailure(undefined);
+    batch?.onBusy(true);
     setBusy(true);
     const dialog = privacy.current;
     try {
@@ -901,7 +917,13 @@ export function Review({
       }
       // The mappings are kept before the copy leaves: never a copy whose
       // codes cannot be restored.
-      await record();
+      await record(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        batch ? active : undefined,
+      );
       // Every value met in the document, kept or not: none may leave in the
       // copy's file name.
       const named = exportName(job.name, format, back, [
@@ -910,6 +932,7 @@ export function Review({
         ...(job.withheld?.map((w) => w.value) ?? []),
       ]);
       if (!(await save(blob, named))) return;
+      batch?.onSaved();
       const action = back ? "restitution" : "copie";
       let noted = true;
       let lost = false;
@@ -919,6 +942,7 @@ export function Review({
           blob,
           written?.crops,
           back ? undefined : spans.map((s) => s.entry.token),
+          batch ? active : undefined,
         ));
       } catch {
         noted = false;
@@ -951,6 +975,7 @@ export function Review({
       });
     } finally {
       dialog?.close();
+      batch?.onBusy(false);
       setBusy(false);
     }
   }
@@ -1129,9 +1154,18 @@ export function Review({
       </h1>
       <div className="work">
         <div className="toolbar">
-          <button className="secondary" onClick={onExit}>
+          {batch && (
+            <span>
+              Document {batch.index + 1} sur {batch.total}
+            </span>
+          )}
+          <button className="secondary" disabled={busy} onClick={onExit}>
             <ArrowLeft />
-            Retour
+            {batch
+              ? batch.saved
+                ? "Retour à la file"
+                : "Ignorer ce document"
+              : "Retour"}
           </button>
           <span className="name">
             <FileText />
@@ -1765,6 +1799,16 @@ export function Review({
                 </button>
               )}
             </div>
+          )}
+          {checkIdentities && (
+            <label>
+              <input
+                type="checkbox"
+                checked={identitiesChecked}
+                onChange={(e) => setIdentitiesChecked(e.target.checked)}
+              />
+              J’ai vérifié les identités et les homonymes de ce document.
+            </label>
           )}
           {!!reasons.length && !problem && (
             <ul className="blockers" id="export-blockers">
