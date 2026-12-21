@@ -2,7 +2,7 @@
 
 Last updated: December 21, 2026.
 
-This roadmap describes priorities, not a delivery schedule or a guarantee of results. The goal is to make Plivoile useful for accounting and statutory audit firms before making its engine more sophisticated.
+The next milestone is a fast, reliable local pseudonymization workflow on Windows. First verify what remains in the exported copy and what comes back after restoration. Then let several collaborators try the validated paths on fictional cases and use their feedback to decide what to build next.
 
 - [PRODUCT.md](PRODUCT.md) defines the product, its users and its limits.
 - [DESIGN.md](DESIGN.md) defines the experience and interface conventions.
@@ -26,48 +26,39 @@ The status of individual pull requests lives on GitHub, not in this file. Branch
 - An optimization must improve privacy or real usage, or deliver a measurable gain that justifies its maintenance cost. Otherwise, defer it.
 - Use only fictional examples for pilot testing. Never upload real client files to the repository, issues, CI or an AI assistant.
 
-## Prioritized work
+## Phase 1 — Pseudonymization first
 
-Start with P0 to establish reliable measurements and address privacy risks. Begin the first P1 interviews during stabilization and use the findings to order the remaining product work. P2 experiments require evidence of a recurring problem. The phases below define acceptance criteria across these issues.
+### Current work, in priority order
 
-| Priority | Issue                                                      | Outcome                                                                                                        |
-| -------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| P0       | [#132](https://github.com/arthoriouss/plivoile/issues/132) | Isolate Vitest discovery so each benchmark runs once on the intended checkout.                                 |
-| P0       | [#133](https://github.com/arthoriouss/plivoile/issues/133) | Direct first-time users to the current Windows release and retain historical comparisons.                      |
-| P0       | [#134](https://github.com/arthoriouss/plivoile/issues/134) | Measure missed annotations through review and saved-copy readback, including identities outside the vault.     |
-| P0       | [#135](https://github.com/arthoriouss/plivoile/issues/135) | Benchmark the installed hybrid engine offline on clean Windows and a representative 8 GB workstation.          |
-| P0       | [#136](https://github.com/arthoriouss/plivoile/issues/136) | Validate edited Office files and PDF exports with positive and refusal cases for each format.                  |
-| P0       | [#137](https://github.com/arthoriouss/plivoile/issues/137) | Restrict worker file and network access and verify cleanup after failure or cancellation.                      |
-| P1       | [#138](https://github.com/arthoriouss/plivoile/issues/138) | Compare manual and assisted workflows with practitioners using fictional cases.                                |
-| P1       | [#139](https://github.com/arthoriouss/plivoile/issues/139) | Let reviewers jump from the existing privacy summary to unresolved items and return without losing decisions.  |
-| P1       | [#140](https://github.com/arthoriouss/plivoile/issues/140) | Limit MCP access to explicitly selected copies, expire grants and require consent for later exports.           |
-| P1       | [#141](https://github.com/arthoriouss/plivoile/issues/141) | Refine the existing accounting and audit presets using measured misses and review effort.                      |
-| P1       | [#142](https://github.com/arthoriouss/plivoile/issues/142) | Flag unfamiliar dates and amounts in replies for human review without changing figures or guessing identities. |
-| P1       | [#143](https://github.com/arthoriouss/plivoile/issues/143) | Queue imports within a project while retaining individual review and export decisions.                         |
-| P1       | [#144](https://github.com/arthoriouss/plivoile/issues/144) | Verify local Authenticode signing separately from updater signatures before wider distribution.                |
-| P2       | [#145](https://github.com/arthoriouss/plivoile/issues/145) | Test whether display-only aliases improve review while preserving exact codes in every stored or shared copy.  |
-| P2       | [#146](https://github.com/arthoriouss/plivoile/issues/146) | Compare release batching and smaller signed updates while retaining a full offline installer.                  |
+| Priority | Work                                                                                     | Evidence required before collaborator trials                                                                                                                                                                                                                                                                  |
+| -------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P0       | Prevent missed sensitive values                                                          | Extend the [saved-copy checks](https://github.com/arthoriouss/plivoile/issues/134) to identifiers, email variants, payroll, names, references and values absent from the vault. Compare annotated occurrences at detection, review and exported-file readback. Add a regression test for each confirmed leak. |
+| P0       | Restore the correct identity                                                             | Check identical names in separate projects, repeated mentions, accents, punctuation, split runs and edited copies. Reopen current and older vaults. Require exact recovery of protected values and preservation of unrelated edits. Refuse ambiguous, altered or unknown identifiers.                         |
+| P0       | Inspect hidden Office content [#136](https://github.com/arthoriouss/plivoile/issues/136) | Inspect reconstructed packages for metadata, comments, tracked changes, hidden sheets, shared strings and embedded content. For each structure, verify safe output or explicit refusal. Open accepted files in Word and Excel without repair, edit, save and restore.                                         |
+| P0       | Verify PDF and OCR masks [#136](https://github.com/arthoriouss/plivoile/issues/136)      | Compare extracted text and rendered pixels on native, scanned, mixed and rotated pages. Check alignment and unreadable regions. Exercise low-confidence refusal and verify recovery only where the format supports it.                                                                                        |
+| P0       | Isolate local processing [#137](https://github.com/arthoriouss/plivoile/issues/137)      | Test denied network and unrelated file access, descendant termination and temporary-file cleanup after success, error, cancellation and forced exit. Inspect logs for leaks using fictional markers.                                                                                                          |
+| P1       | Reduce unnecessary review [#141](https://github.com/arthoriouss/plivoile/issues/141)     | Count false positives, suggestions and manual decisions by category and profile. Retest isolated company names and cities within addresses. Compare initials, shortened names and spelling variants with conflicting identities. Ask for review when uncertain. Never infer identity for restoration.         |
+| P1       | Keep the interface responsive [#135](https://github.com/arthoriouss/plivoile/issues/135) | Measure the installed hybrid engine offline on clean Windows x64 and a busy 8 GB workstation. Profile startup, memory and long documents. Confirm that cancellation and keyboard review work in both themes.                                                                                                  |
 
-Professional profiles, the privacy summary, export rechecks and project-level MCP access already exist. Preserve those workflows while testing the changes above. Defer new platforms, formats and model families until the pilot identifies a specific unmet need.
+### How to decide whether to start trials
 
-## Phase 1 — Stabilization and initial feedback
+- [ ] Use freshly authored fictional cases separate from tuning. Keep the [desktop rules baseline](#desktop-rules-at-0410) and rerun the same corpus for comparisons. The [desktop rules comparison](engine/docs/experiments/FRENCH_DESKTOP_RULES.md) moved from 377 to 392 of 503 holdout occurrences with 16 false positives overall in both runs. Report automatic misses separately from residuals after review. Investigate coverage or false-positive regressions before accepting an optimization.
+- [ ] For each supported format, test a successful round trip and a failure path through the installed app. Include save cancellation, refusal to overwrite, vaults with and without a passphrase, reopening and session closure. Preserve read-only originals.
+- [ ] Require zero observed critical residuals in accepted copies, incorrect restorations, corrupted accepted files, bypassed refusals or unauthorized transfers in the evaluated paths. Fix the issue or exclude the affected path from trials. Record sample sizes and untested cases. A clean run cannot establish universal detection.
+- [ ] Record build, engine, hardware, workload and run counts. Separate cold startup from warm analysis. Report median and p95 import, analysis and export times, peak memory and cancellation latency. Compare the same workloads before and after each change. Treat crashes, unresponsive review and resource exhaustion as blockers. Set workstation timing budgets from the first measured baseline.
+- [ ] Verify integrated CI and document remaining limitations. Share only aggregate findings. Never include document content, filenames, mappings, secrets or participant identities in diagnostics.
 
-Current priority.
+### Existing work and deferred decisions
 
-- [x] Finalize the open stabilization PRs, then verify CI on the integrated main commit.
-- [ ] Compare the business recognizer changes with the baseline benchmark, especially French social security numbers (NIR), employee IDs, references and false positives. The [desktop rules comparison](engine/docs/experiments/FRENCH_DESKTOP_RULES.md) found 392/503 holdout occurrences covered, up from 377/503, with 16 false positives overall in both runs. Re-evaluate the merged hybrid pipeline separately.
-- [ ] Perform real Microsoft Office acceptance tests using fictional documents: open without repair, edit, save, restore and inspect residual content.
-- [x] Prepare a Windows test installer of the existing pilot, separate from the public update channel until acceptance testing is complete.
-- [ ] Prepare local Authenticode signing for the installer and binary outside public CI. Keep the documented SHA-256 verification for unsigned pilots. Verify publisher identity before wider distribution.
-- [ ] Measure engine memory, initialization and analysis time on a modest Windows workstation (8 GB RAM, Office, mail and accounting software open). If the hybrid engine does not fit, move memory and startup work from Phase 4 into Phase 2 as a blocker.
-- [ ] Show the pilot to two or three accountants or statutory auditors using fictional documents. Record what blocks or confuses them, what they would need to trust the copy, and which formats matter first. Use these notes to order Phase 2.
-- [ ] Test import, review, export, vault (with and without a passphrase), restoration and session closure, including cancellations and failures. First pass done on a fictional note; repeat with the next test installer.
+The [test setup](https://github.com/arthoriouss/plivoile/issues/132), [release guidance](https://github.com/arthoriouss/plivoile/issues/133), [review navigation](https://github.com/arthoriouss/plivoile/issues/139) and [explicit MCP selection](https://github.com/arthoriouss/plivoile/issues/140) are in place on main. Keep the connector disconnected during local trials. Automated checks and test tooling still require separate Windows and Office acceptance evidence.
 
-Exit criteria: integrated checks pass, known limits are documented, no blocking defects remain in the supported workflow, and initial user feedback is recorded without client data. Validation of the distributed pilot is not validation of the experimental models. Publication remains an explicit decision and follows the local signing procedure.
+- Keep reply value comparison ([#142](https://github.com/arthoriouss/plivoile/issues/142)) and queued imports ([#143](https://github.com/arthoriouss/plivoile/issues/143)) in draft. Reconsider them after collaborator feedback.
+- Defer Authenticode ([#144](https://github.com/arthoriouss/plivoile/issues/144)) until wider Windows distribution is being considered. Keep SHA-256 verification for unsigned pilots, existing updater signature checks and private signing outside public CI.
+- Revisit display aliases ([#145](https://github.com/arthoriouss/plivoile/issues/145)), smaller updates ([#146](https://github.com/arthoriouss/plivoile/issues/146)), new formats and new models only when observed problems justify them.
 
-## Phase 2 — Product integration
+## Phase 2 — Validate the integrated pilot
 
-Next priority, in small, independently testable increments. Prioritize acceptance testing of the packaged runtime and review flow, then Word, Excel and PDF. Adjust this order using Phase 1 feedback.
+Use this checklist to verify the Phase 1 criteria on the packaged application before inviting collaborators. Test the existing supported scope first.
 
 - [x] Prepare a standalone Windows runtime with provisioned models, verified versions and hashes, documented licenses, and no manual Python installation or downloads during analysis.
 - [x] Connect hybrid detection to the user workflow, preserve candidates and their sources, and make overlaps and decisions visible. Never export on the basis of an incomplete analysis presented as successful.
@@ -82,7 +73,7 @@ Exit criteria: an integrated experimental workflow works on a clean, offline Win
 
 ## Phase 3 — User acceptance testing
 
-Expand from the first two or three interviews toward ten practitioners across accounting, statutory audit, payroll and IT. Alternate equivalent fictional tasks between manual preparation and Plivoile. Time the entire workflow through a checked reply, including corrections and failed attempts.
+Start [#138](https://github.com/arthoriouss/plivoile/issues/138) with two or three collaborators once the checks above pass for the selected paths. Observe unaided import, review, export, reopening and restoration. Ask which warnings they understood, what slowed them down and why they would trust or reject the saved copy. Review the findings together before expanding toward ten practitioners across accounting, statutory audit, payroll and IT. Alternate equivalent fictional tasks between manual preparation and Plivoile. Time the entire workflow through a checked reply, including corrections and failed attempts.
 
 Track unaided completion, repeat-use interest and willingness to pay separately. Test the hypothesis that median completion time falls by at least 50% without increasing omissions or restoration errors. Report sample sizes and limitations. Keep participant details and source material out of issue reports.
 
@@ -98,10 +89,7 @@ Exit criteria: reproducible acceptance tests, documented results, and critical d
 
 This backlog does not block initial acceptance testing. Open PRs based on observed problems rather than adding models for their own sake.
 
-- Analyze false negatives and false positives by category and document type.
 - Compare GLiNER, Presidio/spaCy and CamemBERT unions on identical cases; keep CamemBERT as a comparator unless its contribution justifies integration.
-- Make targeted improvements to French recognizers, especially payroll, references, identifiers and names. Observed on a fictional note: an isolated company name ("Atlas") is missed and a city may be labelled as a place rather than an address component.
-- Reduce memory, startup time and long-document processing cost while preserving candidate parity and coverage, unless the Phase 1 workstation measurement makes this a Phase 2 blocker.
 - Compare PaddleOCR Small/Medium across scans and hardware; optimize observed OCR issues only.
 - Gradually expand the corpus towards 1,000 separately authored scenarios, without counting variants as independent cases. Review annotations and reserve an independent evaluation set not used for tuning.
 
@@ -139,6 +127,7 @@ These are research reference points, not delivery commitments or sufficient priv
 - [ ] Define and document the supported scope, rejected formats, and detection and restoration limits.
 - [ ] Validate security boundaries, offline processing, absence of document leakage in logs and vault management; perform an appropriate security review before business use.
 - [ ] Validate document fidelity and integrity within the advertised scope.
+- [ ] Revisit Authenticode before wider distribution and verify publisher identity on the installer and binary separately from the updater.
 - [ ] Test the standalone installer, vault migrations and signed updates from an earlier version; document rejection of altered signatures and key recovery.
 - [ ] Provide a user guide, a defect-reporting procedure without client data, documentation of limitations and required license notices.
 
