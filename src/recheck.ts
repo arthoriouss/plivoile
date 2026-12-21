@@ -59,7 +59,7 @@ function mod97(number: string) {
   return rest;
 }
 function ibanValid(value: string) {
-  const iban = value.replace(/[\s\u00a0]/g, "").toUpperCase();
+  const iban = value.replace(/[\s\u00a0-]/g, "").toUpperCase();
   if (!/^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$/.test(iban)) return false;
   const moved = (iban.slice(4) + iban.slice(0, 4)).replace(/[A-Z]/g, (c) =>
     String(c.charCodeAt(0) - 55),
