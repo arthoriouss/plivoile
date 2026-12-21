@@ -15,6 +15,35 @@ import {
 import { needsPassphrase, seal, sealHere, unlock } from "./vault";
 import { residuals } from "./residuals";
 describe("Pseudonymisation locale", () => {
+  it("protects the entire international email and restores its exact spelling", () => {
+    for (const address of [
+      "léa.durand@example.org",
+      "zoe\u0301@école.example",
+      "élise+paie @ école . example",
+      "l’oiseau@example.org",
+      "contact@exemple.fr.eu",
+      "léa.durand @ service.école.fr",
+      "noël.o'brien@école.fr",
+    ]) {
+      const original = "Contact : " + address + ".";
+      const entries = detect(original);
+      const emails = entries.filter((e) => e.kind === "EMAIL");
+      expect(emails.length).toBe(1);
+      expect(emails[0].value === address).toBe(true);
+      const copy = transform(original, locate(original, entries));
+      expect(copy === "Contact : " + emails[0].token + ".").toBe(true);
+      expect(transform(copy, restore(copy, entries)) === original).toBe(true);
+    }
+  });
+  it("does not join separate words or incomplete addresses", () => {
+    for (const text of [
+      "Adresse @ confirmer",
+      "@exemple.fr",
+      "équipe @ site . 42",
+    ]) {
+      expect(detect(text).some((e) => e.kind === "EMAIL")).toBe(false);
+    }
+  });
   it.each([
     ["jean@example.org", "EMAIL"],
     ["+33 6 11 22 33 44", "TEL"],

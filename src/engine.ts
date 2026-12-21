@@ -171,11 +171,16 @@ const phoneCue =
 const role =
   /^(?:Directeur|Directrice|Gérant|Gérante|Président|Présidente|Avocat|Avocate|Associé|Associée|Expert|Experte|Comptable|Responsable|Secrétaire|Trésorier|Trésorière|Commissaire|Notaire|Huissier|Assistant|Assistante|Chargé|Chargée|Juriste|Fondateur|Fondatrice|Administrateur|Administratrice|Mandataire|Liquidateur|Salarié|Salariée|Cadre|Chef|Conseiller|Conseillère)$/u;
 const rules: [string, RegExp][] = [
-  ["EMAIL", /[\w.%+-]+@[\w.-]+\.[a-z]{2,}/giu],
+  // Match the original Unicode spelling, including combining marks. A suffix
+  // match would otherwise leave part of the local name visible in the copy.
+  [
+    "EMAIL",
+    /(?<![\p{L}\p{M}\d_.%+-])[\p{L}\p{M}\d_.%+-]+(?:['’][\p{L}\p{M}\d_.%+-]+)*@[\p{L}\p{M}\d_.-]+\.\p{L}[\p{L}\p{M}]+/gu,
+  ],
   // OCR spreads an address out: "lea @ example . invalid".
   [
     "EMAIL",
-    /[\w%+-]+(?:\.[\w%+-]+)* ?@ ?[\w-]+(?: ?\. ?[\w-]+)*? ?\. ?[a-z]{2,}\b/giu,
+    /(?<![\p{L}\p{M}\d_%+-])[\p{L}\p{M}\d_%+-]+(?:[.'’][\p{L}\p{M}\d_%+-]+)* ?@ ?[\p{L}\p{M}\d_-]+(?: ?\. ?[\p{L}\p{M}\d_-]+)*? ?\. ?\p{L}[\p{L}\p{M}]+(?![\p{L}\p{M}\d_-]|\.[\p{L}\d])/gu,
   ],
   ["IBAN", /\bFR\d{2}(?:[ \u00a0]?[A-Z0-9]){23}\b/gi],
   // OCR may glue, split or misread the groups of an IBAN, as when a frame
