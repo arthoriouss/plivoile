@@ -797,7 +797,11 @@ function rulesOnly(text: string, known: Entry[], grid: Grid): Entry[] {
       const spans = find(e.value).map((s) => cut(s.start, s.end));
       if (!spans.length || spans.some((parts) => parts.length < 2)) continue;
       found.delete(e.value);
-      for (const [start, end] of spans[0]) {
+      // An address or a town ends with its cell: what follows is another value.
+      const parts = /^(?:ADR|LOC)$/.test(e.kind)
+        ? spans[0].slice(0, 1)
+        : spans[0];
+      for (const [start, end] of parts) {
         const value = text.slice(start, end);
         if (!found.has(value) && plausible(e.kind, value) && !heading(value))
           found.set(value, makeEntry(value, e.kind));
@@ -1321,7 +1325,10 @@ export function suggest(text: string, entries: Entry[]) {
       (!colon || ordinary.has(words[0]))
     )
       words = words.slice(1);
-    words = words.filter((w) => !ordinary.has(w));
+    // Nor a column title: "Prénom", "Fournisseur".
+    words = words.filter(
+      (w) => !ordinary.has(w) && columnKind(w) === undefined,
+    );
     if (!words.length) continue;
     const value = words.join(" ");
     const at = m[0].indexOf(value);
