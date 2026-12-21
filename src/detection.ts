@@ -76,13 +76,13 @@ export const profiles = [
   {
     id: "accounting",
     name: "Expertise comptable",
-    help: "Villes et références de pièces proposées : utiles au lettrage et à l’analyse.",
+    help: "Villes et références de pièces proposées : vérifiez aussi les sociétés liées et les montants.",
     signalled: ["LOC", "REF"],
   },
   {
     id: "audit",
     name: "Commissariat aux comptes",
-    help: "Références de pièces proposées, pour suivre les sondages.",
+    help: "Références de pièces proposées, vérifiez les signataires, les dirigeants et les montants.",
     signalled: ["REF"],
   },
   {
