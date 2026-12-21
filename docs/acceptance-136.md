@@ -30,3 +30,13 @@ On Windows 10 x64, Word and Excel 16.0 each created a fictional document with a 
 - The automated suite exercises split Word runs, a residual refusal, shared strings, PDF text extraction and unrelated vault rejection. PDF pixels were not assessed in the Office run.
 
 These checks used the production readers and writers outside the installed UI. The table tracks the separate installed-pilot run. No local Office packages or temporary harness are distributed.
+
+## Secondary content and scan regression checks, December 21, 2026
+
+Run `npx vitest run src/docx.test.ts src/xlsx.test.ts src/pdfMaskAcceptance.test.ts` and `npx playwright test -g "replace les pixels"` on the same checkout.
+
+- A fictional identity appears only across two runs in a Word header or a shared string on a hidden Excel sheet. A stale copy must fail serialized readback against the active value. After protection, edit the body or visible cell, reject an unrelated vault and restore the hidden value with the right one. Reread the final bytes and check the edit and sheet state.
+- The standalone PDF mask validator rejects zero-area, nonfinite and out-of-page boxes, unsupported pages and stale or duplicate selections. This checks the geometry helper separately from the OCR pipeline.
+- The Chromium scan exercise compares three fixed bands on an in-memory page. It requires a large local pixel change on the contact line, minimal changes on both adjoining lines and a return close to the original after restoration. A change somewhere else on the page no longer suffices.
+
+These tests do not establish that every glyph is concealed or that a user cannot infer an identity. They do not measure real Office repair behavior, all scan layouts, mixed-page visual quality or installer acceptance. Keep the corresponding manual rows open.
