@@ -950,7 +950,21 @@ function looseMarker(known: Entry[]) {
   );
 }
 export function restore(text: string, known: Entry[], required = true) {
-  const byId = new Map(known.map((e) => [e.token.slice(2, -2), e]));
+  // In-memory mappings can reach review before vault validation. Never
+  // let their insertion order select the identity restored by a code.
+  const byId = new Map<string, Entry>();
+  for (const entry of known) {
+    const id = entry.token.slice(2, -2);
+    const previous = byId.get(id);
+    if (
+      previous &&
+      (previous.value !== entry.value || previous.kind !== entry.kind)
+    )
+      throw Error(
+        "Code ambigu dans le coffre. Vérifiez les correspondances avant de relancer la restitution.",
+      );
+    byId.set(id, entry);
+  }
   const spans: Span[] = [];
   // Restored codes become blanks of the same length, so that what is left
   // keeps the positions of the reply.
