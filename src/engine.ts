@@ -1007,6 +1007,17 @@ export function restore(text: string, known: Entry[], required = true) {
       "Marqueur incomplet ou modifié. Corrigez le livrable.",
       broken.index,
     );
+  // A word processor can replace the underscore with whitespace. Refuse
+  // a damaged known code, but leave unrelated reference numbers alone.
+  for (const match of remaining.matchAll(
+    /(?<![\p{L}\d_])([A-Z]+)\s+([0-9A-F]{12})(?![\p{L}\d_])/giu,
+  )) {
+    if (byId.has((match[1] + "_" + match[2]).toUpperCase()))
+      throw new RestoreError(
+        "Séparateur de code modifié. Vérifiez le livrable.",
+        match.index,
+      );
+  }
   if (required && !spans.length)
     throw Error("Aucun marqueur reconnu dans ce livrable.");
   return spans;
