@@ -34,6 +34,10 @@ function neutral(text: string) {
 // Case, accents, spacing and separators aside, the same value: a value left
 // visible in the review stays a decision in the copy.
 export function decisionKey(value: string) {
+  // Email punctuation is meaningful: dots and plus tags can distinguish
+  // addresses, so preserve the complete normalized address.
+  if (value.includes("@"))
+    return value.normalize("NFC").replace(/\s+/gu, "").toLowerCase();
   return value
     .normalize("NFKD")
     .replace(/\p{M}+/gu, "")
