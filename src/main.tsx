@@ -302,7 +302,7 @@ function App() {
     // The detection settings apply to a new copy, never to a restitution.
     const prefs = back ? undefined : detectionPreferences();
     const detected = prefs
-      ? detectWith(source.text, vault, prefs)
+      ? detectWith(source.text, vault, prefs, source.office?.grid)
       : { entries: vault, withheld: [] };
     const { withheld } = detected;
     // Lines text recognition could not read are masked whole, whatever the
@@ -347,6 +347,7 @@ function App() {
       known,
       job.entries.length + maxValues - known.length,
       prefs,
+      job.source.office?.grid,
     );
     const added = merged.entries.filter((e) => !known.includes(e));
     setKnown([...known, ...added]);

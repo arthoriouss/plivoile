@@ -27,6 +27,7 @@ import {
   type Spans,
   type Tag,
 } from "./ooxml";
+import type { Grid } from "./tables";
 
 const S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const strict = "http://purl.oclc.org/ooxml/spreadsheetml/main";
@@ -265,6 +266,36 @@ function workbook(pkg: Package) {
   return { main, sheets, names, shared };
 }
 
+// The column of a cell, from a reference such as "AB12".
+function columnOf(open: Tag) {
+  const letters = /^([A-Z]{1,3})\d+$/.exec(attr(open, "r") ?? "")?.[1];
+  if (!letters) return undefined;
+  return [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
+}
+const rowOf = (open: Tag) =>
+  Number(/\d+$/.exec(attr(open, "r") ?? "")?.[0]) || undefined;
+function gridOf(
+  lines: string[],
+  placed: { line: number; cells: [number, string][] }[],
+): Grid {
+  const starts: number[] = [];
+  let at = 0;
+  for (const line of lines) {
+    starts.push(at);
+    at += line.length + 1;
+  }
+  const rows = placed.map(({ line, cells }) => {
+    let start = starts[line];
+    return cells.map(([column, text]) => {
+      const end = start + text.length;
+      const cell = { start, end, left: column, right: column + 1 };
+      start = end + 1;
+      return cell;
+    });
+  });
+  return { rows, aligned: true };
+}
+
 export function readXlsx(data: Uint8Array): OfficeNow {
   const pkg = openPackage(data, "Classeur Excel", "xl/workbook.xml", refused);
   const book = workbook(pkg);
@@ -307,6 +338,8 @@ export function readXlsx(data: Uint8Array): OfficeNow {
       hide(book.shared, xml, shared.hidden);
     }
     const lines: string[] = [];
+    // The true column of each cell shown: empty ones leave no trace in text.
+    const placed: { line: number; cells: [number, string][] }[] = [];
     for (const sheet of sheets) {
       if (spans(sheet.name).length)
         fail(
@@ -316,13 +349,27 @@ export function readXlsx(data: Uint8Array): OfficeNow {
       const list: Edit[] = [];
       edits.set(sheet.part, list);
       const rows: string[] = [];
+      const start = lines.length ? lines.length + 1 : 0;
+      let last = 0;
+      placed.push({ line: -1, cells: [] });
       for (const row of sheet.rows) {
         const shown: string[] = [];
+        const cells: [number, string][] = [];
+        let column = 0;
         for (const cell of row) {
+          column = columnOf(cell.open) ?? column + 1;
           const text = show(cell, xml, strings, spans, list);
-          if (text !== null && text !== "") shown.push(text);
+          if (text === null || text === "") continue;
+          shown.push(text);
+          cells.push([column, text]);
         }
-        if (shown.length) rows.push(shown.join("\t"));
+        if (!shown.length) continue;
+        // A blank row ends a table.
+        const number = rowOf(row[0].open) ?? last + 1;
+        if (number > last + 1) placed.push({ line: -1, cells: [] });
+        last = number;
+        placed.push({ line: start + rows.length, cells });
+        rows.push(shown.join("\t"));
       }
       if (lines.length && rows.length) lines.push("");
       lines.push(...rows);
@@ -376,10 +423,10 @@ export function readXlsx(data: Uint8Array): OfficeNow {
         book.main,
         textEdit(xml, n, (t) => formula(t, spans)),
       );
-    return { edits, text: lines.join("\n") };
+    return { edits, text: lines.join("\n"), grid: gridOf(lines, placed) };
   }
 
-  const text = model(() => []).text;
+  const { text, grid } = model(() => []);
   if (!text.trim()) fail("Ce classeur ne contient aucun texte.");
   if (text.length > maxText) fail("Classeur de " + tooLong);
   const hidden = book.sheets.filter((s) => s.hidden).length;
@@ -393,6 +440,7 @@ export function readXlsx(data: Uint8Array): OfficeNow {
   return {
     format: "xlsx",
     text,
+    grid,
     images: pkg.images,
     notes,
     write(spans, protect) {

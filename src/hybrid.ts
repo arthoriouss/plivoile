@@ -15,6 +15,7 @@ import {
   type Term,
 } from "./engine";
 import { reviewCandidates, type Candidate } from "./nlpReview";
+import { cutter, fields, plausible, tabGrid, type Grid } from "./tables";
 
 // rules: the hybrid engine is not part of this build; pending: running;
 // complete: its candidates are merged; partial: it failed, rules only;
@@ -199,6 +200,35 @@ export type Merge = {
   withheld: Term[];
 };
 
+// The model reads a table as running text, so it may join two cells or take
+// a journal code for a name. Keep the parts that still look like the kind,
+// and nothing it alone finds under a title such as "Journal" or "Emploi".
+function withinCells(text: string, candidates: Candidate[], grid: Grid) {
+  const cut = cutter(text, grid);
+  const nameless = fields(text, grid).filter((f) => f.kind === null);
+  const titled = new Map(nameless.map((f) => [f.start, f.end]));
+  const starts = [...titled.keys()].sort((a, b) => a - b);
+  const unnamed = (c: Candidate) => {
+    let low = 0;
+    let high = starts.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (starts[middle] <= c.start) low = middle + 1;
+      else high = middle;
+    }
+    return low > 0 && c.end <= titled.get(starts[low - 1])!;
+  };
+  return candidates
+    .flatMap((c) => {
+      const parts = cut(c.start, c.end);
+      if (parts.length < 2) return [c];
+      return parts
+        .filter(([a, b]) => plausible(c.kind, text.slice(a, b)))
+        .map(([start, end]) => ({ ...c, start, end }));
+    })
+    .filter((c) => !modelOnly(c) || !unnamed(c));
+}
+
 /** Add hybrid candidates to the rule entries of one document. */
 export function mergeCandidates(
   text: string,
@@ -207,6 +237,7 @@ export function mergeCandidates(
   mission: Entry[] = [],
   limit = maxValues,
   prefs: Preferences = noPreferences,
+  grid: Grid = tabGrid(text),
 ): Merge {
   const result = [...entries];
   const values = new Set(entries.map((e) => e.value));
@@ -216,7 +247,7 @@ export function mergeCandidates(
   const withheld: Term[] = [];
   let dropped = 0;
   // Agreement between detectors first, then the longest span.
-  const ordered = [...candidates].sort(
+  const ordered = withinCells(text, candidates, grid).sort(
     (x, y) =>
       y.sources.length - x.sources.length ||
       y.end - y.start - (x.end - x.start) ||

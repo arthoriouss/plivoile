@@ -68,8 +68,8 @@ describe("long fictional documents", () => {
   it("measures the rules", () => {
     const { total } = report("LONG RULES", rules);
     expect(total.gold).toBe(3119);
-    // Regression floors measured on the first run, not targets.
-    expect(total.covered).toBeGreaterThanOrEqual(1391);
+    // Regression floors measured once tables were read, not targets.
+    expect(total.covered).toBeGreaterThanOrEqual(2439);
     expect(total.falsePositives).toBeLessThanOrEqual(1);
   }, 60_000);
 
