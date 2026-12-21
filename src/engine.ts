@@ -483,7 +483,13 @@ function businessReview(text: string, prefs: Preferences) {
       if (
         seen.has(value) ||
         neverMasked(prefs, value) ||
-        /^(Non (Désigné|Renseigné)|À Confirmer)$/u.test(value)
+        /^(Non (Désigné|Renseigné)|À Confirmer)$/u.test(value) ||
+        // Only filter role suggestions. Existing rules and explicit
+        // dictionary decisions still protect these words independently.
+        (kind === "PER" &&
+          /^(?:Résultat Net|Capitaux Propres|Chiffre d['’]Affaires|Bilan Comptable|Compte Courant)$/iu.test(
+            value,
+          ))
       )
         continue;
       if (terms.length >= maxValues)
