@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   aliases,
+  amountsReader,
   civility,
   commonWords,
   endsOnForm,
@@ -262,6 +263,7 @@ export function mergeCandidates(
   const hinted: Term[] = [];
   const withheld: Term[] = [];
   let dropped = 0;
+  const amounts = amountsReader(text);
   // Agreement between detectors first, then the longest span.
   const ordered = withinCells(text, candidates, grid).sort(
     (x, y) =>
@@ -281,6 +283,8 @@ export function mergeCandidates(
     )
       continue;
     if (genericName(text, candidate)) continue;
+    if (candidate.kind === "SIREN" && amounts(candidate.start, candidate.end))
+      continue;
     const known = mission.find((e) => e.value === value);
     // The settings: a value left visible is dropped, a left-out kind is
     // only offered. The mission's values stay masked whatever they say.
