@@ -16,6 +16,7 @@ import {
   nameParts,
   personLike,
   relatedEntry,
+  reuseEntries,
   type NameForm,
 } from "./nameForms";
 import { leftovers } from "./residuals";
@@ -26,6 +27,22 @@ import { remap, type Piece } from "./pdf";
 import { seal, unlock } from "./vault";
 
 const gaston = makeEntry("Gaston Pellerin", "PER");
+describe("reuseEntries", () => {
+  it("keeps the code of a value the project already holds", () => {
+    const again = makeEntry(gaston.value, "PER");
+    const brume = makeEntry("Brume SAS", "ORG");
+    expect(reuseEntries([gaston], [again, brume, brume])).toEqual([
+      gaston,
+      brume,
+    ]);
+  });
+  it("never gives one code to two values", () => {
+    const clash = { ...gaston, value: "Alba Kerbrat" };
+    const [entry] = reuseEntries([gaston], [clash]);
+    expect(entry.value).toBe("Alba Kerbrat");
+    expect(entry.token).not.toBe(gaston.token);
+  });
+});
 const spansOf = (text: string, entries: Entry[]) =>
   locate(
     text,

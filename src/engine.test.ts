@@ -299,6 +299,19 @@ describe("Aide à la vérification", () => {
     expect(values).toContain("Vins d’Alsace et Fils SARL");
     expect(values).not.toContain("Note de Brume SAS");
   });
+  it("propose tous les noms d’un long document, sans les titres de comptes", () => {
+    // Fictional names, none of which the rules know.
+    const names = Array.from(
+      { length: 30 },
+      (_, i) =>
+        "Quel" + "bcdfglmnprstvz"[i % 14] + "ou" + "aeiou"[i % 5] + "nec",
+    );
+    const text = names.map((n) => "Vu le dossier " + n + ".").join("\n");
+    expect(suggest(text, [])).toEqual(names);
+    const titles =
+      "Tableau des Dotations Reprises, Taux Échéance et Libellé Débit Crédit Solde du dossier Quelvenec.";
+    expect(suggest(titles, [])).toEqual(["Quelvenec"]);
+  });
   it("ne suggère rien de déjà protégé ni de banal", () => {
     const h = makeEntry("Horizon");
     expect(suggest("Le contrat Horizon. Selon Paris, rien.", [h])).toEqual([]);

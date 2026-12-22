@@ -451,6 +451,71 @@ test("PDF : copie avec codes puis restitution", async ({ page }) => {
     "Paiement par virement pour M. Jean Martin, en indiquant la reference",
   );
 });
+test("PDF : la lecture s’affiche, et « Voir » montre le passage dans la copie", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/src\/pdfRead/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const drop = page.locator(".drop");
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
+    name: "lettre.pdf",
+    mimeType: "application/pdf",
+    buffer: simplePdf(["Mandataire : M. Jean Martin", "Fait le 12/05/2026"]),
+  });
+  await expect(drop).toContainText("Lecture du document…");
+  await expect(drop).toContainText("lettre.pdf");
+  await expect(drop.locator(".spinner")).toBeVisible();
+  await expect(drop).toBeDisabled();
+  release();
+  await page.locator("#images-ok").check({ timeout: 30000 });
+  await button(page, "Exporter la copie").click();
+  await button(page, "Dates · Voir dans la copie").click();
+  const preview = page.locator(".export-preview");
+  await expect(preview).toContainText("Page 1 · Occurrence 1 sur 1");
+  await expect(preview.locator(".pdf-mark.risk")).toBeInViewport();
+});
+test("PDF illisible : la zone de dépôt redevient disponible", async ({
+  page,
+}) => {
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
+    name: "abime.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4 rien"),
+  });
+  await expect(page.getByRole("status")).toContainText("PDF illisible", {
+    timeout: 30000,
+  });
+  await expect(page.locator(".drop")).toBeEnabled();
+  await expect(page.locator(".drop")).toContainText("Déposez un fichier");
+});
+test("les catégories se replient, et J saute celles qui sont repliées", async ({
+  page,
+}) => {
+  await page
+    .getByLabel("Texte", { exact: true })
+    .fill("Contact : alba@exemple.invalid pour la société Brume SAS.");
+  await button(page, "Analyser").click();
+  const group = page.locator("details", {
+    has: page.locator("summary.group", { hasText: "E-mail" }),
+  });
+  const box = group.getByRole("checkbox");
+  await expect(box).toBeVisible();
+  await expect(group.locator("summary .times")).toHaveText("1");
+  await group.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(box).toBeHidden();
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("j");
+    await expect(page.locator(".row input:focus")).toBeVisible();
+  }
+  await group.locator("summary").click();
+  await expect(box).toBeVisible();
+});
 test("PDF : pages rendues, aperçu masqué et écran d’export", async ({
   page,
 }) => {
@@ -1350,13 +1415,29 @@ async function fakeEngine(page: Page, engine: Engine, device = false) {
               file: string;
               copies: string[];
             },
+            options?: { headers: Record<string, string> },
           ) => {
             calls.push(cmd);
+            // A file goes as raw bytes, what names it in the headers.
+            if (args instanceof Uint8Array) {
+              const { headers } = options!;
+              const bytes = Array.from(args);
+              args = {
+                bytes,
+                name: decodeURIComponent(headers["x-name"] ?? ""),
+                id: headers["x-mission"],
+                file: headers["x-file"],
+              } as unknown as typeof args;
+            }
             if (cmd === "device_vault_key") {
               if (!device) throw Error("indisponible");
               return Array.from({ length: 32 }, (_, i) => i * 7);
             }
             if (cmd === "save_copy") {
+              const { saveGate } = globalThis as unknown as {
+                saveGate?: () => Promise<boolean>;
+              };
+              if (saveGate && !(await saveGate())) return false;
               saved[args.name] = args.bytes;
               return true;
             }
@@ -1527,6 +1608,62 @@ test("une version sans moteur local garde les règles seules", async ({
   await expect(button(page, "Exporter la copie")).toBeEnabled();
   await expect(page.getByRole("status")).toHaveCount(0);
   expect(await calls(page)).not.toContain("warm_local_engine");
+});
+test("l’enregistrement se voit, s’annule sans silence, et un second import s’enregistre", async ({
+  page,
+}) => {
+  await fakeEngine(page, "ok", true);
+  const text =
+    "Le contrat Horizon est suivi par M. Jean Martin, téléphone 06 94 63\n06 61.";
+  const open = async () => {
+    await page.getByLabel("Texte", { exact: true }).fill(text);
+    await button(page, "Analyser").click();
+    await expect(page.getByRole("status")).toHaveText(
+      "Analyse approfondie terminée",
+    );
+    await button(page, "Exporter la copie").click();
+  };
+  await open();
+  await page.evaluate(() => {
+    const scope = globalThis as unknown as {
+      saveGate?: () => Promise<boolean>;
+      answer: (saved: boolean) => void;
+    };
+    scope.saveGate = () =>
+      new Promise<boolean>((resolve) => (scope.answer = resolve));
+  });
+  const answer = (saved: boolean) =>
+    page.evaluate(
+      (saved) =>
+        (globalThis as unknown as { answer: (saved: boolean) => void }).answer(
+          saved,
+        ),
+      saved,
+    );
+  await button(page, "Enregistrer la copie").click();
+  const saving = button(page, "Enregistrement…");
+  await expect(saving).toBeVisible();
+  await expect(saving).toBeDisabled();
+  await expect.poll(() => calls(page)).toContain("save_copy");
+  await answer(false);
+  await expect(page.getByText("Enregistrement annulé")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.evaluate(() => {
+    delete (globalThis as { saveGate?: unknown }).saveGate;
+  });
+  // The project now holds the wrapped number: it is hidden again, and the
+  // vault is saved without any value twice.
+  page.on("dialog", (d) => void d.accept());
+  await button(page, "Retour").click();
+  await open();
+  await button(page, "Enregistrer la copie").click();
+  await expect(page.getByText("Copie IA enregistrée")).toBeVisible();
+  const files = await page.evaluate(
+    () =>
+      (globalThis as unknown as { savedFiles: Record<string, number[]> })
+        .savedFiles,
+  );
+  expect(Buffer.from(files["copie.txt"]).toString()).not.toMatch(/06 94|06 61/);
 });
 test("sur cet ordinateur, la mission et son coffre restent dans l’historique", async ({
   page,

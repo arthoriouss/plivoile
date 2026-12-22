@@ -48,6 +48,21 @@ describe("Long documents", () => {
     );
     expect(locate("Alba, Fictive\nAlbaFictive", [entry])).toEqual([]);
   });
+  it("keeps hiding wrapped values when the same document comes back", () => {
+    const text =
+      "Contact : Maître Alba\nPellerin-Morin, tél. 06 94 12\n05 33.\nSiège : 14 boulevard\nNeuve, 29200 Brest.";
+    const first = detect(text);
+    const again = detect(text, first);
+    expect(new Set(again)).toEqual(new Set(first));
+    expect(transform(text, locate(text, again))).not.toMatch(
+      /Pellerin|05 33|boulevard/,
+    );
+    // Also a value the rules would not find by themselves.
+    const known = [makeEntry("Brume Fictive", "ORG")];
+    expect(detect("Selon Brume\nFictive, rien.", known)).toEqual(known);
+    // Two cells side by side are two values.
+    expect(detect("Brume\tFictive", known)).toEqual([]);
+  });
   it("keeps a wrapped occurrence out when it partly overlaps a value", () => {
     const text = "12 rue Neuve, 17000 La\nVille. 17000 La Ville.";
     const street = makeEntry("12 rue Neuve, 17000 La", "ADR");

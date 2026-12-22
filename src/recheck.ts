@@ -2,7 +2,7 @@
 // on its final text, to find personal data that no one detected or ticked.
 // Only the rules: the local engine is optional and slow. A finding is never
 // logged; its value is shown on screen to the person who decides.
-import { detect, makeEntry, suggest, type Entry } from "./engine";
+import { detect, finder, makeEntry, suggest, type Entry } from "./engine";
 
 /** The text read back from a written copy. */
 export type CopyText = {
@@ -124,12 +124,6 @@ const elsewhere = new Set([
   "EMP",
 ]);
 
-function occurrences(text: string, value: string) {
-  let n = 0;
-  for (let i = text.indexOf(value); i !== -1; i = text.indexOf(value, i + 1))
-    n++;
-  return n;
-}
 // Whether every place of `value` lies inside a value already decided, such
 // as a company name left visible that holds a surname.
 function within(text: string, value: string, decided: string[]) {
@@ -157,6 +151,8 @@ export function recheck(copy: CopyText, decided: string[]): Recheck {
   const shown = neutral(copy.text);
   const hidden = copy.hidden ? neutral(copy.hidden) : "";
   const found = new Map<string, Finding & { strong: boolean }>();
+  // A value wrapped over a line break is in the text shown, too.
+  const find = finder(shown);
   const add = (value: string, kind: string, from: string) => {
     if (!value.trim() || value.includes("\0")) return;
     if (found.has(value) || keys.has(decisionKey(value))) return;
@@ -164,7 +160,7 @@ export function recheck(copy: CopyText, decided: string[]): Recheck {
     found.set(value, {
       value,
       kind,
-      count: occurrences(shown, value),
+      count: find(value).length,
       strong: verified(kind, value),
     });
   };

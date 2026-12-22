@@ -942,6 +942,20 @@ input[type="radio"]:focus-visible {
   background: var(--soft);
   color: var(--ink);
 }
+/* Being read: busy, not unavailable. */
+.drop:disabled:has(.spinner) {
+  cursor: progress;
+  opacity: 1;
+}
+.drop .glyph .spinner {
+  width: 18px;
+  height: 18px;
+}
+.drop .file-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .drop.drag,
 .drop:enabled:hover {
   border-color: var(--accent);
@@ -1423,12 +1437,36 @@ label.check input {
   text-underline-offset: 3px;
 }
 .group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 12px 6px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+  list-style: none;
   color: var(--sub);
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+.group::-webkit-details-marker {
+  display: none;
+}
+.group:hover {
+  color: var(--ink);
+}
+.group svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.15s;
+}
+details[open] > .group svg {
+  transform: rotate(90deg);
+}
+.group .times {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }
 .row {
   display: flex;
@@ -2763,6 +2801,10 @@ label.check input {
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: turn 0.8s linear infinite;
+}
+.primary .spinner {
+  border-color: rgb(255 255 255 / 0.4);
+  border-top-color: currentColor;
 }
 @keyframes turn {
   to {

@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { goToPage, PdfPages } from "./PdfPages";
-import type { Preview } from "./pdfPreview";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { PdfPages, revealPage, type PageMark } from "./PdfPages";
+import { pageOf, type Preview } from "./pdfPreview";
 import {
   ArrowLeft,
   ArrowDownToLine,
@@ -38,12 +38,15 @@ export function PrivacySummary({
   images,
   dropped,
   kept,
+  saving,
 }: {
   summary: Confirmation;
   analysis: Analysis;
   images: boolean;
   dropped: number;
   kept: boolean;
+  /** Confirmed: the copy is being written. */
+  saving: boolean;
 }) {
   const { stats, format, connection, decide, copy, review } = summary;
   const title = useRef<HTMLHeadingElement>(null);
@@ -55,6 +58,13 @@ export function PrivacySummary({
     index: number;
     count: number;
   }>();
+  const marks = useMemo<PageMark[]>(
+    () =>
+      spot && spot.start >= 0
+        ? [{ start: spot.start, end: spot.end, kind: "risk" }]
+        : [],
+    [spot],
+  );
   const trigger = useRef<HTMLButtonElement | null>(null);
   const mark = useRef<HTMLElement>(null);
   const back = useRef<HTMLButtonElement>(null);
@@ -70,11 +80,7 @@ export function PrivacySummary({
     trigger.current = button;
     const pos = positions[index];
     const page =
-      pos &&
-      copy.pdf &&
-      copy.text.split("\n\n").length === copy.pdf.pages.length
-        ? copy.text.slice(0, pos.start).split("\n\n").length - 1
-        : -1;
+      pos && copy.pdf ? pageOf(copy.pdf.pages, pos.start, pos.end) : -1;
     setSpot({
       index,
       count: positions.length,
@@ -86,9 +92,10 @@ export function PrivacySummary({
   useLayoutEffect(() => {
     if (!spot) return;
     back.current?.focus({ preventScroll: true });
-    if (spot.page >= 0) goToPage([pages.current], spot.page);
+    if (copy.pdf && spot.page >= 0)
+      revealPage([pages.current], copy.pdf, spot.start, spot.end);
     else mark.current?.scrollIntoView({ block: "center" });
-  }, [spot]);
+  }, [spot, copy.pdf]);
   useLayoutEffect(() => {
     title.current?.focus();
   }, []);
@@ -226,14 +233,29 @@ export function PrivacySummary({
           )}
         </div>
         <div className="privacy-actions">
-          <button className="secondary" onClick={() => decide(false)}>
+          <button
+            className="secondary"
+            aria-disabled={saving}
+            onClick={() => decide(false)}
+          >
             <ArrowLeft aria-hidden="true" />
             Revenir à la révision
           </button>
-          <button className="primary" onClick={() => decide(true)}>
-            <ArrowDownToLine aria-hidden="true" />
-            Enregistrer la copie
+          <button
+            className="primary"
+            aria-disabled={saving}
+            onClick={() => decide(true)}
+          >
+            {saving ? (
+              <span className="spinner" aria-hidden="true" />
+            ) : (
+              <ArrowDownToLine aria-hidden="true" />
+            )}
+            {saving ? "Enregistrement…" : "Enregistrer la copie"}
           </button>
+          <span className="sr-only" role="status">
+            {saving && "Enregistrement de la copie en cours."}
+          </span>
         </div>
       </div>
       <section
@@ -284,7 +306,7 @@ export function PrivacySummary({
         {copy.pdf ? (
           <PdfPages
             preview={copy.pdf}
-            marks={[]}
+            marks={marks}
             cover={false}
             zoom={1}
             scroller={pages}

@@ -1,10 +1,12 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 export async function save(blob: Blob, name: string) {
   if (isTauri())
-    return invoke<boolean>("save_copy", {
-      name,
-      bytes: Array.from(new Uint8Array(await blob.arrayBuffer())),
-    });
+    // The bytes go as they are: as a JSON list, a long PDF took seconds.
+    return invoke<boolean>(
+      "save_copy",
+      new Uint8Array(await blob.arrayBuffer()),
+      { headers: { "x-name": encodeURIComponent(name) } },
+    );
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = name;

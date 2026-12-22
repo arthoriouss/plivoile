@@ -4,7 +4,7 @@
 import * as pdfjs from "pdfjs-dist";
 import type { PDFPageProxy } from "pdfjs-dist";
 import type { TextItem } from "pdfjs-dist/types/src/display/api";
-import { boxOf, type Preview } from "./pdfPreview";
+import { boxOf, type Box, type Preview } from "./pdfPreview";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { tooLong } from "./engine";
 import { fail, maxText, type Office } from "./ooxml";
@@ -854,12 +854,32 @@ export async function previewPdf(data: Uint8Array): Promise<Preview> {
   });
   const doc = await task.promise;
   const pages: PDFPageProxy[] = [];
-  for (let n = 1; n <= doc.numPages; n++) pages.push(await doc.getPage(n));
+  const placed: Preview["pages"] = [];
+  // Offsets in the text `copyPageTexts` reads, its pages joined by "\n\n".
+  let at = 0;
+  for (let n = 1; n <= doc.numPages; n++) {
+    const page = await doc.getPage(n);
+    const { width, height, transform } = page.getViewport({ scale: 1 });
+    const boxes: Box[] = [];
+    for (const i of (await page.getTextContent()).items) {
+      if (!("str" in i)) continue;
+      const box = boxOf(
+        pdfjs.Util.transform(transform, i.transform),
+        i.width,
+        { width, height },
+        at,
+        i.str.length,
+        i.str,
+      );
+      if (box) boxes.push(box);
+      at += i.str.length + (i.hasEOL ? 1 : 0);
+    }
+    at += 2;
+    pages.push(page);
+    placed.push({ width, height, boxes });
+  }
   return {
-    pages: pages.map((p) => {
-      const viewport = p.getViewport({ scale: 1 });
-      return { width: viewport.width, height: viewport.height, boxes: [] };
-    }),
+    pages: placed,
     draw: (n, canvas, scale) => drawPage(pages[n], canvas, scale),
     close: () => void task.destroy(),
   };

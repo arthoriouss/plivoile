@@ -776,9 +776,10 @@ function rulesOnly(text: string, known: Entry[], grid: Grid): Entry[] {
             continue;
         }
         const value = held(raw.replace(/[^\S\n]*\n[^\S\n]*/g, " "));
-        if (!value || found.has(value)) continue;
-        found.set(value, makeEntry(value, kind));
+        if (!value) continue;
+        // Also for a value the project holds, or it would be left out below.
         wrapped.add(value);
+        if (!found.has(value)) found.set(value, makeEntry(value, kind));
       }
     }
     for (const m of plain.matchAll(addressee)) {
@@ -817,8 +818,19 @@ function rulesOnly(text: string, known: Entry[], grid: Grid): Entry[] {
     if (found.size > maxValues)
       throw Error("Plus de 20 000 valeurs distinctes. Découpez le document.");
   }
+  // A value the project already holds may only appear wrapped over a line
+  // break here: it stays protected, unless the break separates two cells.
+  let onBreak: ((value: string) => boolean) | undefined;
+  const wraps = (value: string) => {
+    if (!onBreak) {
+      const find = finder(text);
+      const cut = cutter(text, grid);
+      onBreak = (v) => find(v).some((s) => cut(s.start, s.end).length < 2);
+    }
+    return /\s/.test(value) && onBreak(value);
+  };
   return [...found.values()].filter(
-    (e) => text.includes(e.value) || wrapped.has(e.value),
+    (e) => text.includes(e.value) || wrapped.has(e.value) || wraps(e.value),
   );
 }
 /** Whether the text holds the value, maybe wrapped over a line break. */
@@ -1297,24 +1309,53 @@ export function commonWords(text: string, value: string) {
     })
   );
 }
+// Headings and column titles of the standard French accounts. Only `suggest`
+// leaves them out: detection still reads them as any other word.
+const accountHeadings = new Set(
+  (
+    "Amort Amortissement Augment Augmentation Augmentations Avances Acomptes " +
+    "Assurance Assurances Autres Avantages Achats Avoir Avoirs Annuité Annuités Autofinancement Balance Banque " +
+    "Base Bâtiment Bâtiments Besoin Biens Caisse Catégorie Cessions Clôture Code Commentaire " +
+    "Commentaires Compte Comptabilité Concessions Consolidation Constructions " +
+    "Consommations Corporelles Correction Corrections Cotisations Créance " +
+    "Crédit Cumul Débit Début Dépôts Désignation Détail Dette Diminution " +
+    "Diminutions Dotation Dotations Durée Échéance Échéances Écart Écarts " +
+    "Écriture Écritures Effectif Effectifs Emprunt Engagement Engagements " +
+    "Entrées Entretien État États Évolution Exceptionnelle Exceptionnelles Export " +
+    "Exports Exposé Externes Facture Factures Faits Fin Financement Financière Financières " +
+    "Fiscales Fiscalité Formation Fournitures Frais Garantie Garanties Honoraires " +
+    "Immobilisation Impayés Import Incorporelles Installations Intérêt " +
+    "Intérêts Intérimaires Journal Libellé Libellés Location Locations Loyer Loyers " +
+    "Marchandises Marge Matériel Matières Méthode Méthodes Mise Mobilier " +
+    "Mode Mouvement Mouvements Nature Nettoyage Nombre Objet Observations Opérations " +
+    "Origine Outillage Participations Pertes Pièce Pièces Poste Postes Prestations " +
+    "Principes Quantité Rapprochement Rappel Récapitulatif Redevance " +
+    "Redevances Refacturation Refacturations Référence Règles Règlement " +
+    "Règlements Rémunération Rémunérations Répartition Reprise Reprises " +
+    "Responsable Risques Salaires Sociales Solde Soldes Sorties Sous-traitance Subventions " +
+    "Synthèse Système Tableau Taux Taxe Taxes Terrains Titres " +
+    "Trésorerie Transactions Transferts Travaux Type Unité Valeur Valeurs " +
+    "Valorisation Variation Variations Ventes Ventilation Véhicule Véhicules"
+  ).split(" "),
+);
+// More than a person would review one by one.
+const maxSuggested = 200;
 // Capitalised words inside a sentence that no rule caught, such as a project
 // or client name. Advisory only: the user confirms or dismisses each one.
 export function suggest(text: string, entries: Entry[]) {
   const found = new Set<string>();
-  const commonSeen = new Map<string, boolean>();
-  const covered: [number, number][] = [];
+  const covered = new Uint8Array(text.length);
+  const find = finder(text);
   for (const e of entries)
-    for (
-      let i = text.indexOf(e.value);
-      i !== -1;
-      i = text.indexOf(e.value, i + 1)
-    )
-      covered.push([i, i + e.value.length]);
+    for (const { start, end } of find(e.value)) covered.fill(1, start, end);
+  // The words the text also writes in lower case; see `commonWords`.
+  const plain = new Set(text.match(/[\p{L}\d]+/gu));
   // A word may be compound: "Marchetti-Rousseau", "Jean-Baptiste".
   const word = "[A-ZÀ-ÖØ-Þ][\\p{Ll}'’]{2,}(?:-[A-ZÀ-ÖØ-Þ]?[\\p{Ll}'’]+)*";
   const re = new RegExp(`(?<![\\p{L}\\d'’-])${word}(?: ${word})*`, "gu");
   for (const m of text.matchAll(re)) {
-    const before = text.slice(0, m.index);
+    // Enough of what precedes to tell the start of a sentence.
+    const before = text.slice(Math.max(0, m.index - 40), m.index);
     let words = m[0].split(" ");
     // A sentence's first word is capitalised anyway: judge only the next ones.
     // After a colon, two capitalised words are rather a name: "Contact :
@@ -1327,7 +1368,10 @@ export function suggest(text: string, entries: Entry[]) {
       words = words.slice(1);
     // Nor a column title: "Prénom", "Fournisseur".
     words = words.filter(
-      (w) => !ordinary.has(w) && columnKind(w) === undefined,
+      (w) =>
+        !ordinary.has(w) &&
+        !accountHeadings.has(w) &&
+        columnKind(w) === undefined,
     );
     if (!words.length) continue;
     const value = words.join(" ");
@@ -1335,13 +1379,12 @@ export function suggest(text: string, entries: Entry[]) {
     if (at === -1) continue;
     const start = m.index + at;
     const end = start + value.length;
-    if (covered.some(([a, b]) => start < b && end > a)) continue;
-    let common = commonSeen.get(value);
-    if (common === undefined)
-      commonSeen.set(value, (common = commonWords(text, value)));
-    if (common) continue;
+    if (covered.subarray(start, end).includes(1)) continue;
+    const parts = value.split(/[\s'’-]+/).filter((w) => /^\p{Lu}./u.test(w));
+    if (parts.length && parts.every((w) => plain.has(w.toLowerCase())))
+      continue;
     found.add(value);
-    if (found.size >= 20) break;
+    if (found.size >= maxSuggested) break;
   }
   return [...found];
 }
