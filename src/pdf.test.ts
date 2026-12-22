@@ -268,6 +268,61 @@ describe("layoutPage", () => {
     expect(texts.map((t) => t.text)).toContain("Suite");
   });
 
+  // Some PDFs give the gap before a column as one space as wide as the gap.
+  const row = (label: string, amountAt: number): Run[] => {
+    const end = 50 + label.length * 5;
+    return [
+      run(label, 50),
+      { ...run(" ", end), width: amountAt - end },
+      run("13 627,00", amountAt, true),
+    ];
+  };
+
+  it("leaves the next column alone when the gap is a run of its own", () => {
+    const label = "Versement " + value;
+    for (const amountAt of [365, 440]) {
+      const { covers, texts } = layoutPage(
+        row(label, amountAt),
+        (i) => (i === 0 ? "Versement " + code : undefined),
+        measure,
+      );
+      // The code is much shorter: the cover still hides the whole value, and
+      // its margin ends where the amount starts.
+      const reach = label.length / 2;
+      expect(covers).toHaveLength(1);
+      expect(covers[0]).toMatchObject({ text: "Versement " + code, reach });
+      expect(covers[0].box).toBe(reach);
+      expect(covers[0].edge).toBe((amountAt - 50) / 10);
+      expect(texts.find((t) => t.text === "13 627,00")?.transform[4]).toBe(
+        amountAt,
+      );
+    }
+  });
+
+  it("tightens a code rather than writing it over the next column", () => {
+    const { covers, texts } = layoutPage(
+      row("Lyon", 90),
+      (i) => (i === 0 ? "[[LOC_0123456789AC]]" : undefined),
+      measure,
+    );
+    expect(covers[0].box).toBe(4);
+    expect(covers[0].scale).toBeCloseTo(0.4);
+    expect(texts.find((t) => t.text === "13 627,00")?.transform[4]).toBe(90);
+  });
+
+  it("still closes the line up over an ordinary space", () => {
+    const { covers } = layoutPage(
+      [
+        run(value, 50),
+        run(" ", 50 + value.length * 5),
+        run("signe", 295, true),
+      ],
+      (i) => (i === 0 ? code : undefined),
+      measure,
+    );
+    expect(covers[0].text).toBe(code + " signe");
+  });
+
   it("narrows the text rather than crossing the page edge", () => {
     const { covers } = layoutPage(
       [run("Lyon", 540, true)],

@@ -736,7 +736,8 @@ async function render(
     ctx.fillRect(
       -margin.pad,
       low,
-      c.box + 2 * margin.pad + margin.tail,
+      margin.pad +
+        Math.max(c.box, Math.min(c.box + margin.pad + margin.tail, c.edge)),
       high - low,
     );
     ctx.restore();
