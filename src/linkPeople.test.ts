@@ -176,3 +176,23 @@ describe("the engine's candidates in a contract", () => {
     expect(hints).toEqual([]);
   });
 });
+
+describe("names around a legal form and in a client table", () => {
+  it.each([
+    ["La SCI du Vieux Moulin loue.", "SCI du Vieux Moulin"],
+    ["La SCI de la Tour Brume loue.", "SCI de la Tour Brume"],
+    ["LA SARL Brumeval paie.", "SARL Brumeval"],
+    ["Une SAS Brumeval paie.", "SAS Brumeval"],
+    ["La Tour Brume SARL paie.", "Tour Brume SARL"],
+  ])("keeps the whole company name: %s", (text, name) => {
+    expect(detect(text).map((e) => e.value)).toContain(name);
+    expect(copyOf(text, detect(text))).not.toMatch(/Moulin|Brume/);
+  });
+
+  it("leaves clients that are not named readable", () => {
+    const text = "Client\tCA\nOrme SAS\t1 200\nParticuliers\t3 400";
+    const values = detect(text).map((e) => e.value);
+    expect(values).toContain("Orme SAS");
+    expect(values).not.toContain("Particuliers");
+  });
+});

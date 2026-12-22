@@ -38,6 +38,8 @@ const streets = either(
 // A legal form or a collective name before the name itself.
 const forms =
   "SCI|SNC|SCP|SCM|SELARL|SARL|SASU|SAS|EURL|GAEC|Indivision|Association|Cabinet|Société";
+// "La SCI du Vieux Moulin": the form opens the name, the article is no name.
+const article = "(?:La|LA|Le|LE|Les|LES|Une|UNE|Un|UN|Cette|CETTE)";
 // A name alone on the line before a street address: the addressee.
 const addressee = new RegExp(
   `(?<=^|\\n)${cap}(?: ${cap}){1,2}(?=\\n\\d{1,4}(?: ?(?:bis|ter))?,? (?:${streets}) )`,
@@ -315,7 +317,7 @@ const rules: [string, RegExp][] = [
   [
     "ORG",
     new RegExp(
-      `(?<![\\p{L}\\p{M}\\d_])${cap}(?: (?:(?:des|du|de la|d['’]|et) ?)?${cap}){0,3} (?:SASU|SARL|SA|SAS|EURL|SCI)\\b`,
+      `(?<![\\p{L}\\p{M}\\d_])(?!${article} (?:${forms})\\b)${cap}(?: (?:(?:des|du|de la|d['’]|et) ?)?${cap}){0,3} (?:SASU|SARL|SA|SAS|EURL|SCI)\\b`,
       "gu",
     ),
   ],
@@ -1447,6 +1449,8 @@ const ordinary = new Set(
     "Financier Financiers Exceptionnel Exceptionnels Impôts Impôt Président " +
     "Présidente Commissaire Comptes Assemblée Associé Associée Personnel " +
     "Agence Opinion Fondement Justification Vérifications Responsabilités " +
+    // Clients a table sums up without naming them.
+    "Particulier Particuliers " +
     "Date Dates Montant Montants Brut Net Amortissements Dépréciations Chiffre Affaires"
   ).split(" "),
 );
