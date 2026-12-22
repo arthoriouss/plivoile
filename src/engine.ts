@@ -220,9 +220,59 @@ const wrapCues: Record<string, RegExp> = {
   SIREN:
     /(?<!\p{L})(?:SIREN|R\.?C\.?S\.?|immatriculée?)(?!\p{L})[^\d\n]{0,40}$/iu,
 };
+/** The check digit of a SIREN or a SIRET. */
+export function luhn(digits: string) {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2) d = d * 2 > 9 ? d * 2 - 9 : d * 2;
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+// PDF text can part two columns with one space: "1 284 500 413 250 871 250"
+// is a row of amounts, not a company number.
+const digitRun = /\b\d{1,3}(?: \d{3}){3,}\b/g;
+/**
+ * The spans of long runs of digit groups, and the company numbers they hold.
+ * One without its label must open or close the run and pass its check digit.
+ */
+function numberRuns(plain: string) {
+  return [...plain.matchAll(digitRun)].map((m) => {
+    const start = m.index;
+    const end = start + m[0].length;
+    const sirens = [
+      /^\d{3} \d{3} \d{3}(?= )/.test(m[0]) && start,
+      end - 11,
+    ].filter(
+      (at): at is number =>
+        at !== false &&
+        (luhn(plain.slice(at, at + 11).replace(/ /g, "")) ||
+          wrapCues.SIREN.test(plain.slice(Math.max(0, at - 60), at))),
+    );
+    return { start, end, sirens };
+  });
+}
+/** Tells whether a span read as a SIREN only joins neighbouring amounts. */
+export function amountsReader(text: string) {
+  const runs = numberRuns(text.replace(/[\u00a0\u2007\u202f]/g, " "));
+  return (start: number, end: number) => {
+    // Runs are in order: the last one that starts at or before the span.
+    let low = 0;
+    let high = runs.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (runs[middle].start <= start) low = middle + 1;
+      else high = middle;
+    }
+    const run = runs[low - 1];
+    return !!run && end <= run.end && !run.sirens.includes(start);
+  };
+}
 // A line after a name that holds a function, not the rest of the name.
 const role =
   /^(?:Directeur|Directrice|Gérant|Gérante|Président|Présidente|Avocat|Avocate|Associé|Associée|Expert|Experte|Comptable|Responsable|Secrétaire|Trésorier|Trésorière|Commissaire|Notaire|Huissier|Assistant|Assistante|Chargé|Chargée|Juriste|Fondateur|Fondatrice|Administrateur|Administratrice|Mandataire|Liquidateur|Salarié|Salariée|Cadre|Chef|Conseiller|Conseillère)$/u;
+const unlabelledSiren = /\b\d{3} ?\d{3} ?\d{3}\b/g;
 const labelledPhone =
   /(?<=\b(?:mobile|portable|contact|fax|t[ée]l(?:[ée]phone)?|joindre|appel)[^\d\r\n]{0,18})0[1-9](?:[ .-]?[\dOIl]{2}){4}(?![\p{L}\d])/giu;
 const rules: [string, RegExp][] = [
@@ -296,7 +346,7 @@ const rules: [string, RegExp][] = [
     /(?<=\bSIREN[ \t]{0,4}(?:n[°º][ \t]{0,4})?:?[ \t]{0,4})\d{3}[ .-]\d{3}[ .-]\d{3}\b/gi,
   ],
   ["SIRET", /\b\d{3} ?\d{3} ?\d{3} ?\d{5}\b/g],
-  ["SIREN", /\b\d{3} ?\d{3} ?\d{3}\b/g],
+  ["SIREN", unlabelledSiren],
   // After a label, OCR may read a digit as O, I or l: "06.00.00.00.0O".
   [
     "TEL",
@@ -714,6 +764,12 @@ function rulesOnly(text: string, known: Entry[], grid: Grid): Entry[] {
     const plain = source.replace(/[\u00a0\u2007\u202f]/g, " ");
     const original = (m: RegExpMatchArray) =>
       source.slice(m.index, m.index! + m[0].length);
+    const amounts = amountsReader(source);
+    for (const { sirens } of numberRuns(plain))
+      for (const at of sirens) {
+        const value = source.slice(at, at + 11);
+        if (!found.has(value)) found.set(value, makeEntry(value, "SIREN"));
+      }
     for (const [kind, re] of rules)
       for (const m of plain.matchAll(re)) {
         // A raw match ending inside a decomposed letter can otherwise take
@@ -724,6 +780,8 @@ function rulesOnly(text: string, known: Entry[], grid: Grid): Entry[] {
         )
           continue;
         if (kind === "SIRET" && m[0].replace(/\D/g, "").length < 13) continue;
+        if (re === unlabelledSiren && amounts(m.index, m.index + m[0].length))
+          continue;
         if (re === labelledPhone && m[0].replace(/\D/g, "").length < 9)
           continue;
         let value = original(m);
