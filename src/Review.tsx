@@ -33,6 +33,7 @@ import {
   suggest,
   transform,
   makeEntry,
+  relatedEntry,
   fold,
   dictionaryHits,
   type Entry,
@@ -44,13 +45,7 @@ import type { Preview } from "./pdfPreview";
 import { textCopy, verifyCopy, type Source } from "./documents";
 import { leftovers, type Leftover } from "./residuals";
 import { recheck, type Finding } from "./recheck";
-import {
-  formEntry,
-  nameForms,
-  personLike,
-  relatedEntry,
-  type NameForm,
-} from "./nameForms";
+import { formEntry, nameForms, personLike, type NameForm } from "./nameForms";
 
 // Why the other form of a person is left unticked, for the list.
 const flags: Record<NonNullable<NameForm["flag"]>, string> = {
