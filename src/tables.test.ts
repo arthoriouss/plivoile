@@ -109,7 +109,10 @@ describe("column titles", () => {
     const { text, grid } = asExcel([staff]);
     const entries = detect(text, [], noPreferences, grid);
     const copy = transform(text, locate(text, entries));
-    expect(copy).not.toMatch(/Kerbrat|Alba|Pellerin|1988|1994/);
+    // Codes are random: one may hold "1988" by chance.
+    expect(copy.replace(/\[\[.*?\]\]/g, "")).not.toMatch(
+      /Kerbrat|Alba|Pellerin|1988|1994/,
+    );
     expect(transform(copy, restore(copy, entries, false))).toBe(text);
   });
 });
