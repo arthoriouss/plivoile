@@ -7,6 +7,7 @@ import {
   movementLead,
   fullNameOf,
   kindOff,
+  linkPeople,
   makeEntry,
   maxValues,
   neverMasked,
@@ -121,7 +122,17 @@ const generic = new Set(
     "conseil conseiller conseillère unique seul seule personnel agence " +
     "direction service services équipe collaborateur collaboratrice " +
     "employé employée employés salariés filiale groupe holding bureau " +
-    "assemblée associés commissaires comptes aux au et"
+    "assemblée associés commissaires comptes aux au et " +
+    // The parties a contract names by their role.
+    "partie parties contractant contractante contractants cédant cédante " +
+    "cédants cédantes cessionnaire cessionnaires bailleur bailleresse " +
+    "bailleurs preneur preneuse preneurs locataire locataires acquéreur " +
+    "acquéreuse acquéreurs acheteur acheteuse acheteurs vendeur vendeuse " +
+    "vendeurs prêteur prêteuse prêteurs emprunteur emprunteuse emprunteurs " +
+    "garant garante garants caution cautions bénéficiaires prestataires " +
+    "mandant mandante mandants mandataires souscripteur souscripteurs " +
+    "apporteur apporteurs franchiseur franchisé concédant concessionnaire " +
+    "licencié sous-traitant sous-traitants employeur particulier particuliers"
   ).split(" "),
 );
 const words = (value: string) =>
@@ -244,7 +255,7 @@ export function mergeCandidates(
   prefs: Preferences = noPreferences,
   grid: Grid = tabGrid(text),
 ): Merge {
-  const result = [...entries];
+  let result = [...entries];
   const values = new Set(entries.map((e) => e.value));
   const taken = entries.flatMap((e) => occurrences(text, e.value));
   const hints: string[] = [];
@@ -304,11 +315,15 @@ export function mergeCandidates(
         ? fullNameOf([...mission, ...result], value)
         : undefined;
     result.push(
-      known ?? (full ? surnameEntry(full) : makeEntry(value, candidate.kind)),
+      known ??
+        (full
+          ? surnameEntry(full, value, [...mission, ...result])
+          : makeEntry(value, candidate.kind)),
     );
     values.add(value);
     taken.push(...spans);
   }
+  result = linkPeople(result, [...mission, ...entries]);
   // Full names found by the engine also cover "Mme Vasseur" further on.
   for (const alias of aliases(text, [...mission, ...result])) {
     if (values.has(alias.value) || result.length >= limit) continue;

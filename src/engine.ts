@@ -38,6 +38,8 @@ const streets = either(
 // A legal form or a collective name before the name itself.
 const forms =
   "SCI|SNC|SCP|SCM|SELARL|SARL|SASU|SAS|EURL|GAEC|Indivision|Association|Cabinet|Société";
+// "La SCI du Vieux Moulin": the form opens the name, the article is no name.
+const article = "(?:La|LA|Le|LE|Les|LES|Une|UNE|Un|UN|Cette|CETTE)";
 // A name alone on the line before a street address: the addressee.
 const addressee = new RegExp(
   `(?<=^|\\n)${cap}(?: ${cap}){1,2}(?=\\n\\d{1,4}(?: ?(?:bis|ter))?,? (?:${streets}) )`,
@@ -315,7 +317,7 @@ const rules: [string, RegExp][] = [
   [
     "ORG",
     new RegExp(
-      `(?<![\\p{L}\\p{M}\\d_])${cap}(?: (?:(?:des|du|de la|d['’]|et) ?)?${cap}){0,3} (?:SASU|SARL|SA|SAS|EURL|SCI)\\b`,
+      `(?<![\\p{L}\\p{M}\\d_])(?!${article} (?:${forms})\\b)${cap}(?: (?:(?:des|du|de la|d['’]|et) ?)?${cap}){0,3} (?:SASU|SARL|SA|SAS|EURL|SCI)\\b`,
       "gu",
     ),
   ],
@@ -657,13 +659,14 @@ export function detectWith(
     (t) => known.find((e) => e.value === t.value) ?? makeEntry(t.value, t.kind),
   );
   const ruled = rulesOnly(text, [...known, ...dictionary], grid);
-  const kept: Entry[] = [];
+  let kept: Entry[] = [];
   const withheld = businessReview(text, prefs);
   for (const e of ruled)
     if (known.includes(e) || termValues.has(e.value)) kept.push(e);
     else if (neverMasked(prefs, e.value)) continue;
     else if (kindOff(prefs, e.kind)) withheld.push(e);
     else kept.push(e);
+  kept = linkPeople(kept, [...known, ...dictionary]);
   const values = new Set(kept.map((e) => e.value));
   for (const alias of aliases(text, kept))
     if (!neverMasked(prefs, alias.value)) {
@@ -950,35 +953,166 @@ const surnameAfterTitle = new RegExp(
 );
 const lastWord = (value: string) => value.split(/\s+/).at(-1) ?? "";
 
-/** The one full name of the mission whose surname is `word`, if any. */
+const initials = /^(?:\p{Lu}\p{M}*\.[ -]?){1,3}/u;
+/**
+ * Whether a name with initials may stand for a fuller one with the same
+ * surname: "S. Pellerin" for "Solange Pellerin", never for "Gaston".
+ */
+export function abbreviates(short: string, full: string) {
+  const given = initials.exec(short);
+  if (!given || initials.test(full)) return false;
+  const letters = (v: string) =>
+    v
+      .normalize("NFD")
+      .replace(/[^\p{L}]/gu, "")
+      .toLowerCase();
+  const heads = full
+    .split(/[\s-]+/)
+    .slice(0, -1)
+    .map((w) => letters(w)[0] ?? "")
+    .join("");
+  return heads.startsWith(letters(given[0]));
+}
+
+/**
+ * The one person of the mission whose surname is `word`, if any. The same
+ * name in capitals or with an initial is not a second person: "Gaston
+ * PELLERIN" and "G. Pellerin" leave "Pellerin" to Gaston Pellerin.
+ */
 export function fullNameOf(entries: Entry[], word: string) {
+  const surname = word.toLowerCase();
   const names = entries.filter(
     (e) =>
-      e.kind === "PER" && e.value.includes(" ") && lastWord(e.value) === word,
+      e.kind === "PER" &&
+      e.value.includes(" ") &&
+      lastWord(e.value).toLowerCase() === surname,
   );
-  return names.length === 1 ? names[0] : undefined;
+  const people = names.filter(
+    (e, i) =>
+      !names.some(
+        (o, j) =>
+          abbreviates(e.value, o.value) ||
+          (j < i && fold(o.value) === fold(e.value)),
+      ),
+  );
+  return people.length === 1 ? people[0] : undefined;
 }
 
 /**
  * The surname alone, such as "Renard" for "Hugo Renard". Its marker shares
  * the full name's code, so the AI reads one person, and restores exactly.
+ * A second spelling of the surname, "RENARD", takes a code of its own in
+ * the same family.
  */
-export function surnameEntry(full: Entry): Entry {
-  return {
-    value: lastWord(full.value),
-    kind: "NOM",
-    token: "[[NOM_" + full.token.slice(-14, -2) + "]]",
+export function surnameEntry(full: Entry, value: string, known: Entry[]) {
+  const token = "[[NOM_" + full.token.slice(-14, -2) + "]]";
+  return known.some((e) => e.token === token && e.value !== value)
+    ? relatedEntry(full, value, "NOM", known)
+    : { value, kind: "NOM", token };
+}
+
+const hexes = "0123456789ABCDEF";
+/**
+ * A new value in the family of `base`: same first eight digits, so that
+ * the AI reads one person or one value under several forms, and a code of
+ * its own, so that each form is restored exactly as written.
+ */
+export function relatedEntry(
+  base: Entry,
+  value: string,
+  kind: string,
+  known: Entry[],
+): Entry {
+  const head = family(base.token);
+  const own = base.token.slice(-6, -2);
+  const taken = new Set(known.map((e) => e.token));
+  for (;;) {
+    const tail = [...crypto.getRandomValues(new Uint8Array(4))]
+      .map((b) => hexes[b & 15])
+      .join("");
+    const token = "[[" + kind + "_" + head + tail + "]]";
+    // The person's own last digits stay for its surname alone, as given
+    // to "Mme Vasseur" at detection.
+    if (tail !== own && !taken.has(token)) return { value, kind, token };
+  }
+}
+
+// The words of a name whatever their case and order: "PELLERIN Gaston".
+const nameKey = (value: string) => fold(value).split(" ").sort().join(" ");
+const surnameKey = (value: string) => fold(lastWord(value));
+/**
+ * The same entries, in the same order, where the other spellings of one
+ * person share a family of codes: "Gaston PELLERIN", "Gaston Pellerin" and
+ * "G. Pellerin". An initial that fits two people is linked to neither. The
+ * entries of `held` already have their code, which never changes.
+ */
+export function linkPeople(entries: Entry[], held: Entry[]): Entry[] {
+  const person = (e: Entry) => e.kind === "PER" && e.value.includes(" ");
+  const old = new Set(held);
+  const byKey = new Map<string, Entry>();
+  const bySurname = new Map<string, Entry[]>();
+  const all = [...held];
+  // The full names of the document, one for each person.
+  const full = new Map<string, Map<string, string>>();
+  for (const e of [...held, ...entries]) {
+    if (!person(e) || initials.test(e.value)) continue;
+    const names = full.get(surnameKey(e.value)) ?? new Map<string, string>();
+    full.set(surnameKey(e.value), names.set(nameKey(e.value), e.value));
+  }
+  const add = (e: Entry) => {
+    if (!byKey.has(nameKey(e.value))) byKey.set(nameKey(e.value), e);
+    const surname = surnameKey(e.value);
+    bySurname.set(surname, [...(bySurname.get(surname) ?? []), e]);
   };
+  const only = (short: string, value: string) =>
+    abbreviates(short, value) &&
+    [...(full.get(surnameKey(short))?.values() ?? [])].filter((name) =>
+      abbreviates(short, name),
+    ).length === 1;
+  held.filter(person).forEach(add);
+  const linked = new Map<Entry, Entry>();
+  // Full names first: an initial then finds its person.
+  const added = entries
+    .filter((e) => person(e) && !old.has(e))
+    .sort((a, b) => +initials.test(a.value) - +initials.test(b.value));
+  for (const e of added) {
+    const base =
+      byKey.get(nameKey(e.value)) ??
+      bySurname
+        .get(surnameKey(e.value))
+        ?.find((o) => only(e.value, o.value) || only(o.value, e.value));
+    const entry = base ? relatedEntry(base, e.value, e.kind, all) : e;
+    linked.set(e, entry);
+    all.push(entry);
+    add(entry);
+  }
+  // A surname that shared the code of its full name follows it.
+  const moved = new Map(
+    [...linked]
+      .filter(([from, to]) => from !== to)
+      .map(([from, to]) => [from.token.slice(-14), to]),
+  );
+  return entries.map((e) => {
+    const to = e.kind === "NOM" && !old.has(e) && moved.get(e.token.slice(-14));
+    if (!to) return linked.get(e) ?? e;
+    const surname = surnameEntry(to, e.value, all);
+    all.push(surname);
+    return surname;
+  });
 }
 
 // "Mme Vasseur" after "Léa Vasseur": the surname follows the full name.
 export function aliases(text: string, entries: Entry[]) {
   const values = new Set(entries.map((e) => e.value));
   const added: Entry[] = [];
-  for (const [word] of text.matchAll(surnameAfterTitle)) {
+  const words = new Set(
+    [...text.matchAll(surnameAfterTitle)].map(([word]) => word),
+  );
+  for (const word of words) {
+    if (values.has(word)) continue;
     const full = fullNameOf(entries, word);
-    if (!full || values.has(word)) continue;
-    added.push(surnameEntry(full));
+    if (!full) continue;
+    added.push(surnameEntry(full, word, [...entries, ...added]));
     values.add(word);
   }
   return added;
@@ -1315,6 +1449,8 @@ const ordinary = new Set(
     "Financier Financiers Exceptionnel Exceptionnels Impôts Impôt Président " +
     "Présidente Commissaire Comptes Assemblée Associé Associée Personnel " +
     "Agence Opinion Fondement Justification Vérifications Responsabilités " +
+    // Clients a table sums up without naming them.
+    "Particulier Particuliers " +
     "Date Dates Montant Montants Brut Net Amortissements Dépréciations Chiffre Affaires"
   ).split(" "),
 );

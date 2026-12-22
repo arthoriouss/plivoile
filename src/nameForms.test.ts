@@ -6,6 +6,7 @@ import {
   labels,
   locate,
   makeEntry,
+  relatedEntry,
   restore,
   transform,
   type Entry,
@@ -15,7 +16,6 @@ import {
   nameForms,
   nameParts,
   personLike,
-  relatedEntry,
   reuseEntries,
   type NameForm,
 } from "./nameForms";

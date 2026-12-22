@@ -3,6 +3,7 @@ import {
   isGivenName,
   isOrdinary,
   makeEntry,
+  relatedEntry,
   type Entry,
 } from "./engine";
 import { letterClass, normalize } from "./folding";
@@ -491,32 +492,6 @@ export function nameForms(
   return forms.sort(
     (a, b) => (first.get(a.value) ?? 0) - (first.get(b.value) ?? 0),
   );
-}
-
-const hexes = "0123456789ABCDEF";
-/**
- * A new value in the family of `base`: same first eight digits, so that
- * the AI reads one person or one value under several forms, and a code of
- * its own, so that each form is restored exactly as written.
- */
-export function relatedEntry(
-  base: Entry,
-  value: string,
-  kind: string,
-  known: Entry[],
-): Entry {
-  const head = family(base.token);
-  const own = base.token.slice(-6, -2);
-  const taken = new Set(known.map((e) => e.token));
-  for (;;) {
-    const tail = [...crypto.getRandomValues(new Uint8Array(4))]
-      .map((b) => hexes[b & 15])
-      .join("");
-    const token = "[[" + kind + "_" + head + tail + "]]";
-    // The person's own last digits stay for its surname alone, as given
-    // to "Mme Vasseur" at detection.
-    if (tail !== own && !taken.has(token)) return { value, kind, token };
-  }
 }
 
 /**
