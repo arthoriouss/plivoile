@@ -4,6 +4,7 @@ import {
   amountsReader,
   civility,
   commonWords,
+  contractRoles,
   endsOnForm,
   movementLead,
   fullNameOf,
@@ -123,18 +124,10 @@ const generic = new Set(
     "conseil conseiller conseillère unique seul seule personnel agence " +
     "direction service services équipe collaborateur collaboratrice " +
     "employé employée employés salariés filiale groupe holding bureau " +
-    "assemblée associés commissaires comptes aux au et " +
-    // The parties a contract names by their role.
-    "partie parties contractant contractante contractants cédant cédante " +
-    "cédants cédantes cessionnaire cessionnaires bailleur bailleresse " +
-    "bailleurs preneur preneuse preneurs locataire locataires acquéreur " +
-    "acquéreuse acquéreurs acheteur acheteuse acheteurs vendeur vendeuse " +
-    "vendeurs prêteur prêteuse prêteurs emprunteur emprunteuse emprunteurs " +
-    "garant garante garants caution cautions bénéficiaires prestataires " +
-    "mandant mandante mandants mandataires souscripteur souscripteurs " +
-    "apporteur apporteurs franchiseur franchisé concédant concessionnaire " +
-    "licencié sous-traitant sous-traitants employeur particulier particuliers"
-  ).split(" "),
+    "assemblée associés commissaires comptes aux au et"
+  )
+    .split(" ")
+    .concat([...contractRoles]),
 );
 const words = (value: string) =>
   value
