@@ -2,7 +2,7 @@
 // on its final text, to find personal data that no one detected or ticked.
 // Only the rules: the local engine is optional and slow. A finding is never
 // logged; its value is shown on screen to the person who decides.
-import { detect, finder, makeEntry, suggest, type Entry } from "./engine";
+import { detect, finder, luhn, makeEntry, suggest, type Entry } from "./engine";
 
 /** The text read back from a written copy. */
 export type CopyText = {
@@ -46,15 +46,6 @@ export function decisionKey(value: string) {
 }
 
 const digitsOf = (value: string) => value.replace(/\D/g, "");
-function luhn(digits: string) {
-  let sum = 0;
-  for (let i = 0; i < digits.length; i++) {
-    let d = Number(digits[digits.length - 1 - i]);
-    if (i % 2) d = d * 2 > 9 ? d * 2 - 9 : d * 2;
-    sum += d;
-  }
-  return sum % 10 === 0;
-}
 // Remainder of a long decimal string, read in chunks.
 function mod97(number: string) {
   let rest = 0;
