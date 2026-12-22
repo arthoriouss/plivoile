@@ -200,6 +200,10 @@ const wrapping: [string, RegExp][] = [
   ["TEL", phone],
   ["ADR", postalAddress],
   ["PER", titledPerson],
+  ["IBAN", /\bFR\d{2}(?: ?[A-Z0-9]{4}){5} ?[A-Z0-9]{3}(?![A-Z0-9])/g],
+  ["TVA", /\bFR ?[0-9A-Z]{2}(?: ?\d{3}){3}(?! ?\d)/g],
+  ["SIRET", /(?<!\d ?)\d{3} ?\d{3} ?\d{3} ?\d{5}(?! ?\d)/g],
+  ["SIREN", /(?<!\d ?)\d{3} ?\d{3} ?\d{3}(?! ?\d)/g],
 ];
 // Words that end a line before what completes it: "17000 La\nRochelle".
 const dangling =
@@ -207,6 +211,13 @@ const dangling =
 // A number wrapped over two lines is a phone number only near its label.
 const phoneCue =
   /(?<!\p{L})(?:t[ée]l|téléphone|phone|portable|mobile|fax|contact|joindre|appel)/iu;
+// Wrapped digits alone could be two rows of amounts: these numbers need their
+// label just before, on the same line.
+const wrapCues: Record<string, RegExp> = {
+  SIRET: /(?<!\p{L})SIRET(?!\p{L})[^\d\n]{0,40}$/iu,
+  SIREN:
+    /(?<!\p{L})(?:SIREN|R\.?C\.?S\.?|immatriculée?)(?!\p{L})[^\d\n]{0,40}$/iu,
+};
 // A line after a name that holds a function, not the rest of the name.
 const role =
   /^(?:Directeur|Directrice|Gérant|Gérante|Président|Présidente|Avocat|Avocate|Associé|Associée|Expert|Experte|Comptable|Responsable|Secrétaire|Trésorier|Trésorière|Commissaire|Notaire|Huissier|Assistant|Assistante|Chargé|Chargée|Juriste|Fondateur|Fondatrice|Administrateur|Administratrice|Mandataire|Liquidateur|Salarié|Salariée|Cadre|Chef|Conseiller|Conseillère)$/u;
@@ -304,7 +315,7 @@ const rules: [string, RegExp][] = [
   [
     "ORG",
     new RegExp(
-      `\\b${cap}(?: (?:(?:des|du|de la|d['’]|et) ?)?${cap}){0,3} (?:SASU|SARL|SA|SAS|EURL|SCI)\\b`,
+      `(?<![\\p{L}\\p{M}\\d_])${cap}(?: (?:(?:des|du|de la|d['’]|et) ?)?${cap}){0,3} (?:SASU|SARL|SA|SAS|EURL|SCI)\\b`,
       "gu",
     ),
   ],
@@ -342,7 +353,14 @@ const rules: [string, RegExp][] = [
       "gu",
     ),
   ], // Below: structures of letters and notices. Each stays on one line.
-  ["ORG", new RegExp(`\\b(?:${forms})(?: (?:${link} ?)*${cap}){1,4}`, "gu")],
+  // Not the titles of a table, "Société SIREN Capital".
+  [
+    "ORG",
+    new RegExp(
+      `\\b(?:${forms})(?! (?:SIREN|SIRET|IBAN)(?!\\p{L}))(?: (?:${link} ?)*${cap}){1,4}`,
+      "gu",
+    ),
+  ],
   [
     "ORG",
     new RegExp(
@@ -761,6 +779,9 @@ function rulesOnly(text: string, known: Entry[], grid: Grid): Entry[] {
           !phoneCue.test(plain.slice(Math.max(0, start - 80), start))
         )
           continue;
+        const cue = wrapCues[kind];
+        if (cue && !cue.test(plain.slice(Math.max(0, start - 60), start)))
+          continue;
         const shorter = ([a, b]: readonly [number, number]) =>
           a === start &&
           b < end &&
@@ -867,6 +888,9 @@ function trimLead(value: string) {
   }
   return words.slice(i).join(" ");
 }
+/** Whether a name ends on its legal form: a company, never a person. */
+export const endsOnForm = (value: string) =>
+  /\p{L}[^\n]* (?:SASU|SARL|SA|SAS|EURL|SCI|SNC|SELARL)$/u.test(value);
 // Rules may find two values that partly overlap, which no copy can show.
 // The values already reviewed win, then the earlier rules.
 function separate(text: string, entries: Entry[], known: Entry[]) {

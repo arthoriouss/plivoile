@@ -3,6 +3,7 @@ import {
   aliases,
   civility,
   commonWords,
+  endsOnForm,
   fullNameOf,
   kindOff,
   makeEntry,
@@ -187,7 +188,8 @@ export function trimCandidate(text: string, c: Candidate): Candidate | null {
   const rest = value();
   if (fieldLabel.test(rest)) return null;
   if (numeric.has(c.kind) && (rest.match(/\d/g)?.length ?? 0) < 2) return null;
-  return { ...c, start };
+  const kind = c.kind === "PER" && endsOnForm(rest) ? "ORG" : c.kind;
+  return { ...c, start, kind };
 }
 
 export type Merge = {
