@@ -1976,6 +1976,28 @@ label.check input {
 .missions .rename {
   flex: 1 1 320px;
 }
+.import-queue li,
+.import-queue > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 0;
+}
+.import-queue li {
+  justify-content: space-between;
+}
+.import-queue li span {
+  overflow-wrap: anywhere;
+}
+.import-queue li[aria-current] {
+  border-block: 1px solid currentColor;
+}
+.import-queue ol {
+  padding: 0;
+  max-height: 35vh;
+  overflow: auto;
+}
 .home .project {
   display: flex;
   align-items: center;
