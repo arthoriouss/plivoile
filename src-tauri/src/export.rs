@@ -1,4 +1,6 @@
+use percent_encoding::percent_decode;
 use std::{fs::OpenOptions, io::Write};
+use tauri::ipc::{InvokeBody, Request};
 use tauri_plugin_dialog::DialogExt;
 
 /// A document's own name with what was done to it, as `exportName` builds
@@ -43,12 +45,36 @@ fn allowed(name: &str) -> bool {
         )
 }
 
+/// The bytes of a command called with a file instead of named arguments. The
+/// webview may fall back to a JSON list when it cannot send them raw.
+pub fn body(request: &Request<'_>) -> Option<Vec<u8>> {
+    match request.body() {
+        InvokeBody::Raw(bytes) => Some(bytes.clone()),
+        InvokeBody::Json(value) => serde_json::from_value(value.clone()).ok(),
+    }
+}
+
+/// A text sent beside those bytes, percent-encoded: headers are ASCII only.
+pub fn header(request: &Request<'_>, name: &str) -> Option<String> {
+    decoded(request.headers().get(name)?.as_bytes())
+}
+
+fn decoded(value: &[u8]) -> Option<String> {
+    percent_decode(value)
+        .decode_utf8()
+        .ok()
+        .map(|text| text.into_owned())
+}
+
 #[tauri::command]
 pub async fn save_copy(
     app: tauri::AppHandle,
-    name: String,
-    bytes: Vec<u8>,
+    window: tauri::WebviewWindow,
+    request: Request<'_>,
 ) -> Result<bool, String> {
+    let (Some(name), Some(bytes)) = (header(&request, "x-name"), body(&request)) else {
+        return Err("Export non valide".into());
+    };
     if !allowed(&name) || bytes.is_empty() || bytes.len() > 25_000_000 {
         return Err("Export non valide".into());
     }
@@ -56,6 +82,8 @@ pub async fn save_copy(
     let Some(file) = app
         .dialog()
         .file()
+        // Without a parent, the window could open behind the app.
+        .set_parent(&window)
         .add_filter("Plivoile", &[ext])
         .set_file_name(&name)
         .blocking_save_file()
@@ -94,6 +122,19 @@ mod tests {
         assert!(!allowed("copie.xlsm"));
         assert!(!allowed("../copie.docx"));
         assert!(!allowed("mission.exe"));
+    }
+    #[test]
+    fn a_name_is_decoded_then_checked() {
+        let read = |value: &str| decoded(value.as_bytes());
+        assert_eq!(
+            read("bilan%202025%20-%20anonymis%C3%A9.pdf").as_deref(),
+            Some("bilan 2025 - anonymisé.pdf")
+        );
+        // An encoded path is refused like a plain one.
+        assert!(!allowed(
+            &read("..%2Fbilan%20-%20anonymis%C3%A9.pdf").unwrap()
+        ));
+        assert_eq!(read("bilan%FF.pdf"), None);
     }
     #[test]
     fn document_names_stay_plain_file_names() {

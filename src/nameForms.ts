@@ -519,6 +519,28 @@ export function relatedEntry(
   }
 }
 
+/**
+ * Entries to add to a project: a value it already holds keeps its entry, and
+ * a code already given is drawn again. A vault with either twice is refused.
+ */
+export function reuseEntries(known: Entry[], added: Entry[]): Entry[] {
+  const all = [...known];
+  const byValue = new Map(known.map((e) => [e.value, e]));
+  const tokens = new Set(known.map((e) => e.token));
+  const out: Entry[] = [];
+  for (const e of added) {
+    let entry = byValue.get(e.value);
+    if (!entry) {
+      entry = tokens.has(e.token) ? relatedEntry(e, e.value, e.kind, all) : e;
+      all.push(entry);
+      byValue.set(entry.value, entry);
+      tokens.add(entry.token);
+    }
+    if (!out.includes(entry)) out.push(entry);
+  }
+  return out;
+}
+
 /** The entry protecting a form: in its person's family when it has one,
  * with a code of its own when several people share it. */
 export function formEntry(form: NameForm, known: Entry[]): Entry {

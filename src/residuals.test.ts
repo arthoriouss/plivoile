@@ -24,6 +24,21 @@ describe("contrôle de la copie produite", () => {
     expect(residuals("123.45-67 89", [id])).toEqual([id]);
     expect(residuals("123456780", [id])).toEqual([]);
   });
+  it("ne recompose pas un numéro court avec les nombres voisins", () => {
+    const ref = makeEntry("2025116", "REF");
+    for (const text of [
+      "Fourgon 13/06/2025 116 000 Rennes",
+      "Exercice 2025\n116 lignes",
+      "Exercice 2025\t116",
+    ])
+      expect(residuals(text, [ref])).toEqual([]);
+    // Written with separators, or inside a longer number, it stays readable.
+    for (const text of ["Facture 2025 116.", "Facture 2025-116", "X2025116"])
+      expect(residuals(text, [ref])).toEqual([ref]);
+    // A long identifier is still found over a line break.
+    const siren = makeEntry("123 456 789", "SIREN");
+    expect(residuals("123 456\n789", [siren])).toEqual([siren]);
+  });
   it("ne rapproche pas les noms par ressemblance et ne cherche pas dans les codes émis", () => {
     const term = makeEntry("libre");
     expect(residuals(term.token, [term])).toEqual([]);

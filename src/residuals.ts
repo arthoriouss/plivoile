@@ -44,6 +44,7 @@ function fold(text: string) {
 export function residualCheck(text: string) {
   let folded: ReturnType<typeof fold> | undefined;
   let compact: string | undefined;
+  let numbers: Set<string> | undefined;
   const any = (
     hay: string,
     term: string,
@@ -75,6 +76,18 @@ export function residualCheck(text: string) {
     if (found) return true;
     const digitsOnly = digits(term);
     if (!/\d{6}/u.test(digitsOnly)) return false;
+    // A short number is not rebuilt from its neighbours: "2025" at the end
+    // of a date and the amount "116 000" beside it are not "2025116". Only a
+    // whole number of one line counts.
+    if (/^\d{6,8}$/u.test(digitsOnly)) {
+      numbers ??= new Set(
+        Array.from(
+          text.matchAll(/(?<![\d/])\d+(?:[ .\-\u00a0\u202f]\d+)*(?![\d/])/gu),
+          (m) => m[0].replace(/\D/gu, ""),
+        ),
+      );
+      return numbers.has(digitsOnly);
+    }
     compact ??= digits(plain);
     return compact.includes(digitsOnly);
   };

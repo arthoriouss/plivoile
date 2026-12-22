@@ -112,7 +112,7 @@ function checked(id: string, value: unknown): Mission {
     !Array.isArray(m.entries) ||
     m.entries.length > maxValues
   )
-    throw Error();
+    throw Error("Projet illisible : il n’a pas été enregistré.");
   if (m.entries.length) validEntries(m.entries);
   return m;
 }
@@ -230,11 +230,13 @@ const tauriBackend: Backend = {
     invoke("mission_save", { id, bytes: Array.from(data) }).then(() => {}),
   remove: (id) => invoke("mission_delete", { id }).then(() => {}),
   putFile: (id, file, data) =>
-    invoke("mission_file_save", { id, file, bytes: Array.from(data) }).then(
-      () => {},
-    ),
+    invoke("mission_file_save", data, {
+      headers: { "x-mission": id, "x-file": file },
+    }).then(() => {}),
   getFile: async (id, file) =>
-    new Uint8Array(await invoke<number[]>("mission_file_read", { id, file })),
+    new Uint8Array(
+      await invoke<ArrayBuffer>("mission_file_read", { id, file }),
+    ),
 };
 
 let shared: Promise<History> | undefined;

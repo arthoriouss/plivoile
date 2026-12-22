@@ -1,4 +1,4 @@
-import { fold, kindName, type Span } from "./engine";
+import { finder, fold, kindName, type Span } from "./engine";
 
 // Count only actual replacements. A longer protected span can cover a shorter
 // entry. Never count characters in generated markers as visible content.
@@ -54,14 +54,10 @@ export function cuePositions(text: string, values: string[]) {
     "\0".repeat(code.length),
   );
   const positions: { start: number; end: number }[] = [];
-  for (const value of new Set(values)) {
-    if (!value) continue;
-    for (
-      let i = plain.indexOf(value);
-      i >= 0;
-      i = plain.indexOf(value, i + value.length)
-    ) {
-      const end = i + value.length;
+  // A value may be wrapped over a line break in the copy.
+  const find = finder(plain);
+  for (const value of new Set(values))
+    for (const { start: i, end } of find(value)) {
       if (
         (/^\d/.test(value) && /\d/.test(plain[i - 1] ?? "")) ||
         (/\d$/.test(value) && /\d/.test(plain[end] ?? ""))
@@ -69,6 +65,5 @@ export function cuePositions(text: string, values: string[]) {
         continue;
       positions.push({ start: i, end });
     }
-  }
   return positions.sort((a, b) => a.start - b.start);
 }

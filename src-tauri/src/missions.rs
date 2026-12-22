@@ -5,6 +5,7 @@
 //! mapping. Names are random identifiers checked here, so a command can only
 //! reach files of this folder.
 
+use crate::export::{body, header};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -64,10 +65,15 @@ pub fn mission_delete(app: tauri::AppHandle, id: String) -> Result<(), String> {
 #[tauri::command]
 pub fn mission_file_save(
     app: tauri::AppHandle,
-    id: String,
-    file: String,
-    bytes: Vec<u8>,
+    request: tauri::ipc::Request<'_>,
 ) -> Result<(), String> {
+    let (Some(id), Some(file), Some(bytes)) = (
+        header(&request, "x-mission"),
+        header(&request, "x-file"),
+        body(&request),
+    ) else {
+        return Err("Fichier non valide.".into());
+    };
     if !valid(&id) || !valid(&file) || bytes.is_empty() || bytes.len() > MAX_FILE_BYTES {
         return Err("Fichier non valide.".into());
     }
@@ -80,11 +86,12 @@ pub fn mission_file_read(
     app: tauri::AppHandle,
     id: String,
     file: String,
-) -> Result<Vec<u8>, String> {
+) -> Result<tauri::ipc::Response, String> {
     if !valid(&id) || !valid(&file) {
         return Err("Fichier non valide.".into());
     }
     read_file_in(&data_dir(&app, FILES)?, &id, &file)
+        .map(tauri::ipc::Response::new)
         .map_err(|_| "Fichier introuvable.".to_string())
 }
 

@@ -130,11 +130,11 @@ export function validEntries(entries: unknown): Entry[] {
         !e.value.includes("[["),
     )
   )
-    throw Error();
+    throw Error("Correspondances illisibles : coffre non enregistré.");
   if (
     new Set(entries.map((e) => e.token)).size !== entries.length ||
     new Set(entries.map((e) => e.value)).size !== entries.length
   )
-    throw Error();
+    throw Error("Correspondances en double : coffre non enregistré.");
   return entries;
 }
