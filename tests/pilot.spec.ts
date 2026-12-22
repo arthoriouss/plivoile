@@ -928,6 +928,83 @@ async function farthest(
     [a.toString("base64"), b.toString("base64"), band] as const,
   );
 }
+// The columns of a page image, in points, that hold ink between two heights.
+async function inked(page: Page, image: Buffer, bands: [number, number][]) {
+  return page.evaluate(
+    async ([data, bands]) => {
+      const img = new Image();
+      img.src = "data:image/jpeg;base64," + data;
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      const w = (canvas.width = img.naturalWidth);
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(img, 0, 0);
+      const k = w / 595;
+      return bands.map(([top, bottom]) => {
+        const y = Math.round(top * k),
+          h = Math.round((bottom - top) * k);
+        const d = ctx.getImageData(0, y, w, h).data;
+        const columns = Array.from({ length: 595 }, () => 0);
+        for (let j = 0; j < h; j++)
+          for (let i = 0; i < w; i++)
+            if (d[(j * w + i) * 4] < 128)
+              columns[Math.min(594, Math.floor(i / k))]++;
+        return columns;
+      });
+    },
+    [image.toString("base64"), bands] as const,
+  );
+}
+test("PDF en image : les montants d’un tableau restent entiers et en place", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  // The same amounts on each row: the first, untouched, tells how they look.
+  const long = "service.comptabilite.fournisseurs.ouest@exemple.fr";
+  const rows = ["Fournitures de bureau", `Facture ${long}`, "a@exemple.fr"];
+  const at = (i: number) => 760 - 30 * i;
+  // A blank image behind the text: such a page is copied as an image.
+  const drawn =
+    `q 500 0 0 100 60 690 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \xff EI Q\n` +
+    rows
+      .map(
+        (label, i) =>
+          `BT /F1 10 Tf 72 ${at(i)} Td (${label}) Tj ET\n` +
+          `BT /F1 10 Tf 400 ${at(i)} Td (13 627,00) Tj ET\n` +
+          `BT /F1 10 Tf 500 ${at(i)} Td (48 951,20) Tj ET`,
+      )
+      .join("\n");
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
+    name: "tableau.pdf",
+    mimeType: "application/pdf",
+    buffer: simplePdf([], drawn),
+  });
+  await expect(button(page, "Exporter la copie")).toBeVisible({
+    timeout: 30000,
+  });
+  await page.locator("#images-ok").check();
+  const [copy] = await download(page, "Exporter la copie");
+  expect(copy.toString("latin1")).toContain("/DCTDecode");
+  expect(layer(copy).match(/\[\[EMAIL_[0-9A-F]{12}\]\]/g)).toHaveLength(2);
+  expect(layer(copy)).not.toContain("exemple.fr");
+  const columns = await inked(
+    page,
+    pageJpeg(copy),
+    rows.map((_, i) => [842 - at(i) - 9, 842 - at(i) + 3]),
+  );
+  const amounts = (row: number[]) => row.slice(395, 560);
+  const total = (row: number[]) => row.reduce((a, b) => a + b, 0);
+  expect(total(amounts(columns[0]))).toBeGreaterThan(200);
+  for (const row of columns.slice(1)) {
+    const off = amounts(row).map((n, i) =>
+      Math.abs(n - amounts(columns[0])[i]),
+    );
+    expect(Math.max(...off)).toBeLessThanOrEqual(3);
+  }
+  // The end of the long address, past its code, is hidden too.
+  expect(total(columns[1].slice(250, 395))).toBe(0);
+});
 const scanned = [
   "Compte rendu de la revue annuelle",
   "Contact : paul.durand@exemple.fr",
