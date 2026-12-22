@@ -1570,16 +1570,39 @@ const accountHeadings = new Set(
     "Valorisation Variation Variations Ventes Ventilation Véhicule Véhicules"
   ).split(" "),
 );
+/** The parties a contract names by their role: "Bailleur", "Cessionnaire". */
+export const contractRoles = new Set(
+  (
+    "partie parties contractant contractante contractants cédant cédante " +
+    "cédants cédantes cessionnaire cessionnaires bailleur bailleresse " +
+    "bailleurs preneur preneuse preneurs locataire locataires acquéreur " +
+    "acquéreuse acquéreurs acheteur acheteuse acheteurs vendeur vendeuse " +
+    "vendeurs prêteur prêteuse prêteurs emprunteur emprunteuse emprunteurs " +
+    "garant garante garants caution cautions bénéficiaires prestataires " +
+    "mandant mandante mandants mandataires souscripteur souscripteurs " +
+    "apporteur apporteurs franchiseur franchisé concédant concessionnaire " +
+    "licencié sous-traitant sous-traitants employeur particulier particuliers"
+  ).split(" "),
+);
 // More than a person would review one by one.
 const maxSuggested = 200;
 // Capitalised words inside a sentence that no rule caught, such as a project
 // or client name. Advisory only: the user confirms or dismisses each one.
-export function suggest(text: string, entries: Entry[]) {
+// A word that only appears inside a value already `proposed` is not offered
+// again: "Monge" of "rue Monge".
+export function suggest(
+  text: string,
+  entries: Entry[],
+  proposed: string[] = [],
+) {
   const found = new Set<string>();
   const covered = new Uint8Array(text.length);
   const find = finder(text);
   for (const e of entries)
     for (const { start, end } of find(e.value)) covered.fill(1, start, end);
+  const inside = new Uint8Array(text.length);
+  for (const value of proposed)
+    for (const { start, end } of find(value)) inside.fill(1, start, end);
   // The words the text also writes in lower case; see `commonWords`.
   const plain = new Set(text.match(/[\p{L}\d]+/gu));
   // A word may be compound: "Marchetti-Rousseau", "Jean-Baptiste".
@@ -1613,6 +1636,8 @@ export function suggest(text: string, entries: Entry[]) {
     const start = m.index + at;
     const end = start + value.length;
     if (covered.subarray(start, end).includes(1)) continue;
+    if (!inside.subarray(start, end).includes(0)) continue;
+    if (words.every((w) => contractRoles.has(w.toLowerCase()))) continue;
     const parts = value.split(/[\s'’-]+/).filter((w) => /^\p{Lu}./u.test(w));
     if (parts.length && parts.every((w) => plain.has(w.toLowerCase())))
       continue;

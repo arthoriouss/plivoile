@@ -381,7 +381,15 @@ export function Review({
           ...new Set([
             ...(job.withheld ?? []).map((w) => w.value),
             ...(job.hints ?? []),
-            ...suggest(text, [...entries, ...left]),
+            // Also when the longer one was dismissed: it is settled.
+            ...suggest(
+              text,
+              [...entries, ...left],
+              [
+                ...(job.withheld ?? []).map((w) => w.value),
+                ...(job.hints ?? []),
+              ],
+            ),
           ]),
         ].filter(
           (s) =>
