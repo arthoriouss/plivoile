@@ -1774,6 +1774,16 @@ test("sur cet ordinateur, la mission et son coffre restent dans l’historique",
   await button(page, "Restituer : Texte collé").click();
   await page.getByLabel("Texte", { exact: true }).fill(copy);
   await button(page, "Lancer le décodage").click();
+  // The only copy of the project is already chosen for the comparison.
+  await page.getByText("Comparer les montants et les dates").click();
+  await expect(page.getByRole("checkbox", { name: /Copie 1 ·/ })).toBeChecked();
+  await button(page, "Comparer la sélection").click();
+  await expect(page.locator(".reply-comparison")).toContainText(
+    "Copies lues : 1 sur 1.",
+  );
+  await expect(page.locator(".reply-comparison")).not.toContainText(
+    "À vérifier",
+  );
   await button(page, "Enregistrer la restitution").click();
   await expect(page.getByText("Restitution enregistrée")).toBeVisible();
   expect(Buffer.from((await files())["restitution.txt"]).toString()).toBe(
@@ -1971,6 +1981,7 @@ test("un projet connecté expose ses seules copies et restitue la réponse de l�
   });
   await compare.focus();
   await page.keyboard.press("Enter");
+  // Two copies: nothing is chosen for the reader.
   await expect(button(page, "Comparer la sélection")).toBeDisabled();
   const firstCopy = page.getByRole("checkbox", { name: /Copie 1 ·/ });
   await firstCopy.focus();
@@ -1979,6 +1990,12 @@ test("un projet connecté expose ses seules copies et restitue la réponse de l�
   await expect(page.locator(".reply-comparison [role=status]")).toContainText(
     "Montant · 987,65 €",
   );
+  const see = button(page, "Voir « 987,65 € » dans la réponse");
+  await see.focus();
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => page.evaluate(() => CSS.highlights.size))
+    .toBeGreaterThan(0);
   await expect(page.getByRole("region", { name: "Livrable" })).toContainText(
     "987,65 €",
   );

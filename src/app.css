@@ -2855,3 +2855,7 @@ details[open] > .group svg {
   padding-left: 20px;
   overflow-wrap: anywhere;
 }
+.reply-comparison li button {
+  margin: 0 0 0 8px;
+  min-height: 24px;
+}

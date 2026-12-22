@@ -5,13 +5,18 @@ import { compareReply } from "./replyValues";
 export function ReplyComparison({
   project,
   reply,
+  onShow,
 }: {
   project?: Mission;
   reply: string;
+  onShow: (start: number, end: number) => void;
 }) {
   const copies =
     project?.events.filter((e) => e.action === "copie" && e.file) ?? [];
-  const [selected, setSelected] = useState(new Set<string>());
+  // One copy leaves nothing to choose.
+  const [selected, setSelected] = useState(
+    () => new Set(copies.length === 1 ? [copies[0].file!] : []),
+  );
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [report, setReport] =
@@ -33,9 +38,9 @@ export function ReplyComparison({
     <details className="reply-comparison">
       <summary>Comparer les montants et les dates</summary>
       <p>
-        Vérification locale du texte des copies choisies. Les dates ambiguës et
-        les montants sans unité en euros sont ignorés. Un total calculé peut
-        être légitime.
+        Repère les montants et les dates de la réponse qui ne figurent dans
+        aucune des copies choisies. Tout reste sur cet ordinateur, et la réponse
+        n’est jamais modifiée.
       </p>
       {copies.length ? (
         <>
@@ -80,7 +85,13 @@ export function ReplyComparison({
           Comparaison indisponible. Vérifiez la réponse manuellement.
         </p>
       )}
-      {report && (
+      {report && !report.read && (
+        <p role="alert">
+          Aucune copie choisie n’a pu être lue. Vérifiez la réponse
+          manuellement.
+        </p>
+      )}
+      {report && !!report.read && (
         <div role="status">
           <p>
             Copies lues : {report.read} sur {report.total}.
@@ -96,24 +107,42 @@ export function ReplyComparison({
           ) : report.unmatched.length ? (
             <>
               <p>
-                À vérifier : {report.unmatched.length} occurrence(s) non
-                retrouvée(s) dans les copies lues.
+                À vérifier :{" "}
+                {report.unmatched.length > 1
+                  ? report.unmatched.length + " valeurs absentes"
+                  : "une valeur absente"}{" "}
+                des copies lues. Un total ou un écart calculé par l’IA est
+                normal ; refaites le calcul avant de vous y fier.
               </p>
               <ol>
                 {report.unmatched.slice(0, 100).map((c) => (
                   <li key={c.start}>
-                    {c.kind} · {c.raw}
+                    <span>
+                      {c.kind} · {c.raw}
+                      {c.times > 1 && " · " + c.times + " fois"}
+                    </span>
+                    <button
+                      type="button"
+                      className="secondary"
+                      aria-label={"Voir « " + c.raw + " » dans la réponse"}
+                      onClick={() => onShow(c.start, c.end)}
+                    >
+                      Voir
+                    </button>
                   </li>
                 ))}
               </ol>
               {report.unmatched.length > 100 && (
-                <p>Seules les 100 premières occurrences sont affichées.</p>
+                <p>Seules les 100 premières valeurs sont affichées.</p>
               )}
             </>
           ) : (
             <p>
-              Les valeurs repérées figurent dans les copies lues. Vérifiez leur
-              contexte.
+              {report.detected > 1
+                ? "Les " + report.detected + " valeurs repérées figurent"
+                : "La valeur repérée figure"}{" "}
+              dans les copies lues. Une bonne valeur peut rester à la mauvaise
+              place : vérifiez le contexte.
             </p>
           )}
         </div>
