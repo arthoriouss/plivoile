@@ -1,3 +1,11 @@
+import {
+  columnKind,
+  cutter,
+  fields,
+  plausible,
+  tabGrid,
+  type Grid,
+} from "./tables";
 export type Entry = { value: string; token: string; kind: string };
 // Bounds that stop a document rather than freeze the computer: far above an
 // annual report (about 3,400 characters a page), far below what a crafted
@@ -30,6 +38,8 @@ const streets = either(
 // A legal form or a collective name before the name itself.
 const forms =
   "SCI|SNC|SCP|SCM|SELARL|SARL|SASU|SAS|EURL|GAEC|Indivision|Association|Cabinet|Société";
+// "La SCI du Vieux Moulin": the form opens the name, the article is no name.
+const article = "(?:La|LA|Le|LE|Les|LES|Une|UNE|Un|UN|Cette|CETTE)";
 // A name alone on the line before a street address: the addressee.
 const addressee = new RegExp(
   `(?<=^|\\n)${cap}(?: ${cap}){1,2}(?=\\n\\d{1,4}(?: ?(?:bis|ter))?,? (?:${streets}) )`,
@@ -37,6 +47,25 @@ const addressee = new RegExp(
 );
 const months =
   "janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre";
+// Words that open a line of accounts or a paragraph, never a surname or a
+// town: "A. Charges Externes" is a numbered heading, "Total Actif" a row.
+const headings = (
+  "Achat Acompte Actif Affaire Amortissement Annexe Article Assurance " +
+  "Autre Banque Bénéfice Bilan Brut Budget Caisse Capital Capitaux Charge " +
+  "Chiffre Client Compte Comptabilité Contrat Cotisation Créance Date " +
+  "Dépréciation Dette Disponibilité Dotation Échéance Emprunt Engagement " +
+  "Excédent Exercice Exploitation Externe Facture Financement Fiscalité " +
+  "Fonctionnement Fournisseur Frais Gestion Honoraire Immobilisation Impôt " +
+  "Investissement Loyer Madame Maître Marge Mme Monsieur Montant Net Note " +
+  "Objet Page Passif Perte Personnel Prestation Prime Produit Provision " +
+  "Rapport Rémunération Report Réserve Résultat Salaire Service Situation " +
+  "Société Solde Sous-Total Stock Structure Subvention Taxe Total " +
+  "Trésorerie Valeur Variation Vente"
+)
+  .split(" ")
+  .flatMap((w) => [w, w.toUpperCase()])
+  .join("|");
+const notHeading = `(?!(?:${headings})[sSxX]?(?![\\p{L}'’-]))`;
 // A private code shaped like "FAC-X-018" or "PAIE-X-011": capitals, then
 // hyphenated parts, with at least one digit. Never a plain word.
 const code =
@@ -89,7 +118,13 @@ export function isGivenName(word: string) {
   givenNames ??= new Set(given.split("|").map((w) => w.toLowerCase()));
   return givenNames.has(word.toLowerCase());
 }
-const surname = "[A-ZÀ-ÖØ-Þ][\\p{L}'’]+(?:-[A-ZÀ-ÖØ-Þ][\\p{L}'’]+)?";
+// A surname may continue through lower-case particles or across a
+// single line break immediately after its hyphen.
+const surnameSuffix =
+  "(?:[-‐‑](?:de|du|des|le|la|les|aux|en|sur|sous|et|DE|DU|DES|LE|LA|LES|AUX|EN|SUR|SOUS|ET))?[-‐‑](?:\\r?\\n" +
+  notHeading +
+  ")?[A-ZÀ-ÖØ-Þ][\\p{L}'’]+";
+const surname = "[A-ZÀ-ÖØ-Þ][\\p{L}'’]+(?:" + surnameSuffix + "){0,3}";
 // Field labels are case-insensitive in ordinary, title and uppercase forms.
 // Keep the value case-sensitive and stay on one line.
 const variants = (list: string) => either(list) + "|" + list.toUpperCase();
@@ -113,7 +148,7 @@ const fullName =
   "\\.|" +
   namePart +
   ") (?:de [lL]a |DE LA |de |du |des |DE |DU |DES )?" +
-  namePart +
+  surname +
   nameEnding;
 // A payroll identifier can start with digits. Keep a plain year or an
 // unlabelled sequence out of this rule.
@@ -142,9 +177,16 @@ const postalAddress = new RegExp(
     "){0,2})?",
   "gu",
 );
+// "av." and "bd" name a street by themselves. "R." is also an initial,
+// "ch." charges and "pl." a plan: these need "des", "du"… or a field label.
+const clearStreet = variants("av|bd|bld|rte");
+const vagueStreet = variants("ch|pl|imp|all|r|sq");
+const streetCue =
+  "(?<=(?<!\\p{L})(?:[Aa]dresse|ADRESSE|[Ss]iège|SIÈGE|[Dd]omicile|DOMICILE|[Dd]omiciliée?|[Dd]emeurant|[Hh]abite)(?!\\p{L})[^\\n\\d]{0,30})";
+const streetLink = "(?:(?:de|du|des|aux|DE|DU|DES|AUX) |[dl]['’])";
 const city = "(?:(?:Le|La|Les|LE|LA|LES) )?" + namePart + nameEnding;
 const phone =
-  /(?<!\d ?)(?:\+33[ .-]?(?:\(0\)[ .-]?)?|0)[1-9](?:[ .-]?\d{2}){4}(?!\d)/g;
+  /(?<!\d ?)(?:(?:\+|00[ .-]?)33[ .-]?(?:\(0\)[ .-]?)?|0)[1-9](?:[ .-]?\d{2}){4}(?!\d)/g;
 const titledPerson = new RegExp(
   "(?<=(?<!\\p{L})(?:(?:" +
     personField +
@@ -160,6 +202,10 @@ const wrapping: [string, RegExp][] = [
   ["TEL", phone],
   ["ADR", postalAddress],
   ["PER", titledPerson],
+  ["IBAN", /\bFR\d{2}(?: ?[A-Z0-9]{4}){5} ?[A-Z0-9]{3}(?![A-Z0-9])/g],
+  ["TVA", /\bFR ?[0-9A-Z]{2}(?: ?\d{3}){3}(?! ?\d)/g],
+  ["SIRET", /(?<!\d ?)\d{3} ?\d{3} ?\d{3} ?\d{5}(?! ?\d)/g],
+  ["SIREN", /(?<!\d ?)\d{3} ?\d{3} ?\d{3}(?! ?\d)/g],
 ];
 // Words that end a line before what completes it: "17000 La\nRochelle".
 const dangling =
@@ -167,17 +213,43 @@ const dangling =
 // A number wrapped over two lines is a phone number only near its label.
 const phoneCue =
   /(?<!\p{L})(?:t[ée]l|téléphone|phone|portable|mobile|fax|contact|joindre|appel)/iu;
+// Wrapped digits alone could be two rows of amounts: these numbers need their
+// label just before, on the same line.
+const wrapCues: Record<string, RegExp> = {
+  SIRET: /(?<!\p{L})SIRET(?!\p{L})[^\d\n]{0,40}$/iu,
+  SIREN:
+    /(?<!\p{L})(?:SIREN|R\.?C\.?S\.?|immatriculée?)(?!\p{L})[^\d\n]{0,40}$/iu,
+};
 // A line after a name that holds a function, not the rest of the name.
 const role =
   /^(?:Directeur|Directrice|Gérant|Gérante|Président|Présidente|Avocat|Avocate|Associé|Associée|Expert|Experte|Comptable|Responsable|Secrétaire|Trésorier|Trésorière|Commissaire|Notaire|Huissier|Assistant|Assistante|Chargé|Chargée|Juriste|Fondateur|Fondatrice|Administrateur|Administratrice|Mandataire|Liquidateur|Salarié|Salariée|Cadre|Chef|Conseiller|Conseillère)$/u;
+const labelledPhone =
+  /(?<=\b(?:mobile|portable|contact|fax|t[ée]l(?:[ée]phone)?|joindre|appel)[^\d\r\n]{0,18})0[1-9](?:[ .-]?[\dOIl]{2}){4}(?![\p{L}\d])/giu;
 const rules: [string, RegExp][] = [
-  ["EMAIL", /[\w.%+-]+@[\w.-]+\.[a-z]{2,}/giu],
+  // Match the original Unicode spelling, including combining marks. A suffix
+  // match would otherwise leave part of the local name visible in the copy.
+  [
+    "EMAIL",
+    /(?<![\p{L}\p{M}\d_.%+-])[\p{L}\p{M}\d_.%+-]+(?:['’][\p{L}\p{M}\d_.%+-]+)*@[\p{L}\p{M}\d_.-]+\.\p{L}[\p{L}\p{M}]+/gu,
+  ],
+  // A line break immediately after @ is unambiguous. Keep it in the
+  // protected value so that exact restoration preserves the original.
+  [
+    "EMAIL",
+    /(?<![\p{L}\p{M}\d_.%+-])[\p{L}\p{M}\d_.%+-]+(?:['’][\p{L}\p{M}\d_.%+-]+)*@[ \t]{0,4}\r?\n[ \t]{0,4}[\p{L}\p{M}\d_.-]+\.\p{L}[\p{L}\p{M}]+/gu,
+  ],
   // OCR spreads an address out: "lea @ example . invalid".
   [
     "EMAIL",
-    /[\w%+-]+(?:\.[\w%+-]+)* ?@ ?[\w-]+(?: ?\. ?[\w-]+)*? ?\. ?[a-z]{2,}\b/giu,
+    /(?<![\p{L}\p{M}\d_%+-])[\p{L}\p{M}\d_%+-]+(?:[.'’][\p{L}\p{M}\d_%+-]+)* ?@ ?[\p{L}\p{M}\d_-]+(?: ?\. ?[\p{L}\p{M}\d_-]+)*? ?\. ?\p{L}[\p{L}\p{M}]+(?![\p{L}\p{M}\d_-]|\.[\p{L}\d])/gu,
   ],
   ["IBAN", /\bFR\d{2}(?:[ \u00a0]?[A-Z0-9]){23}\b/gi],
+  // An explicitly labelled French IBAN may use its printed six groups of four and a final group of three.
+  // Keep the label requirement because hyphens also occur in ordinary text.
+  [
+    "IBAN",
+    /(?<=\bIBAN[ \t]{0,4}:?[ \t]{0,4})FR\d{2}(?:-[A-Z0-9]{4}){5}-[A-Z0-9]{3}(?![A-Z0-9-])/gi,
+  ],
   // OCR may glue, split or misread the groups of an IBAN, as when a frame
   // overlaps its line: "FR76 3000 4012 3400 012547853960". Fourteen digits
   // at least, so that a VAT number stays one.
@@ -190,6 +262,8 @@ const rules: [string, RegExp][] = [
     "IBAN",
     /\b(?!FR)[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g,
   ],
+  // A compact 0033 number has thirteen digits and also fits the broad NIR rule.
+  ["TEL", phone],
   // Social security number, before SIRET which shares its digit count.
   [
     "NIR",
@@ -197,7 +271,7 @@ const rules: [string, RegExp][] = [
   ],
   [
     "NIR",
-    /(?<=\bNIR[ \t]{0,4}:?[ \t]{0,4})[12][ .-]\d{2}[ .-]\d{2}[ .-](?:\d{2}|2[AB])[ .-]\d{3}[ .-]\d{3}(?:[ .-]\d{2})?(?!\d)/gi,
+    /(?<=(?<![\p{L}\d_])(?:NIR(?:PP)?|s[ée]curit[ée][ \t]+sociale|n[°º][ \t]*(?:de[ \t]+)?(?:s[ée]cu|SS))[ \t]{0,4}:?[ \t]{0,4})[12][ .-]\d{2}[ .-]\d{2}[ .-](?:\d{2}|2[AB])[ .-]\d{3}[ .-]\d{3}(?:[ .-]\d{2})?(?!\d)/giu,
   ],
   // A date after a birth: "née le 04/05/1990", "Date de naissance : 4 mai 1990".
   [
@@ -210,13 +284,19 @@ const rules: [string, RegExp][] = [
   ["TVA", /\bFR[ \u00a0]?[0-9A-Z]{2}(?:[ \u00a0]?\d){9}\b/gi],
   // Punctuation in grouped company identifiers needs an explicit label.
   [
-    "SIRET",
-    /(?<=\bSIRET[ \t]{0,4}:?[ \t]{0,4})\d{3}[ .-]\d{3}[ .-]\d{3}[ .-]\d{5}\b/gi,
+    "TVA",
+    /(?<=\bTVA(?:[ \t]+intracommunautaire)?[ \t]{0,4}:?[ \t]{0,4})FR[ .-]?[0-9A-Z]{2}(?:[ .-]\d{3}){3}\b/gi,
   ],
-  ["SIREN", /(?<=\bSIREN[ \t]{0,4}:?[ \t]{0,4})\d{3}[ .-]\d{3}[ .-]\d{3}\b/gi],
+  [
+    "SIRET",
+    /(?<=\bSIRET[ \t]{0,4}(?:n[°º][ \t]{0,4})?:?[ \t]{0,4})\d{3}[ .-]\d{3}[ .-]\d{3}[ .-]\d{5}\b/gi,
+  ],
+  [
+    "SIREN",
+    /(?<=\bSIREN[ \t]{0,4}(?:n[°º][ \t]{0,4})?:?[ \t]{0,4})\d{3}[ .-]\d{3}[ .-]\d{3}\b/gi,
+  ],
   ["SIRET", /\b\d{3} ?\d{3} ?\d{3} ?\d{5}\b/g],
   ["SIREN", /\b\d{3} ?\d{3} ?\d{3}\b/g],
-  ["TEL", phone],
   // After a label, OCR may read a digit as O, I or l: "06.00.00.00.0O".
   [
     "TEL",
@@ -226,12 +306,18 @@ const rules: [string, RegExp][] = [
     "SIREN",
     /(?<=\bSI ?REN\s*:?\s*)(?=(?:[ ]?[\dOIl]){9}(?![\dOIl]))(?=(?:\D*\d){6})[\dOIl]{3} ?[\dOIl]{3} ?[\dOIl]{3}/gu,
   ],
+  // Only accept one uncertain glyph near a field label. Preserve it verbatim.
+  [
+    "SIRET",
+    /(?<=\bSI[ \t]?RET[^\d\r\n]{0,22})(?:[\dOIlSBZ]{3}[ .-]?){3}[A-Z\d]{5}(?![\p{L}\d])/giu,
+  ],
+  ["TEL", labelledPhone],
   // A name before its legal form, small words included: "Brasserie des
   // Tilleuls SAS". `detect` trims a leading common word.
   [
     "ORG",
     new RegExp(
-      `\\b${cap}(?: (?:(?:des|du|de la|d['’]|et) ?)?${cap}){0,3} (?:SASU|SARL|SA|SAS|EURL|SCI)\\b`,
+      `(?<![\\p{L}\\p{M}\\d_])(?!${article} (?:${forms})\\b)${cap}(?: (?:(?:des|du|de la|d['’]|et) ?)?${cap}){0,3} (?:SASU|SARL|SA|SAS|EURL|SCI)\\b`,
       "gu",
     ),
   ],
@@ -242,12 +328,13 @@ const rules: [string, RegExp][] = [
     new RegExp(
       "(?<=(?<!\\p{L})(?:" +
         variants(
-          "responsable|contact|interlocuteur|interlocutrice|auteur|auteure|visa|rédacteur|rédactrice|destinataire|référent|gestionnaire",
+          "responsable|contact|interlocuteur|interlocutrice|auteur|auteure|visa|rédacteur|rédactrice|destinataire|référent|référente|gestionnaire|conseiller|conseillère|expert|experte|comptable|vérificateur|vérificatrice|validateur|validatrice|superviseur|superviseuse|auditeur|auditrice|directeur|directrice|président|présidente|responsable de dossier|chargé de dossier|chargée de dossier",
         ) +
         ")[ \\t]{0,4}:[ \\t]{0,4})(?!M\\.)" +
         upper +
         "\\. " +
-        namePart +
+        notHeading +
+        surname +
         nameEnding,
       "gu",
     ),
@@ -268,11 +355,67 @@ const rules: [string, RegExp][] = [
       "gu",
     ),
   ], // Below: structures of letters and notices. Each stays on one line.
-  ["ORG", new RegExp(`\\b(?:${forms})(?: (?:${link} ?)*${cap}){1,4}`, "gu")],
+  // Not the titles of a table, "Société SIREN Capital".
+  [
+    "ORG",
+    new RegExp(
+      `\\b(?:${forms})(?! (?:SIREN|SIRET|IBAN)(?!\\p{L}))(?: (?:${link} ?)*${cap}){1,4}`,
+      "gu",
+    ),
+  ],
   [
     "ORG",
     new RegExp(
       `(?<![\\p{L}])(?:(?:Les|LES) )?(?:${heads})(?: (?:${link} ?|${link.toUpperCase()} ?)*${cap}){1,3}`,
+      "gu",
+    ),
+  ],
+  // A labelled address may have a damaged street type in a scan.
+  // Require a numbered line and a capitalized continuation after a comma.
+  [
+    "ADR",
+    new RegExp(
+      "(?<=\\b(?:Adresse|ADRESSE|adresse|Siège|SIÈGE|Domicile|DOMICILE)[^:\\n]{0,18}:[ \\t]{0,4})\\d{1,4} \\p{L}{2,12}(?: [\\p{L}'’-]+){2,5},\\r?\\n" +
+        notHeading +
+        "\\p{Lu}[\\p{L}'’-]+(?: " +
+        notHeading +
+        "\\p{Lu}[\\p{L}'’-]+){0,2}(?=[,.;\\n]|$)",
+      "gu",
+    ),
+  ],
+  // Common abbreviations still require a street number and a road name.
+  ...[
+    `\\b\\d{1,4},? (?:(?:${clearStreet})\\. |(?:${vagueStreet})\\. (?=${streetLink}))`,
+    `${streetCue}\\d{1,4},? (?:${vagueStreet})\\. `,
+  ].map((start): [string, RegExp] => [
+    "ADR",
+    new RegExp(start + `(?!${roadLink}(?!${notHeading}))` + roadName, "gu"),
+  ]),
+  // Keep the entire printed address when the comma and line break
+  // separate a numbered street from its town. Never cross a blank line, nor
+  // take the heading or the row of accounts that follows the street.
+  [
+    "ADR",
+    new RegExp(
+      "\\b\\d{1,4}(?: ?(?:bis|ter|BIS|TER))?,? (?:" +
+        streets +
+        "|" +
+        streets.toUpperCase() +
+        "|(?:" +
+        clearStreet +
+        ")\\.?|(?:" +
+        vagueStreet +
+        ")\\.?(?= " +
+        streetLink +
+        ")) " +
+        roadName +
+        "(?: (?:de|du|des|la|le|sur|en|de la|de l['’]))?,[ \\t]{0,4}\\r?\\n[ \\t]{0,4}(?:\\d{5} )?" +
+        notHeading +
+        city +
+        "(?: " +
+        notHeading +
+        namePart +
+        "){0,2}(?=[,.;\\n]|$)",
       "gu",
     ),
   ],
@@ -446,8 +589,9 @@ export function detect(
   text: string,
   known: Entry[] = [],
   prefs: Preferences = noPreferences,
+  grid: Grid = tabGrid(text),
 ): Entry[] {
-  return detectWith(text, known, prefs).entries;
+  return detectWith(text, known, prefs, grid).entries;
 }
 
 // Contextual cues for the accounting and audit presets. A role or a
@@ -482,7 +626,13 @@ function businessReview(text: string, prefs: Preferences) {
       if (
         seen.has(value) ||
         neverMasked(prefs, value) ||
-        /^(Non (Désigné|Renseigné)|À Confirmer)$/u.test(value)
+        /^(Non (Désigné|Renseigné)|À Confirmer)$/u.test(value) ||
+        // Only filter role suggestions. Existing rules and explicit
+        // dictionary decisions still protect these words independently.
+        (kind === "PER" &&
+          /^(?:Résultat Net|Capitaux Propres|Chiffre d['’]Affaires|Bilan Comptable|Compte Courant)$/iu.test(
+            value,
+          ))
       )
         continue;
       if (terms.length >= maxValues)
@@ -501,20 +651,22 @@ export function detectWith(
   text: string,
   known: Entry[] = [],
   prefs: Preferences = noPreferences,
+  grid: Grid = tabGrid(text),
 ): Detection {
   const terms = dictionaryHits(text, prefs.always);
   const termValues = new Set(terms.map((t) => t.value));
   const dictionary = terms.map(
     (t) => known.find((e) => e.value === t.value) ?? makeEntry(t.value, t.kind),
   );
-  const ruled = rulesOnly(text, [...known, ...dictionary]);
-  const kept: Entry[] = [];
+  const ruled = rulesOnly(text, [...known, ...dictionary], grid);
+  let kept: Entry[] = [];
   const withheld = businessReview(text, prefs);
   for (const e of ruled)
     if (known.includes(e) || termValues.has(e.value)) kept.push(e);
     else if (neverMasked(prefs, e.value)) continue;
     else if (kindOff(prefs, e.kind)) withheld.push(e);
     else kept.push(e);
+  kept = linkPeople(kept, [...known, ...dictionary]);
   const values = new Set(kept.map((e) => e.value));
   for (const alias of aliases(text, kept))
     if (!neverMasked(prefs, alias.value)) {
@@ -544,7 +696,7 @@ export function detectWith(
   };
 }
 // The rules alone: every kind, the mission's values first.
-function rulesOnly(text: string, known: Entry[]): Entry[] {
+function rulesOnly(text: string, known: Entry[], grid: Grid): Entry[] {
   if (text.includes("[[") || text.includes("]]"))
     throw Error("Le texte contient déjà des marqueurs. Utilisez Restituer.");
   const found = new Map(known.map((e) => [e.value, e]));
@@ -570,6 +722,9 @@ function rulesOnly(text: string, known: Entry[]): Entry[] {
           source !== composed &&
           /\p{M}/u.test(source[m.index! + m[0].length] ?? "")
         )
+          continue;
+        if (kind === "SIRET" && m[0].replace(/\D/g, "").length < 13) continue;
+        if (re === labelledPhone && m[0].replace(/\D/g, "").length < 9)
           continue;
         let value = original(m);
         // Apply both boundaries to the original, including non-breaking spaces.
@@ -627,6 +782,9 @@ function rulesOnly(text: string, known: Entry[]): Entry[] {
           !phoneCue.test(plain.slice(Math.max(0, start - 80), start))
         )
           continue;
+        const cue = wrapCues[kind];
+        if (cue && !cue.test(plain.slice(Math.max(0, start - 60), start)))
+          continue;
         const shorter = ([a, b]: readonly [number, number]) =>
           a === start &&
           b < end &&
@@ -642,9 +800,10 @@ function rulesOnly(text: string, known: Entry[]): Entry[] {
             continue;
         }
         const value = held(raw.replace(/[^\S\n]*\n[^\S\n]*/g, " "));
-        if (!value || found.has(value)) continue;
-        found.set(value, makeEntry(value, kind));
+        if (!value) continue;
+        // Also for a value the project holds, or it would be left out below.
         wrapped.add(value);
+        if (!found.has(value)) found.set(value, makeEntry(value, kind));
       }
     }
     for (const m of plain.matchAll(addressee)) {
@@ -653,8 +812,49 @@ function rulesOnly(text: string, known: Entry[]): Entry[] {
       found.set(value, found.get(value) ?? makeEntry(value, "PER"));
     }
   }
+  // A name or an address never runs from one cell into the next.
+  if (grid.rows.some((row) => row.length)) {
+    const cut = cutter(text, grid);
+    const find = finder(text);
+    for (const e of [...found.values()]) {
+      if (known.includes(e) || !/^(?:PER|ORG|ADR|LOC)$/.test(e.kind)) continue;
+      if (!/\s/.test(e.value) || wrapped.has(e.value)) continue;
+      const spans = find(e.value).map((s) => cut(s.start, s.end));
+      if (!spans.length || spans.some((parts) => parts.length < 2)) continue;
+      found.delete(e.value);
+      // An address or a town ends with its cell: what follows is another value.
+      const parts = /^(?:ADR|LOC)$/.test(e.kind)
+        ? spans[0].slice(0, 1)
+        : spans[0];
+      for (const [start, end] of parts) {
+        const value = text.slice(start, end);
+        if (!found.has(value) && plausible(e.kind, value) && !heading(value))
+          found.set(value, makeEntry(value, e.kind));
+      }
+    }
+  }
+  // Cells under a title such as "Nom" or "Né(e) le".
+  for (const { start, end, kind } of fields(text, grid)) {
+    const value = text.slice(start, end).replace(civility, "");
+    if (!kind || !value || found.has(value)) continue;
+    if (kind !== "DOB" && heading(value)) continue;
+    found.set(value, makeEntry(value, kind));
+    if (found.size > maxValues)
+      throw Error("Plus de 20 000 valeurs distinctes. Découpez le document.");
+  }
+  // A value the project already holds may only appear wrapped over a line
+  // break here: it stays protected, unless the break separates two cells.
+  let onBreak: ((value: string) => boolean) | undefined;
+  const wraps = (value: string) => {
+    if (!onBreak) {
+      const find = finder(text);
+      const cut = cutter(text, grid);
+      onBreak = (v) => find(v).some((s) => cut(s.start, s.end).length < 2);
+    }
+    return /\s/.test(value) && onBreak(value);
+  };
   return [...found.values()].filter(
-    (e) => text.includes(e.value) || wrapped.has(e.value),
+    (e) => text.includes(e.value) || wrapped.has(e.value) || wraps(e.value),
   );
 }
 /** Whether the text holds the value, maybe wrapped over a line break. */
@@ -679,18 +879,35 @@ const nextPerson = new RegExp(
   "u",
 );
 const namedGroup = new RegExp("^(?:Les|LES) (?:" + heads + ") ", "u");
+// What a line of a ledger or a bank statement says was done, before the name
+// of the company: "Règlement Brume SAS", "PRÉLÈVEMENT BRUME SAS".
+const movement =
+  /^(?:avoir|encaissement|facture|paiement|prélèvement|règlement|remboursement|versement|virement)s?$/iu;
 // "Note de Brume SAS": the common word and its link are not the name.
 function trimLead(value: string) {
   if (namedGroup.test(value)) return value;
   const words = value.split(" ");
   let i = 0;
-  while (i < words.length - 2 && ordinary.has(words[i])) {
+  while (
+    i < words.length - 2 &&
+    (ordinary.has(words[i]) || movement.test(words[i]))
+  ) {
     i++;
     while (i < words.length - 2 && /^(?:des|du|de|la|d['’]|et)$/.test(words[i]))
       i++;
   }
   return words.slice(i).join(" ");
 }
+/** The same for a company found otherwise, only past the kind of movement. */
+export const movementLead = (value: string) => {
+  const [first] = value.split(" ");
+  return movement.test(first) && endsOnForm(value.slice(first.length + 1))
+    ? first.length + 1
+    : 0;
+};
+/** Whether a name ends on its legal form: a company, never a person. */
+export const endsOnForm = (value: string) =>
+  /\p{L}[^\n]* (?:SASU|SARL|SA|SAS|EURL|SCI|SNC|SELARL)$/u.test(value);
 // Rules may find two values that partly overlap, which no copy can show.
 // The values already reviewed win, then the earlier rules.
 function separate(text: string, entries: Entry[], known: Entry[]) {
@@ -736,35 +953,166 @@ const surnameAfterTitle = new RegExp(
 );
 const lastWord = (value: string) => value.split(/\s+/).at(-1) ?? "";
 
-/** The one full name of the mission whose surname is `word`, if any. */
+const initials = /^(?:\p{Lu}\p{M}*\.[ -]?){1,3}/u;
+/**
+ * Whether a name with initials may stand for a fuller one with the same
+ * surname: "S. Pellerin" for "Solange Pellerin", never for "Gaston".
+ */
+export function abbreviates(short: string, full: string) {
+  const given = initials.exec(short);
+  if (!given || initials.test(full)) return false;
+  const letters = (v: string) =>
+    v
+      .normalize("NFD")
+      .replace(/[^\p{L}]/gu, "")
+      .toLowerCase();
+  const heads = full
+    .split(/[\s-]+/)
+    .slice(0, -1)
+    .map((w) => letters(w)[0] ?? "")
+    .join("");
+  return heads.startsWith(letters(given[0]));
+}
+
+/**
+ * The one person of the mission whose surname is `word`, if any. The same
+ * name in capitals or with an initial is not a second person: "Gaston
+ * PELLERIN" and "G. Pellerin" leave "Pellerin" to Gaston Pellerin.
+ */
 export function fullNameOf(entries: Entry[], word: string) {
+  const surname = word.toLowerCase();
   const names = entries.filter(
     (e) =>
-      e.kind === "PER" && e.value.includes(" ") && lastWord(e.value) === word,
+      e.kind === "PER" &&
+      e.value.includes(" ") &&
+      lastWord(e.value).toLowerCase() === surname,
   );
-  return names.length === 1 ? names[0] : undefined;
+  const people = names.filter(
+    (e, i) =>
+      !names.some(
+        (o, j) =>
+          abbreviates(e.value, o.value) ||
+          (j < i && fold(o.value) === fold(e.value)),
+      ),
+  );
+  return people.length === 1 ? people[0] : undefined;
 }
 
 /**
  * The surname alone, such as "Renard" for "Hugo Renard". Its marker shares
  * the full name's code, so the AI reads one person, and restores exactly.
+ * A second spelling of the surname, "RENARD", takes a code of its own in
+ * the same family.
  */
-export function surnameEntry(full: Entry): Entry {
-  return {
-    value: lastWord(full.value),
-    kind: "NOM",
-    token: "[[NOM_" + full.token.slice(-14, -2) + "]]",
+export function surnameEntry(full: Entry, value: string, known: Entry[]) {
+  const token = "[[NOM_" + full.token.slice(-14, -2) + "]]";
+  return known.some((e) => e.token === token && e.value !== value)
+    ? relatedEntry(full, value, "NOM", known)
+    : { value, kind: "NOM", token };
+}
+
+const hexes = "0123456789ABCDEF";
+/**
+ * A new value in the family of `base`: same first eight digits, so that
+ * the AI reads one person or one value under several forms, and a code of
+ * its own, so that each form is restored exactly as written.
+ */
+export function relatedEntry(
+  base: Entry,
+  value: string,
+  kind: string,
+  known: Entry[],
+): Entry {
+  const head = family(base.token);
+  const own = base.token.slice(-6, -2);
+  const taken = new Set(known.map((e) => e.token));
+  for (;;) {
+    const tail = [...crypto.getRandomValues(new Uint8Array(4))]
+      .map((b) => hexes[b & 15])
+      .join("");
+    const token = "[[" + kind + "_" + head + tail + "]]";
+    // The person's own last digits stay for its surname alone, as given
+    // to "Mme Vasseur" at detection.
+    if (tail !== own && !taken.has(token)) return { value, kind, token };
+  }
+}
+
+// The words of a name whatever their case and order: "PELLERIN Gaston".
+const nameKey = (value: string) => fold(value).split(" ").sort().join(" ");
+const surnameKey = (value: string) => fold(lastWord(value));
+/**
+ * The same entries, in the same order, where the other spellings of one
+ * person share a family of codes: "Gaston PELLERIN", "Gaston Pellerin" and
+ * "G. Pellerin". An initial that fits two people is linked to neither. The
+ * entries of `held` already have their code, which never changes.
+ */
+export function linkPeople(entries: Entry[], held: Entry[]): Entry[] {
+  const person = (e: Entry) => e.kind === "PER" && e.value.includes(" ");
+  const old = new Set(held);
+  const byKey = new Map<string, Entry>();
+  const bySurname = new Map<string, Entry[]>();
+  const all = [...held];
+  // The full names of the document, one for each person.
+  const full = new Map<string, Map<string, string>>();
+  for (const e of [...held, ...entries]) {
+    if (!person(e) || initials.test(e.value)) continue;
+    const names = full.get(surnameKey(e.value)) ?? new Map<string, string>();
+    full.set(surnameKey(e.value), names.set(nameKey(e.value), e.value));
+  }
+  const add = (e: Entry) => {
+    if (!byKey.has(nameKey(e.value))) byKey.set(nameKey(e.value), e);
+    const surname = surnameKey(e.value);
+    bySurname.set(surname, [...(bySurname.get(surname) ?? []), e]);
   };
+  const only = (short: string, value: string) =>
+    abbreviates(short, value) &&
+    [...(full.get(surnameKey(short))?.values() ?? [])].filter((name) =>
+      abbreviates(short, name),
+    ).length === 1;
+  held.filter(person).forEach(add);
+  const linked = new Map<Entry, Entry>();
+  // Full names first: an initial then finds its person.
+  const added = entries
+    .filter((e) => person(e) && !old.has(e))
+    .sort((a, b) => +initials.test(a.value) - +initials.test(b.value));
+  for (const e of added) {
+    const base =
+      byKey.get(nameKey(e.value)) ??
+      bySurname
+        .get(surnameKey(e.value))
+        ?.find((o) => only(e.value, o.value) || only(o.value, e.value));
+    const entry = base ? relatedEntry(base, e.value, e.kind, all) : e;
+    linked.set(e, entry);
+    all.push(entry);
+    add(entry);
+  }
+  // A surname that shared the code of its full name follows it.
+  const moved = new Map(
+    [...linked]
+      .filter(([from, to]) => from !== to)
+      .map(([from, to]) => [from.token.slice(-14), to]),
+  );
+  return entries.map((e) => {
+    const to = e.kind === "NOM" && !old.has(e) && moved.get(e.token.slice(-14));
+    if (!to) return linked.get(e) ?? e;
+    const surname = surnameEntry(to, e.value, all);
+    all.push(surname);
+    return surname;
+  });
 }
 
 // "Mme Vasseur" after "Léa Vasseur": the surname follows the full name.
 export function aliases(text: string, entries: Entry[]) {
   const values = new Set(entries.map((e) => e.value));
   const added: Entry[] = [];
-  for (const [word] of text.matchAll(surnameAfterTitle)) {
+  const words = new Set(
+    [...text.matchAll(surnameAfterTitle)].map(([word]) => word),
+  );
+  for (const word of words) {
+    if (values.has(word)) continue;
     const full = fullNameOf(entries, word);
-    if (!full || values.has(word)) continue;
-    added.push(surnameEntry(full));
+    if (!full) continue;
+    added.push(surnameEntry(full, word, [...entries, ...added]));
     values.add(word);
   }
   return added;
@@ -949,7 +1297,21 @@ function looseMarker(known: Entry[]) {
   );
 }
 export function restore(text: string, known: Entry[], required = true) {
-  const byId = new Map(known.map((e) => [e.token.slice(2, -2), e]));
+  // In-memory mappings can reach review before vault validation. Never
+  // let their insertion order select the identity restored by a code.
+  const byId = new Map<string, Entry>();
+  for (const entry of known) {
+    const id = entry.token.slice(2, -2);
+    const previous = byId.get(id);
+    if (
+      previous &&
+      (previous.value !== entry.value || previous.kind !== entry.kind)
+    )
+      throw Error(
+        "Code ambigu dans le coffre. Vérifiez les correspondances avant de relancer la restitution.",
+      );
+    byId.set(id, entry);
+  }
   const spans: Span[] = [];
   // Restored codes become blanks of the same length, so that what is left
   // keeps the positions of the reply.
@@ -979,6 +1341,17 @@ export function restore(text: string, known: Entry[], required = true) {
       "Marqueur incomplet ou modifié. Corrigez le livrable.",
       broken.index,
     );
+  // A word processor can replace the underscore with whitespace. Refuse
+  // a damaged known code, but leave unrelated reference numbers alone.
+  for (const match of remaining.matchAll(
+    /(?<![\p{L}\d_])([A-Z]+)\s+([0-9A-F]{12})(?![\p{L}\d_])/giu,
+  )) {
+    if (byId.has((match[1] + "_" + match[2]).toUpperCase()))
+      throw new RestoreError(
+        "Séparateur de code modifié. Vérifiez le livrable.",
+        match.index,
+      );
+  }
   if (required && !spans.length)
     throw Error("Aucun marqueur reconnu dans ce livrable.");
   return spans;
@@ -1076,9 +1449,17 @@ const ordinary = new Set(
     "Financier Financiers Exceptionnel Exceptionnels Impôts Impôt Président " +
     "Présidente Commissaire Comptes Assemblée Associé Associée Personnel " +
     "Agence Opinion Fondement Justification Vérifications Responsabilités " +
-    "Montant Montants Brut Net Amortissements Dépréciations Chiffre Affaires"
+    // Clients a table sums up without naming them.
+    "Particulier Particuliers " +
+    "Date Dates Montant Montants Brut Net Amortissements Dépréciations Chiffre Affaires"
   ).split(" "),
 );
+const common = (word: string) =>
+  ordinary.has(word) || ordinary.has(word[0] + word.slice(1).toLowerCase());
+// A cell of common words only, or itself a column title.
+const heading = (value: string) =>
+  columnKind(value) !== undefined ||
+  value.split(/[\s'’-]+/).every((w) => !/^\p{Lu}/u.test(w) || common(w));
 /** Whether a word is a common word of documents: "Objet", "Total". */
 export const isOrdinary = (word: string) => ordinary.has(word);
 // A capitalised word the document also writes in lower case ("Résultat",
@@ -1102,24 +1483,53 @@ export function commonWords(text: string, value: string) {
     })
   );
 }
+// Headings and column titles of the standard French accounts. Only `suggest`
+// leaves them out: detection still reads them as any other word.
+const accountHeadings = new Set(
+  (
+    "Amort Amortissement Augment Augmentation Augmentations Avances Acomptes " +
+    "Assurance Assurances Autres Avantages Achats Avoir Avoirs Annuité Annuités Autofinancement Balance Banque " +
+    "Base Bâtiment Bâtiments Besoin Biens Caisse Catégorie Cessions Clôture Code Commentaire " +
+    "Commentaires Compte Comptabilité Concessions Consolidation Constructions " +
+    "Consommations Corporelles Correction Corrections Cotisations Créance " +
+    "Crédit Cumul Débit Début Dépôts Désignation Détail Dette Diminution " +
+    "Diminutions Dotation Dotations Durée Échéance Échéances Écart Écarts " +
+    "Écriture Écritures Effectif Effectifs Emprunt Engagement Engagements " +
+    "Entrées Entretien État États Évolution Exceptionnelle Exceptionnelles Export " +
+    "Exports Exposé Externes Facture Factures Faits Fin Financement Financière Financières " +
+    "Fiscales Fiscalité Formation Fournitures Frais Garantie Garanties Honoraires " +
+    "Immobilisation Impayés Import Incorporelles Installations Intérêt " +
+    "Intérêts Intérimaires Journal Libellé Libellés Location Locations Loyer Loyers " +
+    "Marchandises Marge Matériel Matières Méthode Méthodes Mise Mobilier " +
+    "Mode Mouvement Mouvements Nature Nettoyage Nombre Objet Observations Opérations " +
+    "Origine Outillage Participations Pertes Pièce Pièces Poste Postes Prestations " +
+    "Principes Quantité Rapprochement Rappel Récapitulatif Redevance " +
+    "Redevances Refacturation Refacturations Référence Règles Règlement " +
+    "Règlements Rémunération Rémunérations Répartition Reprise Reprises " +
+    "Responsable Risques Salaires Sociales Solde Soldes Sorties Sous-traitance Subventions " +
+    "Synthèse Système Tableau Taux Taxe Taxes Terrains Titres " +
+    "Trésorerie Transactions Transferts Travaux Type Unité Valeur Valeurs " +
+    "Valorisation Variation Variations Ventes Ventilation Véhicule Véhicules"
+  ).split(" "),
+);
+// More than a person would review one by one.
+const maxSuggested = 200;
 // Capitalised words inside a sentence that no rule caught, such as a project
 // or client name. Advisory only: the user confirms or dismisses each one.
 export function suggest(text: string, entries: Entry[]) {
   const found = new Set<string>();
-  const commonSeen = new Map<string, boolean>();
-  const covered: [number, number][] = [];
+  const covered = new Uint8Array(text.length);
+  const find = finder(text);
   for (const e of entries)
-    for (
-      let i = text.indexOf(e.value);
-      i !== -1;
-      i = text.indexOf(e.value, i + 1)
-    )
-      covered.push([i, i + e.value.length]);
+    for (const { start, end } of find(e.value)) covered.fill(1, start, end);
+  // The words the text also writes in lower case; see `commonWords`.
+  const plain = new Set(text.match(/[\p{L}\d]+/gu));
   // A word may be compound: "Marchetti-Rousseau", "Jean-Baptiste".
   const word = "[A-ZÀ-ÖØ-Þ][\\p{Ll}'’]{2,}(?:-[A-ZÀ-ÖØ-Þ]?[\\p{Ll}'’]+)*";
   const re = new RegExp(`(?<![\\p{L}\\d'’-])${word}(?: ${word})*`, "gu");
   for (const m of text.matchAll(re)) {
-    const before = text.slice(0, m.index);
+    // Enough of what precedes to tell the start of a sentence.
+    const before = text.slice(Math.max(0, m.index - 40), m.index);
     let words = m[0].split(" ");
     // A sentence's first word is capitalised anyway: judge only the next ones.
     // After a colon, two capitalised words are rather a name: "Contact :
@@ -1130,20 +1540,26 @@ export function suggest(text: string, entries: Entry[]) {
       (!colon || ordinary.has(words[0]))
     )
       words = words.slice(1);
-    words = words.filter((w) => !ordinary.has(w));
+    // Nor a column title: "Prénom", "Fournisseur".
+    words = words.filter(
+      (w) =>
+        !ordinary.has(w) &&
+        !accountHeadings.has(w) &&
+        !movement.test(w) &&
+        columnKind(w) === undefined,
+    );
     if (!words.length) continue;
     const value = words.join(" ");
     const at = m[0].indexOf(value);
     if (at === -1) continue;
     const start = m.index + at;
     const end = start + value.length;
-    if (covered.some(([a, b]) => start < b && end > a)) continue;
-    let common = commonSeen.get(value);
-    if (common === undefined)
-      commonSeen.set(value, (common = commonWords(text, value)));
-    if (common) continue;
+    if (covered.subarray(start, end).includes(1)) continue;
+    const parts = value.split(/[\s'’-]+/).filter((w) => /^\p{Lu}./u.test(w));
+    if (parts.length && parts.every((w) => plain.has(w.toLowerCase())))
+      continue;
     found.add(value);
-    if (found.size >= 20) break;
+    if (found.size >= maxSuggested) break;
   }
   return [...found];
 }

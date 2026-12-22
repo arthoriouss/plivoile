@@ -2,7 +2,7 @@
 // on its final text, to find personal data that no one detected or ticked.
 // Only the rules: the local engine is optional and slow. A finding is never
 // logged; its value is shown on screen to the person who decides.
-import { detect, makeEntry, suggest, type Entry } from "./engine";
+import { detect, finder, makeEntry, suggest, type Entry } from "./engine";
 
 /** The text read back from a written copy. */
 export type CopyText = {
@@ -34,6 +34,10 @@ function neutral(text: string) {
 // Case, accents, spacing and separators aside, the same value: a value left
 // visible in the review stays a decision in the copy.
 export function decisionKey(value: string) {
+  // Email punctuation is meaningful: dots and plus tags can distinguish
+  // addresses, so preserve the complete normalized address.
+  if (value.includes("@"))
+    return value.normalize("NFC").replace(/\s+/gu, "").toLowerCase();
   return value
     .normalize("NFKD")
     .replace(/\p{M}+/gu, "")
@@ -59,7 +63,7 @@ function mod97(number: string) {
   return rest;
 }
 function ibanValid(value: string) {
-  const iban = value.replace(/[\s\u00a0]/g, "").toUpperCase();
+  const iban = value.replace(/[\s\u00a0-]/g, "").toUpperCase();
   if (!/^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$/.test(iban)) return false;
   const moved = (iban.slice(4) + iban.slice(0, 4)).replace(/[A-Z]/g, (c) =>
     String(c.charCodeAt(0) - 55),
@@ -74,7 +78,7 @@ function nirValid(value: string) {
   return 97 - mod97(m[1] + department + m[3]) === Number(m[4]);
 }
 function vatValid(value: string) {
-  const m = /^FR(\d{2})(\d{9})$/i.exec(value.replace(/[\s\u00a0]/g, ""));
+  const m = /^FR(\d{2})(\d{9})$/i.exec(value.replace(/[\s.-]/g, ""));
   return !!m && Number(m[1]) === (12 + 3 * mod97(m[2])) % 97;
 }
 
@@ -120,12 +124,6 @@ const elsewhere = new Set([
   "EMP",
 ]);
 
-function occurrences(text: string, value: string) {
-  let n = 0;
-  for (let i = text.indexOf(value); i !== -1; i = text.indexOf(value, i + 1))
-    n++;
-  return n;
-}
 // Whether every place of `value` lies inside a value already decided, such
 // as a company name left visible that holds a surname.
 function within(text: string, value: string, decided: string[]) {
@@ -153,6 +151,8 @@ export function recheck(copy: CopyText, decided: string[]): Recheck {
   const shown = neutral(copy.text);
   const hidden = copy.hidden ? neutral(copy.hidden) : "";
   const found = new Map<string, Finding & { strong: boolean }>();
+  // A value wrapped over a line break is in the text shown, too.
+  const find = finder(shown);
   const add = (value: string, kind: string, from: string) => {
     if (!value.trim() || value.includes("\0")) return;
     if (found.has(value) || keys.has(decisionKey(value))) return;
@@ -160,7 +160,7 @@ export function recheck(copy: CopyText, decided: string[]): Recheck {
     found.set(value, {
       value,
       kind,
-      count: occurrences(shown, value),
+      count: find(value).length,
       strong: verified(kind, value),
     });
   };

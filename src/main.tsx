@@ -71,6 +71,8 @@ import { logActivity, noteVersion } from "./journal";
 import pkg from "../package.json";
 import { CommandPalette, type Command } from "./CommandPalette";
 import { DocumentsView, documentRows, downloadKept } from "./DocumentsView";
+import { painted } from "./painted";
+import { reuseEntries } from "./nameForms";
 import "./app.css";
 type Page =
   "home" | "decode" | "history" | "documents" | "journal" | "help" | "settings";
@@ -120,6 +122,8 @@ function App() {
   const [pending, setPending] = useState(false);
   const [engine, setEngine] = useState<Engine>("absent");
   const [drag, setDrag] = useState(false);
+  // The document being read, shown where it was dropped.
+  const [reading, setReading] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   // Latest values for the hybrid analysis that resolves after a render.
   const run = useRef(0);
@@ -302,7 +306,7 @@ function App() {
     // The detection settings apply to a new copy, never to a restitution.
     const prefs = back ? undefined : detectionPreferences();
     const detected = prefs
-      ? detectWith(source.text, vault, prefs)
+      ? detectWith(source.text, vault, prefs, source.office?.grid)
       : { entries: vault, withheld: [] };
     const { withheld } = detected;
     // Lines text recognition could not read are masked whole, whatever the
@@ -348,6 +352,7 @@ function App() {
       known,
       job.entries.length + maxValues - known.length,
       prefs,
+      job.source.office?.grid,
     );
     const added = merged.entries.filter((e) => !known.includes(e));
     setKnown([...known, ...added]);
@@ -384,9 +389,17 @@ function App() {
       return setNotice("Sélectionnez un seul fichier à la fois.", "error");
     const selected = files[0];
     void attempt(async () => {
-      const source = await readSource(selected, setNotice);
-      setNotice("");
-      start(source, selected.name);
+      setReading(selected.name);
+      try {
+        await painted();
+        const source = await readSource(selected, setNotice);
+        setNotice("");
+        // The rules hold the page a moment on a long document.
+        await painted();
+        start(source, selected.name);
+      } finally {
+        setReading("");
+      }
     });
   }
   // The decode screen hands over the reply with the vault it chose.
@@ -987,8 +1000,14 @@ function App() {
             onAdd={(...added) => {
               if (known.length + added.length > maxValues)
                 return setNotice("Limite de la mission atteinte.", "error");
-              setKnown([...known, ...added]);
-              setJob({ ...job, entries: [...job.entries, ...added] });
+              const reused = reuseEntries(known, added);
+              const missing = (held: Entry[]) =>
+                reused.filter((e) => !held.includes(e));
+              setKnown([...known, ...missing(known)]);
+              setJob({
+                ...job,
+                entries: [...job.entries, ...missing(job.entries)],
+              });
               setNotice("");
             }}
           />
@@ -1049,10 +1068,18 @@ function App() {
                 }}
               >
                 <span className="glyph">
-                  <FileUp />
+                  {reading ? (
+                    <span className="spinner" aria-hidden="true" />
+                  ) : (
+                    <FileUp />
+                  )}
                 </span>
-                <strong>Déposez un fichier</strong>
-                <span>ou parcourez cet ordinateur</span>
+                <strong>
+                  {reading ? "Lecture du document…" : "Déposez un fichier"}
+                </strong>
+                <span className="file-name">
+                  {reading || "ou parcourez cet ordinateur"}
+                </span>
                 <small>
                   {
                     "PDF · Word (.docx) · Excel (.xlsx) · 20\u00a0Mo · Texte UTF-8\u00a0(.txt) · 5\u00a0Mo"

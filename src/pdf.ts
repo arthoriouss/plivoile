@@ -71,10 +71,11 @@ export function remap(pieces: Piece[], spans: Span[]) {
 // its new text is drawn on it in a standard font, at its natural width when
 // the blank space after the run allows it. Otherwise the box takes in the next
 // runs of the same line, which are drawn again after it, instead of the new
-// text spilling over them; only then is the text narrowed, down to 55 %. A
-// much shorter text takes them in as well, so that the line closes up. The
-// invisible layer of a redrawn run is written word by word where each word is
-// drawn: reading the copy back then gives each code at its place in the
+// text spilling over them; only then is the text narrowed, down to 55 %, or
+// further when a kept text of the line leaves less room. A much shorter text
+// takes them in as well, so that the line closes up. The invisible layer of a
+// redrawn run is written word by word where each word is drawn: reading the
+// copy back then gives each code at its place in the
 // image, so a restoration covers exactly that code.
 
 /** A text run as pdf.js reads it, in page space. */
@@ -97,6 +98,9 @@ export type Cover = {
   style: number;
   /** Width in em of the run as first drawn, before it took in others. */
   reach: number;
+  /** Where the next text of the line starts, in em, never short of what the
+   * cover must hide: its margin stops there. */
+  edge: number;
 };
 /** Text layer entry, in page space; `width` in units of the transform. */
 export type LayerText = {
@@ -108,6 +112,8 @@ export type LayerText = {
 const isCode = /\[\[[A-Z]+_[0-9A-Z]+\]\]/;
 
 const narrowest = 0.55;
+// A wider gap, in em, is another column or a tab stop.
+const columnGap = 1.5;
 const near = (a: number, b: number, size: number) =>
   Math.abs(a - b) <= 0.01 * size;
 /** The transform with 1 em across as well as up: the copy's invisible text
@@ -136,6 +142,22 @@ export function layoutPage(
   const covers: Cover[] = [];
   const texts: LayerText[] = [];
   const taken = new Set<number>();
+  // Start in em of the first text after `from` on the line of run i that
+  // stays on the page.
+  const neighbour = (i: number, t: Matrix, size: number, from: number) => {
+    let found = Infinity;
+    runs.forEach((r, k) => {
+      if (k === i || taken.has(k) || !(next(k) ?? r.str).trim()) return;
+      const start = (r.transform[4] - t[4]) / size;
+      if (
+        start > from - 0.1 &&
+        start < found &&
+        Math.abs(r.transform[5] - t[5]) < 0.5 * size
+      )
+        found = start;
+    });
+    return Math.max(from, found);
+  };
   runs.forEach((run, i) => {
     if (taken.has(i)) return;
     let text = next(i);
@@ -183,8 +205,10 @@ export function layoutPage(
       )
         break;
       const start = (u[4] - t[4]) / size;
-      // A wide gap is another column or a tab stop: stop there.
-      if (start < reach - 0.5 || start - reach > 1.5) break;
+      // Stop at another column. Some PDFs give the gap before it as a run of
+      // its own: one space as wide as the gap.
+      if (start < reach - 0.5 || start - reach > columnGap) break;
+      if (!r.str.trim() && r.width / size > columnGap) break;
       if (r.dir === "ttb") break;
       reach = start + r.width / size;
       text += next(j) ?? r.str;
@@ -199,11 +223,13 @@ export function layoutPage(
         ? run.width / size / before
         : 1;
     const natural = width(text);
+    const edge = flat ? neighbour(i, t, size, reach) : Infinity;
     let box = Math.max(reach, Math.min(natural, clear(t, reach)));
+    // Rather a tighter code than one written over an amount.
     if (natural * narrowest > box)
-      box = Math.max(box, Math.min(natural * narrowest, room(t)));
+      box = Math.max(box, Math.min(natural * narrowest, room(t), edge));
     const scale = Math.min(1, Math.max(narrowest, drawn), box / natural || 1);
-    covers.push({ transform: t, box, text, scale, style, reach: first });
+    covers.push({ transform: t, box, text, scale, style, reach: first, edge });
     for (const word of text.matchAll(/\S+\s*/g)) {
       const offset = width(text.slice(0, word.index)) * scale;
       texts.push({

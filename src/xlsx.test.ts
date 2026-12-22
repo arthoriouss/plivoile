@@ -321,3 +321,45 @@ it("checks serialized shared strings and refuses an unrelated vault", async () =
   const back = saved.write((text) => restore(text, all, false), []);
   expect(back.text === office.text).toBe(true);
 });
+
+it("checks a hidden shared string after a visible edit and refuses an unrelated vault", async () => {
+  const source = pack({
+    "xl/workbook.xml": book(
+      '<sheet name="Vue" sheetId="1" r:id="rId1"/><sheet name="Annexe" sheetId="2" state="hidden" r:id="rId2"/>',
+    ),
+    "xl/sharedStrings.xml": strings(run("Camille ") + run("Bérard", true)),
+    "xl/worksheets/sheet1.xml": sheet(
+      '<row r="1"><c r="A1"><v>27</v></c></row>',
+    ),
+    "xl/worksheets/sheet2.xml": sheet(
+      '<row r="1"><c r="A1" t="s"><v>0</v></c></row>',
+    ),
+  });
+  const office = readXlsx(source);
+  const stale = office.write(() => [], []);
+  await expect(
+    verifyCopy(stale.blob, "xlsx", stale.text, [person]),
+  ).rejects.toThrow(/subsiste/);
+  const out = office.write((t) => locate(t, [person]), [person.value]);
+  const checked = await verifyCopy(out.blob, "xlsx", out.text, [person]);
+  expect(
+    checked.text.includes(person.token) &&
+      !checked.hidden?.includes(person.value),
+  ).toBe(true);
+  const parts = unzipSync(new Uint8Array(await out.blob.arrayBuffer()));
+  parts["xl/worksheets/sheet1.xml"] = strToU8(
+    sheet('<row r="1"><c r="A1"><v>28</v></c></row>'),
+  );
+  const edited = readXlsx(zipSync(parts));
+  expect(() => edited.write((t) => restore(t, [firm], false), [])).toThrow();
+  const restored = edited.write((t) => restore(t, [person], false), []);
+  const bytes = new Uint8Array(await restored.blob.arrayBuffer());
+  expect(readXlsx(bytes).text.includes(person.value)).toBe(true);
+  const files = unzipSync(bytes);
+  expect(strFromU8(files["xl/workbook.xml"]).includes('state="hidden"')).toBe(
+    true,
+  );
+  expect(
+    strFromU8(files["xl/worksheets/sheet1.xml"]).includes("<v>28</v>"),
+  ).toBe(true);
+});

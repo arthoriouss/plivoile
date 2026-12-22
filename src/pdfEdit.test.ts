@@ -218,6 +218,47 @@ describe("faithful PDF copy", () => {
     expect(Number(tz[1])).toBeLessThanOrEqual(100);
   });
 
+  it.each([
+    ["narrower", "12 rue des Tilleuls, 29000 Quimper", 230],
+    ["smaller too", "12 rue des Tilleuls, 29000 Quimper", 150],
+  ])(
+    "keeps a long restored value clear of the next column, %s",
+    (_, value, x) => {
+      const short = "[[ADR_X]]";
+      const pdf = page(
+        `BT /F1 12 Tf 72 700 Td (${short}) Tj ET BT /F1 12 Tf ${x} 700 Td (-46 493) Tj ET`,
+      );
+      const out = editPdf(
+        pdf,
+        [[short, "-46 493"]],
+        [[edit(0, short, short, value)]],
+        measure,
+      );
+      expect(textOf(out)[0]).toBe(value + "-46 493");
+      const g = glyphsOf(out)[0];
+      const last = g[value.length - 1];
+      const minus = g[value.length];
+      expect(minus.m[4]).toBeCloseTo(x);
+      // Half an em stays blank, so that the sign is not read as a hyphen.
+      expect(last.m[4] + last.tx).toBeLessThanOrEqual(x - 6 + 0.01);
+      expect(minus.state.size).toBe(12);
+    },
+  );
+
+  it("does not narrow a value for the text that touches it", () => {
+    // The comma is placed on its own, right after the value.
+    const pdf = page(
+      "BT /F1 12 Tf 72 700 Td (Jean Martin) Tj ET BT /F1 12 Tf 138 700 Td (, gerant) Tj ET",
+    );
+    const out = editPdf(
+      pdf,
+      [["Jean Martin", ", gerant"]],
+      [[edit(0, "Jean Martin", "Jean Martin", "Paul Kerbra")]],
+      measure,
+    );
+    expect(contentOf(out)).toMatch(/ 100 Tz\n<5061756c/);
+  });
+
   it("closes up the line after a value cut across operators", () => {
     const pdf = page(
       "BT /F1 12 Tf 72 700 Td (Client : Jean ) Tj [(Mar) -120 (tin)] TJ ( SA) Tj ET",

@@ -1355,12 +1355,15 @@ export function rewrite(
       }
   }
   // The right edge of the text that runs the same way, and where the line of
-  // a glyph goes on: the next text placed on its own.
+  // a glyph goes on: the next text placed on its own. Up to half an em of the
+  // blank before that text is kept, or a minus sign there would read as the
+  // hyphen of a longer value.
   const edgeOf = (g: Glyph) => {
     const inv = invert(g.m);
     const len = Math.hypot(g.m[0], g.m[1]);
     let edge = -Infinity,
-      next = Infinity;
+      next = Infinity,
+      end = 0;
     glyphs.forEach((o, k) => {
       const cross = o.m[0] * g.m[1] - o.m[1] * g.m[0];
       const dot = o.m[0] * g.m[0] + o.m[1] * g.m[1];
@@ -1368,11 +1371,13 @@ export function rewrite(
         return;
       const [x, y] = apply(inv, o.m[4], o.m[5]);
       edge = Math.max(edge, x + o.tx);
+      if (o.chain === g.chain) end = Math.max(end, x + o.tx);
       if (gone.has(k) || o.chain === g.chain) return;
       if (Math.abs(y) < 0.5 * g.state.size && x > 0.01)
         next = Math.min(next, x);
     });
-    return Math.min(next, edge);
+    const gap = Math.max(0, Math.min(0.5 * g.state.size, next - end));
+    return { room: Math.min(next - gap, edge), bounded: next - gap <= edge };
   };
 
   const enc = new TextEncoder();
@@ -1499,17 +1504,19 @@ export function rewrite(
       tc = 0;
       tw = 0;
     }
-    // Narrow the text, down to 55 %, when the line has no room for it.
+    // Narrow the text, down to 55 %, when the line has no room for it. Then,
+    // rather than write over the next text, make it smaller, down to half.
     let rest = 0;
     glyphs.forEach((o, k) => {
       if (k > index && o.chain === g.chain && !gone.has(k)) rest += o.tx;
     });
-    const room = edgeOf(g) - rest;
-    const natural = width * base.th;
-    const scale = Math.min(1, Math.max(0.55, room / natural || 1));
+    const { room, bounded } = edgeOf(g);
+    const fit = (room - rest) / (width * base.th) || 1;
+    const scale = Math.min(1, Math.max(0.55, fit));
+    const smaller = bounded ? Math.min(1, Math.max(0.5, fit / 0.55)) : 1;
     const cur = g.state;
     return [
-      `${nameOut(name)} ${fmt(base.size)} Tf ${fmt(tc)} Tc ${fmt(tw)} Tw ${fmt(base.th * scale * 100)} Tz`,
+      `${nameOut(name)} ${fmt(base.size * smaller)} Tf ${fmt(tc * smaller)} Tc ${fmt(tw * smaller)} Tw ${fmt(base.th * scale * 100)} Tz`,
       `${hexOf(bytes)} Tj`,
       stateOps(cur),
     ].join("\n");

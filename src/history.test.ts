@@ -99,8 +99,12 @@ describe("historique des missions", () => {
     const m = mission();
     await expect(
       store.save({ ...m, entries: [{ ...m.entries[0], token: "X" }] }),
-    ).rejects.toThrow();
-    await expect(store.save({ ...m, id: "../x" })).rejects.toThrow();
+    ).rejects.toThrow(/illisibles/);
+    // The reason reaches the screen: never a refusal without a word.
+    await expect(
+      store.save({ ...m, entries: [m.entries[0], m.entries[0]] }),
+    ).rejects.toThrow(/en double/);
+    await expect(store.save({ ...m, id: "../x" })).rejects.toThrow(/Projet/);
   });
 
   it("relit une mission d’avant les projets, sans nom ni fichier", async () => {

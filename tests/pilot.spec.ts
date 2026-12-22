@@ -451,6 +451,71 @@ test("PDF : copie avec codes puis restitution", async ({ page }) => {
     "Paiement par virement pour M. Jean Martin, en indiquant la reference",
   );
 });
+test("PDF : la lecture s’affiche, et « Voir » montre le passage dans la copie", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/src\/pdfRead/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const drop = page.locator(".drop");
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
+    name: "lettre.pdf",
+    mimeType: "application/pdf",
+    buffer: simplePdf(["Mandataire : M. Jean Martin", "Fait le 12/05/2026"]),
+  });
+  await expect(drop).toContainText("Lecture du document…");
+  await expect(drop).toContainText("lettre.pdf");
+  await expect(drop.locator(".spinner")).toBeVisible();
+  await expect(drop).toBeDisabled();
+  release();
+  await page.locator("#images-ok").check({ timeout: 30000 });
+  await button(page, "Exporter la copie").click();
+  await button(page, "Dates · Voir dans la copie").click();
+  const preview = page.locator(".export-preview");
+  await expect(preview).toContainText("Page 1 · Occurrence 1 sur 1");
+  await expect(preview.locator(".pdf-mark.risk")).toBeInViewport();
+});
+test("PDF illisible : la zone de dépôt redevient disponible", async ({
+  page,
+}) => {
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
+    name: "abime.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4 rien"),
+  });
+  await expect(page.getByRole("status")).toContainText("PDF illisible", {
+    timeout: 30000,
+  });
+  await expect(page.locator(".drop")).toBeEnabled();
+  await expect(page.locator(".drop")).toContainText("Déposez un fichier");
+});
+test("les catégories se replient, et J saute celles qui sont repliées", async ({
+  page,
+}) => {
+  await page
+    .getByLabel("Texte", { exact: true })
+    .fill("Contact : alba@exemple.invalid pour la société Brume SAS.");
+  await button(page, "Analyser").click();
+  const group = page.locator("details", {
+    has: page.locator("summary.group", { hasText: "E-mail" }),
+  });
+  const box = group.getByRole("checkbox");
+  await expect(box).toBeVisible();
+  await expect(group.locator("summary .times")).toHaveText("1");
+  await group.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(box).toBeHidden();
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("j");
+    await expect(page.locator(".row input:focus")).toBeVisible();
+  }
+  await group.locator("summary").click();
+  await expect(box).toBeVisible();
+});
 test("PDF : pages rendues, aperçu masqué et écran d’export", async ({
   page,
 }) => {
@@ -812,9 +877,14 @@ function pageJpeg(pdf: Buffer) {
 // The largest mean difference between two page images over blocks of
 // 12 pixels, both drawn at the size of the first: a code drawn over a value
 // stands out, JPEG noise does not.
-async function farthest(page: Page, a: Buffer, b: Buffer) {
+async function farthest(
+  page: Page,
+  a: Buffer,
+  b: Buffer,
+  band?: [number, number],
+) {
   return page.evaluate(
-    async ([a, b]) => {
+    async ([a, b, band]) => {
       const load = async (data: string) => {
         const img = new Image();
         img.src = "data:image/jpeg;base64," + data;
@@ -836,7 +906,11 @@ async function farthest(page: Page, a: Buffer, b: Buffer) {
         y = pixels(second);
       const size = 12;
       let most = 0;
-      for (let top = 0; top + size <= h; top += size)
+      for (
+        let top = band?.[0] ?? 0;
+        top + size <= (band?.[1] ?? h);
+        top += size
+      )
         for (let left = 0; left + size <= w; left += size) {
           let sum = 0;
           for (let j = top; j < top + size; j++)
@@ -851,9 +925,86 @@ async function farthest(page: Page, a: Buffer, b: Buffer) {
         }
       return most;
     },
-    [a.toString("base64"), b.toString("base64")] as const,
+    [a.toString("base64"), b.toString("base64"), band] as const,
   );
 }
+// The columns of a page image, in points, that hold ink between two heights.
+async function inked(page: Page, image: Buffer, bands: [number, number][]) {
+  return page.evaluate(
+    async ([data, bands]) => {
+      const img = new Image();
+      img.src = "data:image/jpeg;base64," + data;
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      const w = (canvas.width = img.naturalWidth);
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(img, 0, 0);
+      const k = w / 595;
+      return bands.map(([top, bottom]) => {
+        const y = Math.round(top * k),
+          h = Math.round((bottom - top) * k);
+        const d = ctx.getImageData(0, y, w, h).data;
+        const columns = Array.from({ length: 595 }, () => 0);
+        for (let j = 0; j < h; j++)
+          for (let i = 0; i < w; i++)
+            if (d[(j * w + i) * 4] < 128)
+              columns[Math.min(594, Math.floor(i / k))]++;
+        return columns;
+      });
+    },
+    [image.toString("base64"), bands] as const,
+  );
+}
+test("PDF en image : les montants d’un tableau restent entiers et en place", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  // The same amounts on each row: the first, untouched, tells how they look.
+  const long = "service.comptabilite.fournisseurs.ouest@exemple.fr";
+  const rows = ["Fournitures de bureau", `Facture ${long}`, "a@exemple.fr"];
+  const at = (i: number) => 760 - 30 * i;
+  // A blank image behind the text: such a page is copied as an image.
+  const drawn =
+    `q 500 0 0 100 60 690 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \xff EI Q\n` +
+    rows
+      .map(
+        (label, i) =>
+          `BT /F1 10 Tf 72 ${at(i)} Td (${label}) Tj ET\n` +
+          `BT /F1 10 Tf 400 ${at(i)} Td (13 627,00) Tj ET\n` +
+          `BT /F1 10 Tf 500 ${at(i)} Td (48 951,20) Tj ET`,
+      )
+      .join("\n");
+  await page.locator('input[accept=".txt,.docx,.xlsx,.pdf"]').setInputFiles({
+    name: "tableau.pdf",
+    mimeType: "application/pdf",
+    buffer: simplePdf([], drawn),
+  });
+  await expect(button(page, "Exporter la copie")).toBeVisible({
+    timeout: 30000,
+  });
+  await page.locator("#images-ok").check();
+  const [copy] = await download(page, "Exporter la copie");
+  expect(copy.toString("latin1")).toContain("/DCTDecode");
+  expect(layer(copy).match(/\[\[EMAIL_[0-9A-F]{12}\]\]/g)).toHaveLength(2);
+  expect(layer(copy)).not.toContain("exemple.fr");
+  const columns = await inked(
+    page,
+    pageJpeg(copy),
+    rows.map((_, i) => [842 - at(i) - 9, 842 - at(i) + 3]),
+  );
+  const amounts = (row: number[]) => row.slice(395, 560);
+  const total = (row: number[]) => row.reduce((a, b) => a + b, 0);
+  expect(total(amounts(columns[0]))).toBeGreaterThan(200);
+  for (const row of columns.slice(1)) {
+    const off = amounts(row).map((n, i) =>
+      Math.abs(n - amounts(columns[0])[i]),
+    );
+    expect(Math.max(...off)).toBeLessThanOrEqual(3);
+  }
+  // The end of the long address, past its code, is hidden too.
+  expect(total(columns[1].slice(250, 395))).toBe(0);
+});
 const scanned = [
   "Compte rendu de la revue annuelle",
   "Contact : paul.durand@exemple.fr",
@@ -897,7 +1048,16 @@ test("PDF numérisé : la restitution de la copie replace les pixels d’origine
   expect(layer(restored)).not.toMatch(/\[\[EMAIL_/);
   // The copy shows a code where the scan shows the address; the
   // restitution shows the scan again.
-  expect(await farthest(page, scan, pageJpeg(copy))).toBeGreaterThan(40);
+  // The synthetic scan has three text baselines at y=220, 280 and 340.
+  // A change elsewhere must not pass as protection of the middle line.
+  const rendered = pageJpeg(copy);
+  expect(await farthest(page, scan, rendered, [244, 292])).toBeGreaterThan(40);
+  for (const band of [
+    [184, 232],
+    [304, 352],
+  ] as [number, number][]) {
+    expect(await farthest(page, scan, rendered, band)).toBeLessThan(20);
+  }
   expect(await farthest(page, scan, pageJpeg(restored))).toBeLessThan(20);
 });
 test("PDF numérisé : sans pixels d’origine, la restitution le dit et redessine la valeur", async ({
@@ -1332,13 +1492,29 @@ async function fakeEngine(page: Page, engine: Engine, device = false) {
               file: string;
               copies: string[];
             },
+            options?: { headers: Record<string, string> },
           ) => {
             calls.push(cmd);
+            // A file goes as raw bytes, what names it in the headers.
+            if (args instanceof Uint8Array) {
+              const { headers } = options!;
+              const bytes = Array.from(args);
+              args = {
+                bytes,
+                name: decodeURIComponent(headers["x-name"] ?? ""),
+                id: headers["x-mission"],
+                file: headers["x-file"],
+              } as unknown as typeof args;
+            }
             if (cmd === "device_vault_key") {
               if (!device) throw Error("indisponible");
               return Array.from({ length: 32 }, (_, i) => i * 7);
             }
             if (cmd === "save_copy") {
+              const { saveGate } = globalThis as unknown as {
+                saveGate?: () => Promise<boolean>;
+              };
+              if (saveGate && !(await saveGate())) return false;
               saved[args.name] = args.bytes;
               return true;
             }
@@ -1509,6 +1685,62 @@ test("une version sans moteur local garde les règles seules", async ({
   await expect(button(page, "Exporter la copie")).toBeEnabled();
   await expect(page.getByRole("status")).toHaveCount(0);
   expect(await calls(page)).not.toContain("warm_local_engine");
+});
+test("l’enregistrement se voit, s’annule sans silence, et un second import s’enregistre", async ({
+  page,
+}) => {
+  await fakeEngine(page, "ok", true);
+  const text =
+    "Le contrat Horizon est suivi par M. Jean Martin, téléphone 06 94 63\n06 61.";
+  const open = async () => {
+    await page.getByLabel("Texte", { exact: true }).fill(text);
+    await button(page, "Analyser").click();
+    await expect(page.getByRole("status")).toHaveText(
+      "Analyse approfondie terminée",
+    );
+    await button(page, "Exporter la copie").click();
+  };
+  await open();
+  await page.evaluate(() => {
+    const scope = globalThis as unknown as {
+      saveGate?: () => Promise<boolean>;
+      answer: (saved: boolean) => void;
+    };
+    scope.saveGate = () =>
+      new Promise<boolean>((resolve) => (scope.answer = resolve));
+  });
+  const answer = (saved: boolean) =>
+    page.evaluate(
+      (saved) =>
+        (globalThis as unknown as { answer: (saved: boolean) => void }).answer(
+          saved,
+        ),
+      saved,
+    );
+  await button(page, "Enregistrer la copie").click();
+  const saving = button(page, "Enregistrement…");
+  await expect(saving).toBeVisible();
+  await expect(saving).toBeDisabled();
+  await expect.poll(() => calls(page)).toContain("save_copy");
+  await answer(false);
+  await expect(page.getByText("Enregistrement annulé")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.evaluate(() => {
+    delete (globalThis as { saveGate?: unknown }).saveGate;
+  });
+  // The project now holds the wrapped number: it is hidden again, and the
+  // vault is saved without any value twice.
+  page.on("dialog", (d) => void d.accept());
+  await button(page, "Retour").click();
+  await open();
+  await button(page, "Enregistrer la copie").click();
+  await expect(page.getByText("Copie IA enregistrée")).toBeVisible();
+  const files = await page.evaluate(
+    () =>
+      (globalThis as unknown as { savedFiles: Record<string, number[]> })
+        .savedFiles,
+  );
+  expect(Buffer.from(files["copie.txt"]).toString()).not.toMatch(/06 94|06 61/);
 });
 test("sur cet ordinateur, la mission et son coffre restent dans l’historique", async ({
   page,

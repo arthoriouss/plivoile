@@ -3,6 +3,7 @@ import {
   isGivenName,
   isOrdinary,
   makeEntry,
+  relatedEntry,
   type Entry,
 } from "./engine";
 import { letterClass, normalize } from "./folding";
@@ -32,7 +33,7 @@ const titles =
 const particle =
   /^(?:de|du|des|le|la|les|van|von|der|den|di|da|del|della|dos|ben|ibn|el)$/iu;
 const elided = /^[dD]['’ʼ]\p{L}/u;
-const initial = /^\p{Lu}\.(?:-?\p{Lu}\.)?$/u;
+const initial = /^\p{Lu}\.(?:-?\p{Lu}\.){0,2}$/u;
 const nameWord = /^\p{L}[\p{L}\p{M}'’ʼ-]*$/u;
 // A company, not a person: "Orme SAS", "Cabinet Vauclair".
 const company =
@@ -198,11 +199,20 @@ function wordPattern(word: string) {
 // "Jean-Baptiste".
 function initialPattern(word: string) {
   if (initial.test(word)) return wordPattern(word);
-  const heads = word.split(/[-‐‑–]/u).map((p) => p[0]);
+  const heads = word
+    .split(/[-‐‑–]/u)
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((p) => p[0]);
   const one = (c: string) => (letterClass(normalize(c)) ?? c) + "\\.";
-  return heads.length > 1
-    ? "(?:" + one(heads[0]) + "-?" + one(heads[1]) + "|" + one(heads[0]) + ")"
-    : one(heads[0]);
+  // Prefer the complete sequence, then keep shorter abbreviations for review.
+  const variants = heads.map((_, i) =>
+    heads
+      .slice(0, i + 1)
+      .map(one)
+      .join("-?"),
+  );
+  return "(?:" + variants.reverse().join("|") + ")";
 }
 const space = "[^\\S\\n]+";
 const title =
@@ -281,7 +291,7 @@ function fits(found: string, t: Template) {
     return fits(found.slice(m[0].length), { ...t, words: t.words.slice(1) });
   }
   if (t.words[0] === null) {
-    const m = /^\p{Lu}\.(?:-?\p{Lu}\.)?/u.exec(found);
+    const m = /^\p{Lu}\.(?:-?\p{Lu}\.){0,2}/u.exec(found);
     if (!m) return false;
     found = found.slice(m[0].length);
   }
@@ -295,7 +305,10 @@ function fits(found: string, t: Template) {
 
 const flat = (words: string[]) =>
   normalize(words.join("")).replace(/[^\p{L}]/gu, "");
-const emails = /[\w.%+-]+@[\w.-]+\.[a-z]{2,}/giu;
+// Read whole Unicode addresses so the suggested form never starts halfway
+// through an accented name or an apostrophe-delimited local part.
+const emails =
+  /(?<![\p{L}\p{M}\d_.%+-])[\p{L}\p{M}\d_.%+-]+(?:['’][\p{L}\p{M}\d_.%+-]+)*@[\p{L}\p{M}\d_.-]+\.\p{L}[\p{L}\p{M}]+/gu;
 // An address whose local part is made of the person's names:
 // "gaston.pellerin", "g.pellerin", "pellerin-gaston", "gpellerin".
 function emailOf(local: string, p: Person) {
@@ -481,30 +494,26 @@ export function nameForms(
   );
 }
 
-const hexes = "0123456789ABCDEF";
 /**
- * A new value in the family of `base`: same first eight digits, so that
- * the AI reads one person or one value under several forms, and a code of
- * its own, so that each form is restored exactly as written.
+ * Entries to add to a project: a value it already holds keeps its entry, and
+ * a code already given is drawn again. A vault with either twice is refused.
  */
-export function relatedEntry(
-  base: Entry,
-  value: string,
-  kind: string,
-  known: Entry[],
-): Entry {
-  const head = family(base.token);
-  const own = base.token.slice(-6, -2);
-  const taken = new Set(known.map((e) => e.token));
-  for (;;) {
-    const tail = [...crypto.getRandomValues(new Uint8Array(4))]
-      .map((b) => hexes[b & 15])
-      .join("");
-    const token = "[[" + kind + "_" + head + tail + "]]";
-    // The person's own last digits stay for its surname alone, as given
-    // to "Mme Vasseur" at detection.
-    if (tail !== own && !taken.has(token)) return { value, kind, token };
+export function reuseEntries(known: Entry[], added: Entry[]): Entry[] {
+  const all = [...known];
+  const byValue = new Map(known.map((e) => [e.value, e]));
+  const tokens = new Set(known.map((e) => e.token));
+  const out: Entry[] = [];
+  for (const e of added) {
+    let entry = byValue.get(e.value);
+    if (!entry) {
+      entry = tokens.has(e.token) ? relatedEntry(e, e.value, e.kind, all) : e;
+      all.push(entry);
+      byValue.set(entry.value, entry);
+      tokens.add(entry.token);
+    }
+    if (!out.includes(entry)) out.push(entry);
   }
+  return out;
 }
 
 /** The entry protecting a form: in its person's family when it has one,

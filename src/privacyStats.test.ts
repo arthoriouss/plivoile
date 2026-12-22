@@ -38,6 +38,13 @@ it("ignore les dates et montants masqués et ne reconstitue pas de date autour d
   });
 });
 
+it("retrouve une valeur coupée par un retour à la ligne", () => {
+  const text = "Siège : 14 boulevard\nNeuve, Brest";
+  const [found] = cuePositions(text, ["14 boulevard Neuve"]);
+  expect(text.slice(found.start, found.end)).toBe("14 boulevard\nNeuve");
+  expect(cuePositions(text, ["14 boulevard Vieux"])).toEqual([]);
+});
+
 it("cycles exact repeated cues without jumping into a code or another amount", () => {
   const text = "120 EUR 20 EUR 20 EUR [[PER_0123456789AB]]";
   expect(

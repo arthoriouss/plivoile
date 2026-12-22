@@ -33,22 +33,19 @@ import {
   suggest,
   transform,
   makeEntry,
+  relatedEntry,
   fold,
   dictionaryHits,
   type Entry,
   type Span,
   type Term,
 } from "./engine";
+import { painted } from "./painted";
+import type { Preview } from "./pdfPreview";
 import { textCopy, verifyCopy, type Source } from "./documents";
 import { leftovers, type Leftover } from "./residuals";
 import { recheck, type Finding } from "./recheck";
-import {
-  formEntry,
-  nameForms,
-  personLike,
-  relatedEntry,
-  type NameForm,
-} from "./nameForms";
+import { formEntry, nameForms, personLike, type NameForm } from "./nameForms";
 
 // Why the other form of a person is left unticked, for the list.
 const flags: Record<NonNullable<NameForm["flag"]>, string> = {
@@ -264,6 +261,8 @@ export function Review({
   const privacy = useRef<HTMLDialogElement>(null);
   const [summary, setSummary] = useState<Confirmation>();
   const [busy, setBusy] = useState(false);
+  // The copy is confirmed: its screen stays until the file is written.
+  const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<Failure>();
   const failed = useRef<HTMLDivElement>(null);
   const [partialOk, setPartialOk] = useState(false);
@@ -760,7 +759,9 @@ export function Review({
     setFailure(undefined);
     setBusy(true);
     const dialog = privacy.current;
+    let preview: Preview | undefined;
     try {
+      await painted();
       const text = transform(source.text, spans);
       if (!back) {
         const left = leftovers(text, active, [
@@ -880,6 +881,7 @@ export function Review({
                 )
                 .catch(() => undefined)
             : undefined;
+        preview = pdf;
         // The confirmation applies to the very bytes checked above.
         const confirmed = await new Promise<boolean>((decide) => {
           setSummary({
@@ -896,10 +898,9 @@ export function Review({
             decide,
           });
         });
-        setSummary(undefined);
-        dialog?.close();
-        pdf?.close?.();
         if (!confirmed) return;
+        setSaving(true);
+        await painted();
       }
       // The mappings are kept before the copy leaves: never a copy whose
       // codes cannot be restored.
@@ -911,7 +912,10 @@ export function Review({
         ...hints,
         ...(job.withheld?.map((w) => w.value) ?? []),
       ]);
-      if (!(await save(blob, named))) return;
+      if (!(await save(blob, named)))
+        return onMessage(
+          "Enregistrement annulé : aucun fichier n’a été écrit.",
+        );
       const action = back ? "restitution" : "copie";
       let noted = true;
       let lost = false;
@@ -949,10 +953,15 @@ export function Review({
     } catch (err) {
       setFailure({
         for: spans,
-        message: err instanceof Error ? err.message : String(err),
+        message:
+          (err instanceof Error ? err.message : String(err)) ||
+          "Échec de l’export, sans autre précision : aucun fichier n’a été écrit.",
       });
     } finally {
       dialog?.close();
+      setSummary(undefined);
+      setSaving(false);
+      preview?.close?.();
       setBusy(false);
     }
   }
@@ -981,7 +990,7 @@ export function Review({
         ...(list.current?.querySelectorAll<HTMLElement>(
           ".suggestion .actions button, input[type=checkbox]",
         ) ?? []),
-      ];
+      ].filter((box) => !box.closest("details:not([open])"));
       if (!boxes.length) return;
       const i = boxes.indexOf(document.activeElement as HTMLElement);
       const next = e.key === "j" ? i + 1 : i <= 0 ? boxes.length - 1 : i - 1;
@@ -993,6 +1002,7 @@ export function Review({
     }
   }
 
+  const working = back ? "Restitution en cours…" : "Préparation de la copie…";
   const groups = new Map<string, Entry[]>();
   for (const e of entries)
     groups.set(kindName(e.kind), [...(groups.get(kindName(e.kind)) ?? []), e]);
@@ -1142,7 +1152,7 @@ export function Review({
           {busy && (
             <span className="progress-pill" aria-live="polite">
               <span className="spinner" aria-hidden="true" />
-              {back ? "Restitution en cours…" : "Préparation de la copie…"}
+              {working}
             </span>
           )}
           {!preview && viewSwitch}
@@ -1528,8 +1538,12 @@ export function Review({
                 </div>
               ))
             : [...groups].map(([group, items]) => (
-                <div key={group}>
-                  <div className="group">{group}</div>
+                <details key={group} open>
+                  <summary className="group">
+                    <ChevronRight aria-hidden="true" />
+                    {group}
+                    <span className="times">{items.length}</span>
+                  </summary>
                   {items.map((e) => {
                     const on = !ignored.includes(e.token);
                     return (
@@ -1555,7 +1569,7 @@ export function Review({
                       </label>
                     );
                   })}
-                </div>
+                </details>
               ))}
           {!back && (
             <form
@@ -1799,8 +1813,16 @@ export function Review({
             aria-describedby={reasons.length ? "export-blockers" : undefined}
             onClick={exportCopy}
           >
-            <ArrowDownToLine />
-            {back ? "Enregistrer la restitution" : "Exporter la copie"}
+            {busy ? (
+              <span className="spinner" aria-hidden="true" />
+            ) : (
+              <ArrowDownToLine />
+            )}
+            {busy
+              ? working
+              : back
+                ? "Enregistrer la restitution"
+                : "Exporter la copie"}
           </button>
           {!back && (
             <button className="secondary full" onClick={copyBrief}>
@@ -1832,6 +1854,7 @@ export function Review({
               images={images > 0}
               dropped={job.dropped ?? 0}
               kept={kept}
+              saving={saving}
             />
           ) : null}
         </dialog>

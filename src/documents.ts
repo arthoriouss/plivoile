@@ -168,7 +168,12 @@ export async function verifyCopy(
   }
   if (!actual.trim() || (format !== "pdf" && actual !== expected))
     fail("Le texte relu diffère de la copie prévue. Export bloqué.");
-  if (residuals(actual, active).length)
+  // Writer checks cannot cover a stale or subsequently changed package.
+  // Recheck extracted secondary text without treating XML scaffolding as data.
+  if (
+    residuals(actual, active).length ||
+    (hidden && residuals(hidden, active).length)
+  )
     fail(
       "Une variante d’une valeur protégée subsiste dans la copie. Vérifiez la casse, les accents et les espaces dans l’original, puis ajoutez la variante à protéger. Export bloqué.",
     );

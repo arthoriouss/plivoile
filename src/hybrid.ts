@@ -3,8 +3,11 @@ import {
   aliases,
   civility,
   commonWords,
+  endsOnForm,
+  movementLead,
   fullNameOf,
   kindOff,
+  linkPeople,
   makeEntry,
   maxValues,
   neverMasked,
@@ -15,6 +18,7 @@ import {
   type Term,
 } from "./engine";
 import { reviewCandidates, type Candidate } from "./nlpReview";
+import { cutter, fields, plausible, tabGrid, type Grid } from "./tables";
 
 // rules: the hybrid engine is not part of this build; pending: running;
 // complete: its candidates are merged; partial: it failed, rules only;
@@ -118,7 +122,17 @@ const generic = new Set(
     "conseil conseiller conseillère unique seul seule personnel agence " +
     "direction service services équipe collaborateur collaboratrice " +
     "employé employée employés salariés filiale groupe holding bureau " +
-    "assemblée associés commissaires comptes aux au et"
+    "assemblée associés commissaires comptes aux au et " +
+    // The parties a contract names by their role.
+    "partie parties contractant contractante contractants cédant cédante " +
+    "cédants cédantes cessionnaire cessionnaires bailleur bailleresse " +
+    "bailleurs preneur preneuse preneurs locataire locataires acquéreur " +
+    "acquéreuse acquéreurs acheteur acheteuse acheteurs vendeur vendeuse " +
+    "vendeurs prêteur prêteuse prêteurs emprunteur emprunteuse emprunteurs " +
+    "garant garante garants caution cautions bénéficiaires prestataires " +
+    "mandant mandante mandants mandataires souscripteur souscripteurs " +
+    "apporteur apporteurs franchiseur franchisé concédant concessionnaire " +
+    "licencié sous-traitant sous-traitants employeur particulier particuliers"
   ).split(" "),
 );
 const words = (value: string) =>
@@ -183,10 +197,13 @@ export function trimCandidate(text: string, c: Candidate): Candidate | null {
     (label && label.exec(value())) ??
     (c.kind === "PER" ? civility.exec(value()) : null);
   if (prefix) start += prefix[0].length;
+  // "Règlement Brume SAS" is the payment of Brume SAS: one company, one code.
+  if (c.kind === "ORG" || c.kind === "PER") start += movementLead(value());
   const rest = value();
   if (fieldLabel.test(rest)) return null;
   if (numeric.has(c.kind) && (rest.match(/\d/g)?.length ?? 0) < 2) return null;
-  return { ...c, start };
+  const kind = c.kind === "PER" && endsOnForm(rest) ? "ORG" : c.kind;
+  return { ...c, start, kind };
 }
 
 export type Merge = {
@@ -199,6 +216,35 @@ export type Merge = {
   withheld: Term[];
 };
 
+// The model reads a table as running text, so it may join two cells or take
+// a journal code for a name. Keep the parts that still look like the kind,
+// and nothing it alone finds under a title such as "Journal" or "Emploi".
+function withinCells(text: string, candidates: Candidate[], grid: Grid) {
+  const cut = cutter(text, grid);
+  const nameless = fields(text, grid).filter((f) => f.kind === null);
+  const titled = new Map(nameless.map((f) => [f.start, f.end]));
+  const starts = [...titled.keys()].sort((a, b) => a - b);
+  const unnamed = (c: Candidate) => {
+    let low = 0;
+    let high = starts.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (starts[middle] <= c.start) low = middle + 1;
+      else high = middle;
+    }
+    return low > 0 && c.end <= titled.get(starts[low - 1])!;
+  };
+  return candidates
+    .flatMap((c) => {
+      const parts = cut(c.start, c.end);
+      if (parts.length < 2) return [c];
+      return parts
+        .filter(([a, b]) => plausible(c.kind, text.slice(a, b)))
+        .map(([start, end]) => ({ ...c, start, end }));
+    })
+    .filter((c) => !modelOnly(c) || !unnamed(c));
+}
+
 /** Add hybrid candidates to the rule entries of one document. */
 export function mergeCandidates(
   text: string,
@@ -207,8 +253,9 @@ export function mergeCandidates(
   mission: Entry[] = [],
   limit = maxValues,
   prefs: Preferences = noPreferences,
+  grid: Grid = tabGrid(text),
 ): Merge {
-  const result = [...entries];
+  let result = [...entries];
   const values = new Set(entries.map((e) => e.value));
   const taken = entries.flatMap((e) => occurrences(text, e.value));
   const hints: string[] = [];
@@ -216,7 +263,7 @@ export function mergeCandidates(
   const withheld: Term[] = [];
   let dropped = 0;
   // Agreement between detectors first, then the longest span.
-  const ordered = [...candidates].sort(
+  const ordered = withinCells(text, candidates, grid).sort(
     (x, y) =>
       y.sources.length - x.sources.length ||
       y.end - y.start - (x.end - x.start) ||
@@ -268,11 +315,15 @@ export function mergeCandidates(
         ? fullNameOf([...mission, ...result], value)
         : undefined;
     result.push(
-      known ?? (full ? surnameEntry(full) : makeEntry(value, candidate.kind)),
+      known ??
+        (full
+          ? surnameEntry(full, value, [...mission, ...result])
+          : makeEntry(value, candidate.kind)),
     );
     values.add(value);
     taken.push(...spans);
   }
+  result = linkPeople(result, [...mission, ...entries]);
   // Full names found by the engine also cover "Mme Vasseur" further on.
   for (const alias of aliases(text, [...mission, ...result])) {
     if (values.has(alias.value) || result.length >= limit) continue;
