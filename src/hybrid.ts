@@ -4,6 +4,7 @@ import {
   civility,
   commonWords,
   endsOnForm,
+  movementLead,
   fullNameOf,
   kindOff,
   makeEntry,
@@ -185,6 +186,8 @@ export function trimCandidate(text: string, c: Candidate): Candidate | null {
     (label && label.exec(value())) ??
     (c.kind === "PER" ? civility.exec(value()) : null);
   if (prefix) start += prefix[0].length;
+  // "Règlement Brume SAS" is the payment of Brume SAS: one company, one code.
+  if (c.kind === "ORG" || c.kind === "PER") start += movementLead(value());
   const rest = value();
   if (fieldLabel.test(rest)) return null;
   if (numeric.has(c.kind) && (rest.match(/\d/g)?.length ?? 0) < 2) return null;

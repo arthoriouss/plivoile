@@ -876,18 +876,32 @@ const nextPerson = new RegExp(
   "u",
 );
 const namedGroup = new RegExp("^(?:Les|LES) (?:" + heads + ") ", "u");
+// What a line of a ledger or a bank statement says was done, before the name
+// of the company: "Règlement Brume SAS", "PRÉLÈVEMENT BRUME SAS".
+const movement =
+  /^(?:avoir|encaissement|facture|paiement|prélèvement|règlement|remboursement|versement|virement)s?$/iu;
 // "Note de Brume SAS": the common word and its link are not the name.
 function trimLead(value: string) {
   if (namedGroup.test(value)) return value;
   const words = value.split(" ");
   let i = 0;
-  while (i < words.length - 2 && ordinary.has(words[i])) {
+  while (
+    i < words.length - 2 &&
+    (ordinary.has(words[i]) || movement.test(words[i]))
+  ) {
     i++;
     while (i < words.length - 2 && /^(?:des|du|de|la|d['’]|et)$/.test(words[i]))
       i++;
   }
   return words.slice(i).join(" ");
 }
+/** The same for a company found otherwise, only past the kind of movement. */
+export const movementLead = (value: string) => {
+  const [first] = value.split(" ");
+  return movement.test(first) && endsOnForm(value.slice(first.length + 1))
+    ? first.length + 1
+    : 0;
+};
 /** Whether a name ends on its legal form: a company, never a person. */
 export const endsOnForm = (value: string) =>
   /\p{L}[^\n]* (?:SASU|SARL|SA|SAS|EURL|SCI|SNC|SELARL)$/u.test(value);
@@ -1395,6 +1409,7 @@ export function suggest(text: string, entries: Entry[]) {
       (w) =>
         !ordinary.has(w) &&
         !accountHeadings.has(w) &&
+        !movement.test(w) &&
         columnKind(w) === undefined,
     );
     if (!words.length) continue;
