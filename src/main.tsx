@@ -327,6 +327,7 @@ function App() {
       back,
       analysis: deep ? "pending" : "rules",
       ...(kept && { originals: kept }),
+      ...(back && mission.current && { project: mission.current }),
       ...(back && mission.current?.sent && { sent: mission.current.sent }),
       ...(prefs && { withheld, visible: prefs.never }),
     });

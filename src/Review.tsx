@@ -100,7 +100,8 @@ function located(text: string, e: unknown) {
     message + " Ligne " + line + (excerpt ? " : « " + excerpt + " »." : ".")
   );
 }
-import type { MissionEvent } from "./history";
+import { ReplyComparison } from "./ReplyComparison";
+import type { Mission, MissionEvent } from "./history";
 import type { Crop } from "./pdfPixels";
 import type { Analysis } from "./hybrid";
 import {
@@ -113,6 +114,7 @@ import {
 } from "./syncPanes";
 
 export type Job = {
+  project?: Mission;
   source: Source;
   name: string;
   back: boolean;
@@ -494,7 +496,9 @@ export function Review({
   function showFound(value: string) {
     const at = find(source.text, value)[0];
     if (at === undefined) return;
-    const end = at + value.length;
+    showAt(at, at + value.length);
+  }
+  function showAt(at: number, end: number) {
     if (!paged || !revealPage(panes(), preview, at, end))
       spotlight([sheetLeft.current, sheetRight.current], at, end);
   }
@@ -1492,6 +1496,11 @@ export function Review({
                     " (crochets perdus ou mise en forme) : leur identifiant est exact."
                   : "."}
               </p>
+              <ReplyComparison
+                project={job.project}
+                reply={source.text}
+                onShow={showAt}
+              />
               {absent.length ? (
                 <details>
                   <summary>
