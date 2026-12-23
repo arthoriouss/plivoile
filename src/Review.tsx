@@ -169,6 +169,7 @@ const foundNames: Record<string, [string, string]> = {
   EMAIL: ["adresse e-mail", "adresses e-mail"],
   TEL: ["numéro de téléphone", "numéros de téléphone"],
   IBAN: ["IBAN", "IBAN"],
+  CARTE: ["numéro de carte bancaire", "numéros de carte bancaire"],
   NIR: ["numéro de sécurité sociale", "numéros de sécurité sociale"],
   TVA: ["numéro de TVA", "numéros de TVA"],
   SIREN: ["SIREN", "SIREN"],

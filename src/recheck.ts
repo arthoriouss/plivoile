@@ -2,7 +2,15 @@
 // on its final text, to find personal data that no one detected or ticked.
 // Only the rules: the local engine is optional and slow. A finding is never
 // logged; its value is shown on screen to the person who decides.
-import { detect, finder, luhn, makeEntry, suggest, type Entry } from "./engine";
+import {
+  cardValid,
+  detect,
+  finder,
+  luhn,
+  makeEntry,
+  suggest,
+  type Entry,
+} from "./engine";
 
 /** The text read back from a written copy. */
 export type CopyText = {
@@ -76,7 +84,7 @@ function vatValid(value: string) {
 /**
  * Whether a finding is an identifier whose structure is verified: an e-mail
  * address, a French phone number, or a number whose check digits hold
- * (IBAN, social security number, VAT, SIREN, SIRET). The same shapes with
+ * (IBAN, payment card, social security number, VAT, SIREN, SIRET). The same shapes with
  * wrong check digits are only to review: amounts and references share them.
  */
 export function verified(kind: string, value: string) {
@@ -86,6 +94,8 @@ export function verified(kind: string, value: string) {
       return true;
     case "IBAN":
       return ibanValid(value);
+    case "CARTE":
+      return cardValid(value);
     case "NIR":
       return nirValid(value);
     case "TVA":
@@ -104,6 +114,7 @@ const elsewhere = new Set([
   "EMAIL",
   "TEL",
   "IBAN",
+  "CARTE",
   "NIR",
   "TVA",
   "SIREN",

@@ -103,6 +103,7 @@ const categories: Record<(typeof detectedKinds)[number], [string, string]> = {
   EMAIL: ["E-mails", "lea@example.org"],
   TEL: ["Téléphones", "06 11 22 33 44"],
   IBAN: ["IBAN", "FR76 3000 6000 …"],
+  CARTE: ["Cartes bancaires", "4970 1000 …"],
   NIR: ["N° de sécurité sociale", "2 90 05 …"],
   DOB: ["Dates de naissance", "née le 4 mai 1990"],
   TVA: ["N° de TVA", "FR 12 345678901"],
