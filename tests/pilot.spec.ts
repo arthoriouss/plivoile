@@ -2132,7 +2132,7 @@ test("réglages de détection au clavier : catégories et dictionnaire", async (
   );
   await expect(page.getByText("Réversible")).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Catégories pseudonymisées 14/14" }),
+    page.getByRole("heading", { name: "Catégories pseudonymisées 15/15" }),
   ).toBeVisible();
   // E-mails left out: signalled at the review, not masked.
   const emails = page.getByRole("checkbox", { name: /^E-mails/ });
@@ -2140,7 +2140,7 @@ test("réglages de détection au clavier : catégories et dictionnaire", async (
   await page.keyboard.press("Space");
   await expect(emails).not.toBeChecked();
   await expect(
-    page.getByRole("heading", { name: "Catégories pseudonymisées 13/14" }),
+    page.getByRole("heading", { name: "Catégories pseudonymisées 14/15" }),
   ).toBeVisible();
   await expect(page.getByRole("status")).toHaveText(
     "E-mails : signalées seulement.",
@@ -2216,7 +2216,7 @@ test("profils métier au clavier : un profil règle les catégories", async ({
     "Profil « Expertise comptable » appliqué.",
   );
   await expect(
-    page.getByRole("heading", { name: "Catégories pseudonymisées 12/14" }),
+    page.getByRole("heading", { name: "Catégories pseudonymisées 13/15" }),
   ).toBeVisible();
   await expect(
     page.getByRole("checkbox", { name: /^Références/ }),

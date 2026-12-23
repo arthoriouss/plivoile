@@ -196,12 +196,39 @@ const titledPerson = new RegExp(
     fullName,
   "gu",
 );
+// A payment card: groups of four, 4-6-5 for American Express, or no separator.
+// `isCard` then asks for a label or a check digit.
+const cardNumber =
+  /(?<![\p{L}\d]|\d[-/.,])[2-6]\d{3}(?:[ .-]\d{4}[ .-]\d{4}[ .-]\d{4}|[ .-]\d{6}[ .-]\d{5}|\d{9,15})(?!\d|[.,]\d)/gu;
+const cardLabel =
+  /(?<!\p{L})(?:carte(?: n[°º])?[ \t:(]{0,4}|(?:cartes? (?:bancaire|bleue|visa|mastercard|de (?:cr[ée]dit|d[ée]bit|paiement))|(?:num[ée]ro|n[°º]) (?:de )?(?:la )?carte|CB|visa|mastercard|maestro|american express|amex)(?!\p{L})(?:(?!vitale|identit[ée]|grise|IBAN|RIB|compte|SIRET|SIREN|NIR|s[ée]curit[ée])[^\d\n]){0,40})$/iu;
+/** The number of a common card network, with its check digit. */
+export function cardValid(value: string) {
+  const digits = value.replace(/\D/g, "");
+  return (
+    /^(?:(?:4\d|5[1-5]|2[2-7]|35|62|65)\d{14}|6011\d{12}|3[47]\d{13})$/.test(
+      digits,
+    ) && luhn(digits)
+  );
+}
+// Without a label, a longer row of four-digit groups is an IBAN or a row of
+// account codes, whatever its check digit.
+function isCard(plain: string, start: number, value: string) {
+  const before = plain.slice(Math.max(0, start - 60), start);
+  return (
+    cardLabel.test(before) ||
+    (cardValid(value) &&
+      !/(?:^|[^\d/.-])[\p{L}\d]{2}\d{2}[ .-]$/u.test(before) &&
+      !/^[ .-]\d{4}(?!\d)/.test(plain.slice(start + value.length)))
+  );
+}
 // A page may wrap these values over two lines: "06 94 12\n05 33",
 // "Maître Alba\nFictive", "8 rue\nNeuve". See `rulesOnly`.
 const wrapping: [string, RegExp][] = [
   ["TEL", phone],
   ["ADR", postalAddress],
   ["PER", titledPerson],
+  ["CARTE", cardNumber],
   ["IBAN", /\bFR\d{2}(?: ?[A-Z0-9]{4}){5} ?[A-Z0-9]{3}(?![A-Z0-9])/g],
   ["TVA", /\bFR ?[0-9A-Z]{2}(?: ?\d{3}){3}(?! ?\d)/g],
   ["SIRET", /(?<!\d ?)\d{3} ?\d{3} ?\d{3} ?\d{5}(?! ?\d)/g],
@@ -216,6 +243,7 @@ const phoneCue =
 // Wrapped digits alone could be two rows of amounts: these numbers need their
 // label just before, on the same line.
 const wrapCues: Record<string, RegExp> = {
+  CARTE: cardLabel,
   SIRET: /(?<!\p{L})SIRET(?!\p{L})[^\d\n]{0,40}$/iu,
   SIREN:
     /(?<!\p{L})(?:SIREN|R\.?C\.?S\.?|immatriculée?)(?!\p{L})[^\d\n]{0,40}$/iu,
@@ -312,6 +340,8 @@ const rules: [string, RegExp][] = [
     "IBAN",
     /\b(?!FR)[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g,
   ],
+  // Before the social security number, which a 15-digit card also fits.
+  ["CARTE", cardNumber],
   // A compact 0033 number has thirteen digits and also fits the broad NIR rule.
   ["TEL", phone],
   // Social security number, before SIRET which shares its digit count.
@@ -569,6 +599,7 @@ export const detectedKinds = [
   "EMAIL",
   "TEL",
   "IBAN",
+  "CARTE",
   "NIR",
   "DOB",
   "TVA",
@@ -780,6 +811,7 @@ function rulesOnly(text: string, known: Entry[], grid: Grid): Entry[] {
         )
           continue;
         if (kind === "SIRET" && m[0].replace(/\D/g, "").length < 13) continue;
+        if (kind === "CARTE" && !isCard(plain, m.index, m[0])) continue;
         if (re === unlabelledSiren && amounts(m.index, m.index + m[0].length))
           continue;
         if (re === labelledPhone && m[0].replace(/\D/g, "").length < 9)
@@ -1432,6 +1464,7 @@ const names: Record<string, string> = {
   EMAIL: "E-mail",
   TEL: "Téléphone",
   IBAN: "IBAN",
+  CARTE: "Carte bancaire",
   TVA: "TVA",
   SIRET: "SIRET",
   SIREN: "SIREN",
